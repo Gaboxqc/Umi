@@ -38,6 +38,14 @@ class FakeSTT:
         return Transcript(text, self.lang if text else "?", 0.9, 0.99, self.calls[-1])
 
 
+def plain_settings() -> Settings:
+    """Settings without the B7 pause: FakeLLM plays whole scripts and doesn't model a prefill.
+    test_the_llm_waits_until_the_first_sentence_is_voiced covers the pause."""
+    settings = Settings()
+    settings.turns.pause_for_voice_ms = 0
+    return settings
+
+
 class FakeTTS:
     def __init__(self, gate: threading.Event | None = None):
         self.calls: list[tuple[str, str, str]] = []
@@ -67,7 +75,7 @@ class Client:
                           stt=self.stt if hearing else None, make_vad=make_vad if hearing else None,
                           problems=[] if voice and hearing else ["Umi's voice didn't load: test"])
         self.got: list[dict] = []
-        self.session = VoiceSession(engines, settings or Settings(), self._receive)
+        self.session = VoiceSession(engines, settings or plain_settings(), self._receive)
 
     async def _receive(self, msg):
         self.got.append(msg)
@@ -376,7 +384,7 @@ def receive_until(ws, kind, limit=50):
 
 def test_app_typed_turn_over_the_websocket():
     box = {}
-    with TestClient(create_app(Settings(), loader=fake_loader(box))) as client:
+    with TestClient(create_app(plain_settings(), loader=fake_loader(box))) as client:
         assert client.get("/health").json() == {"status": "ok", "contract": "0.4", "voice": True,
                                                 "hearing": True}
         with client.websocket_connect("/ws") as ws:
@@ -398,7 +406,7 @@ def test_app_typed_turn_over_the_websocket():
 
 def test_app_spoken_turn_over_the_websocket():
     box = {}
-    with TestClient(create_app(Settings(), loader=fake_loader(box))) as client:
+    with TestClient(create_app(plain_settings(), loader=fake_loader(box))) as client:
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "hello", "client": "main", "contract": "0.4"})
             ws.receive_json()
@@ -418,7 +426,7 @@ def test_app_spoken_turn_over_the_websocket():
 def test_app_runs_text_only_when_the_voice_fails(monkeypatch):
     import umi.app as app_module
 
-    settings = Settings()
+    settings = plain_settings()
     settings.voice = False
 
     async def fake_llm_loader(s):

@@ -131,10 +131,12 @@ events fire on the right frames.
 
 ## B7. Measure and tune
 
-- [ ] Log voice-to-voice latency per turn: end of your speech → first audio playing. Report median and p90.
+- [x] Log voice-to-voice latency per turn: end of your speech → first audio playing. Report median and p90.
+      (The core logs every turn. Scripted clips: median 2.28 s, p90 2.77 s with the LLM yielding to the
+      first sentence; 2.6 s median in 10 turns of Gabox's own voice in the app before that.)
 - [ ] Check VRAM with every model loaded during a long conversation.
-- [ ] Rerun `python tools\stage_a\persona_test.py --scenarios all --runs 2` to confirm the brain still
-      passes after any prompt or settings change.
+- [x] Rerun `python tools\stage_a\persona_test.py --scenarios all --runs 2` to confirm the brain still
+      passes after any prompt or settings change. (Twice on 2026-11-29, the second with the B7 grammar: all pass.)
 - [ ] Talk with her for at least 15 minutes in each language, including talking over her.
 
 **Done when:** the numbers are in `docs/DECISIONS.md` and you've rated the voice.
