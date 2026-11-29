@@ -11,6 +11,7 @@ import pytest
 
 from umi.engines.tts import (
     SILENCE_STOP_S, AudioClip, QwenTTS, VoiceRefs, float_to_pcm16, max_new_tokens_for, pause_after_ms,
+    regroup,
 )
 from umi.reply_parser import EMOTIONS
 from umi.settings import TTSSettings
@@ -181,3 +182,18 @@ def test_stream_before_load_is_an_error(refs_dir):
     tts = QwenTTS(TTSSettings(refs_dir=str(refs_dir)), backend=None)
     with pytest.raises(RuntimeError, match="load"):
         list(tts.stream("hi", "happy", "en"))
+
+
+def test_regroup_makes_a_short_first_chunk_then_full_ones():
+    assert [len(g) for g in regroup(range(20), 3, 8)] == [3, 8, 8, 1]
+    assert [len(g) for g in regroup(range(2), 3, 8)] == [2]
+    assert [len(g) for g in regroup(range(16), 8, 8)] == [8, 8]
+    assert list(regroup([], 3, 8)) == []
+    assert [g for g in regroup(range(5), 2, 3)] == [[0, 1], [2, 3, 4]]
+
+
+def test_small_first_chunk_falls_back_to_the_library_without_its_internals(refs_dir):
+    # The fake has no _prepare_generation: the library's streaming is used as before.
+    tts, backend = make(refs_dir, first_chunk_size=3)
+    assert len(list(tts.stream("Hola.", "happy", "es"))) == 3
+    assert backend.calls[-1]["chunk_size"] == 8

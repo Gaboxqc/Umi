@@ -48,7 +48,8 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
   umi/reply_parser.py Streaming parser for the reply format
   umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
-  umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice),
+  umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice; qwen_stream.py
+                         streams it with a short first chunk),
                          vad.py (Silero, CPU), stt.py (faster-whisper)
   umi/stt_carry.py    Keeps the user's words across a cut utterance (ported from OpenAmika)
   umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)

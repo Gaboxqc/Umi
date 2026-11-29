@@ -84,7 +84,8 @@ class VoiceSession:
         self._send = send
         self.turns = TurnManager(engines.llm, engines.system_prompt, grammar=engines.grammar,
                                  max_tokens=settings.llm.max_tokens, emit=self._turn_event,
-                                 on_segment=self._on_segment, lang_hint=settings.turns.lang_hint)
+                                 on_segment=self._on_segment, lang_hint=settings.turns.lang_hint,
+                                 split_sentences=settings.turns.split_sentences)
         self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None
         self.mic_on = False
         self.mode = "normal"

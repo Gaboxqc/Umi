@@ -389,3 +389,55 @@ def test_stray_lead_characters_are_fixed():  # seen on the PC in B5
     clean = parse_reply('[happy]"Wow! 3 > 2, right?" [teasing]"...okay?" [neutral]".5 points, really."')
     assert [t for _, t in pairs(clean)] == ["Wow! 3 > 2, right?", "...okay?", ".5 points, really."]
     assert all(i.code != "stray_lead" for i in clean.issues)
+
+
+# --------------------------------------------------------------------------- split_sentences (B7)
+
+def _split(text: str, step: int = 1):
+    p = ReplyParser(split_sentences=True)
+    early = []
+    for i in range(0, len(text), step):
+        early.append([s.text for s in p.feed(text[i:i + step])])
+    return p, early, p.close()
+
+
+def test_split_sentences_emits_the_first_sentence_before_the_segment_closes():
+    text = '[excited]"¡Tres seguidas! Eres un verdadero ganador, ne~" [happy]"Bien."'
+    p, early, end = _split(text)
+    segs = p.segments
+    assert [(s.emotion, s.text) for s in segs] == [
+        ("excited", "¡Tres seguidas!"), ("excited", "Eres un verdadero ganador, ne~"), ("happy", "Bien.")]
+    assert [s.seq for s in segs] == [0, 1, 2]
+    # the first sentence came out as soon as the space after it arrived, mid-segment
+    first_at = next(i for i, out in enumerate(early) if out)
+    assert early[first_at] == ["¡Tres seguidas!"]
+    assert text[first_at] == " " and first_at < text.index('"', text.index("!"))
+    assert end.valid
+    assert end.history_text() == ('[excited]"¡Tres seguidas!" [excited]"Eres un verdadero ganador, ne~" '
+                                  '[happy]"Bien."')
+
+
+def test_split_sentences_keeps_short_pieces_ellipses_and_abbreviations_together():
+    for text, want in [
+        ('[surprised]"¡Wow! ¿En serio?"', ["¡Wow! ¿En serio?"]),
+        ('[neutral]"Bueno... no sé, la verdad."', ["Bueno... no sé, la verdad."]),
+        ('[neutral]"Hablé con el Dr. García ayer."', ["Hablé con el Dr. García ayer."]),
+        ('[happy]"That is great. I knew you could do it!"', ["That is great.", "I knew you could do it!"]),
+    ]:
+        p, _, _ = _split(text)
+        assert [s.text for s in p.segments] == want, text
+
+
+def test_split_pieces_dont_count_toward_the_segment_limit():
+    text = " ".join(f'[happy]"Uno dos. Tres cuatro {i}."' for i in range(4))
+    _, _, end = _split(text, step=7)
+    assert len(end.all_segments) == 8
+    assert TOO_MANY_SEGMENTS not in end.issue_codes
+    assert end.valid
+
+
+def test_split_is_off_by_default():
+    p = ReplyParser()
+    p.feed('[happy]"That is great. I knew it!"')
+    p.close()
+    assert [s.text for s in p.segments] == ["That is great. I knew it!"]

@@ -70,6 +70,7 @@ INFO_CODES = frozenset({THINK_BLOCK})
 _OPEN_QUOTES = {'"': '"', "“": "”"}           # " and “
 _SENTENCE_END = re.compile(r"[.!?]+[\"'”»)]*$")  # . ! ? runs, maybe a closing quote
 _ELLIPSIS_END = re.compile(r"(\.\.\.|…)[\"'”»)]*$")
+_ABBREVIATIONS = {"sr.", "sra.", "srta.", "dr.", "dra.", "mr.", "mrs.", "ms.", "st.", "ud.", "uds."}
 _FORBIDDEN = re.compile(r'["\[\]\n]')
 # Seen on the PC (B5) with the grammar on: [affectionate]">¡Estaba segura...", [excited]"!Eso es..."
 # and [affectionate]".Te vi brillar...". A lone "." or "," before a word goes; "..." stays.
@@ -195,9 +196,17 @@ _LINE_START, _SPEECH, _TAG, _AFTER_TAG, _QUOTE, _META = range(6)
 
 
 class ReplyParser:
-    """Incremental parser. One instance per reply; not thread-safe."""
+    """Incremental parser. One instance per reply; not thread-safe.
 
-    def __init__(self) -> None:
+    ``split_sentences=True`` (the core, task B7): a segment holding more than one sentence is
+    emitted sentence by sentence as consecutive segments with the same emotion, so the voice can
+    start on the first sentence before the model has written the rest of the segment (contract
+    section 2). A piece needs at least two words, and ellipses and short abbreviations ("Sr.", "Dr.")
+    don't end one. Split pieces don't count toward ``MAX_SEGMENTS``."""
+
+    def __init__(self, split_sentences: bool = False) -> None:
+        self.split_sentences = split_sentences
+        self._splits = 0               # extra segments made by split_sentences
         self.issues: list[Issue] = []
         self.segments: list[Segment] = []
         self.remember: list[str] = []
@@ -364,7 +373,20 @@ class ReplyParser:
         elif ch == "]":
             self._issue(FORBIDDEN_CHAR, "]")
         else:
+            if self.split_sentences and ch.isspace() and self._sentence_done(self._buf):
+                if self._emit(self._buf, self._tag_emotion, self._tag_raw):
+                    self._splits += 1
+                self._buf = ""
+                return
             self._buf += ch
+
+    @staticmethod
+    def _sentence_done(buf: str) -> bool:
+        body = buf.strip()
+        if not _SENTENCE_END.search(body) or _ELLIPSIS_END.search(body):
+            return False
+        words = body.split()
+        return len(words) >= 2 and words[-1].lower() not in _ABBREVIATIONS
 
     def _end_line(self) -> None:
         if self.segments:
@@ -414,7 +436,7 @@ class ReplyParser:
 
     # ------------------------------------------------------------------ output
 
-    def _emit(self, text: str, emotion: str, tag: str | None) -> None:
+    def _emit(self, text: str, emotion: str, tag: str | None) -> bool:
         # Loose fallback text can hold characters a segment may not ('"', '[', ']'). Drop them so
         # every segment can be written back into history in valid reply format.
         text = _FORBIDDEN.sub("", text).strip()
@@ -427,13 +449,14 @@ class ReplyParser:
             text = fixed
         if not text:
             self._issue(EMPTY_SEGMENT, f"[{tag}]" if tag is not None else "")
-            return
+            return False
         seg = Segment(seq=len(self.segments), emotion=emotion, text=text, tag=tag)
         self.segments.append(seg)
         self._out.append(seg)
         self._line_has_segment = True
-        if len(self.segments) == MAX_SEGMENTS + 1:
+        if len(self.segments) - self._splits == MAX_SEGMENTS + 1:
             self._issue(TOO_MANY_SEGMENTS)
+        return True
 
     def _finish_meta(self) -> None:
         line, self._buf = self._buf.strip(), ""

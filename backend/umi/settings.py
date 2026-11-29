@@ -44,6 +44,7 @@ class TurnSettings:
     speculative_pause_ms: int = 500
     commit_pause_ms: int = 900
     lang_hint: bool = True
+    split_sentences: bool = True       # speak a segment sentence by sentence (contract section 2, B7)
 
 
 @dataclass
@@ -54,6 +55,7 @@ class TTSSettings:
     refs_dir: str = "voice/refs"       # relative to the repo root; contract section 1
     per_emotion: bool = True           # False: every sentence clones from the neutral clip
     chunk_size: int = 8                # codec steps per streamed chunk (8 ≈ 0.67 s of audio)
+    first_chunk_size: int = 0          # codec steps in a sentence's first chunk; 0 = chunk_size (B7)
     warmup: bool = True                # capture the CUDA graphs at startup (~1.6 s)
 
 

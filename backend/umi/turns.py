@@ -176,8 +176,10 @@ class Turn:
 class TurnManager:
     def __init__(self, llm, system_prompt: str, *, grammar: str | None = None, max_tokens: int = 256,
                  emit: Emit, on_segment: OnSegment | None = None,
-                 on_metadata: OnMetadata | None = None, lang_hint: bool = True):
+                 on_metadata: OnMetadata | None = None, lang_hint: bool = True,
+                 split_sentences: bool = False):
         self.llm = llm
+        self.split_sentences = split_sentences   # see ReplyParser: voice starts on the first sentence
         self.system_prompt = system_prompt
         self.grammar = grammar
         self.max_tokens = max_tokens

@@ -10,6 +10,9 @@ language (contract section 1, since v0.3):
     for chunk in tts.stream("¡Hola!", "happy", "es", cancel=event):   # ~0.67 s chunks
         play(chunk)
 
+With ``first_chunk_size`` set (B7), a sentence's first chunk is shorter, so her first audio comes
+sooner; ``qwen_stream`` runs the model step by step for that.
+
 Guards, from the B3 runs on the PC:
 - ``max_new_tokens`` is capped by text length: with sampling on, one short line once ran to the
   2048-token default (159 s, mostly silence).
@@ -28,7 +31,7 @@ import threading
 import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator
 
 from umi.reply_parser import DEFAULT_EMOTION, EMOTIONS
 from umi.settings import REPO_DIR, TTSSettings
@@ -52,6 +55,19 @@ def max_new_tokens_for(text: str) -> int:
     Measured speech runs ~14-20 characters per second; 8 chars/s is the slow end."""
     seconds = max(4.0, 2.5 * len(text) / 8.0)
     return min(2048, math.ceil(seconds * CODEC_HZ))
+
+
+def regroup(frames: Iterable, first: int, rest: int) -> Iterator[list]:
+    """Group a stream of codec frames into chunks: ``first`` frames, then ``rest`` frames each. The
+    last chunk may be shorter."""
+    want, group = max(1, first), []
+    for frame in frames:
+        group.append(frame)
+        if len(group) >= want:
+            yield group
+            want, group = max(1, rest), []
+    if group:
+        yield group
 
 
 def pause_after_ms(emotion: str) -> int:
@@ -141,6 +157,7 @@ class QwenTTS:
         self.refs = refs or VoiceRefs(self.settings.refs_dir, self.settings.per_emotion)
         self._backend = backend     # tests pass a fake; load() creates the real one
         self._lock = threading.Lock()  # one generation at a time on the GPU
+        self.last_timings: dict[str, float] = {}   # first-chunk stage times (small-first-chunk path)
 
     def load(self) -> None:
         if self._backend is None:
@@ -168,11 +185,22 @@ class QwenTTS:
         if not spoken:
             return
         ref_audio, ref_text = self.refs.get(language, emotion)
+        first = self.settings.first_chunk_size
         with self._lock:
-            gen = self._backend.generate_voice_clone_streaming(
-                text=spoken, language=LANG_NAMES.get(language, "English"), ref_audio=str(ref_audio),
-                ref_text=ref_text, chunk_size=self.settings.chunk_size,
-                max_new_tokens=max_new_tokens_for(spoken))
+            self.last_timings = {}
+            if 0 < first != self.settings.chunk_size and hasattr(self._backend, "_prepare_generation"):
+                from umi.engines.qwen_stream import stream_voice_clone
+
+                gen = stream_voice_clone(
+                    self._backend, text=spoken, language=LANG_NAMES.get(language, "English"),
+                    ref_audio=str(ref_audio), ref_text=ref_text,
+                    max_new_tokens=max_new_tokens_for(spoken), first=first,
+                    rest=self.settings.chunk_size, timings=self.last_timings)
+            else:
+                gen = self._backend.generate_voice_clone_streaming(
+                    text=spoken, language=LANG_NAMES.get(language, "English"), ref_audio=str(ref_audio),
+                    ref_text=ref_text, chunk_size=self.settings.chunk_size,
+                    max_new_tokens=max_new_tokens_for(spoken))
             try:
                 yield from self._guarded(gen, cancel)
             finally:

@@ -71,6 +71,13 @@ Rules:
 - The grammar in `backend/prompts/reply_format.gbnf` enforces this at generation time.
 - The parser must stream: emit each segment as soon as its closing `"` arrives, so TTS can start on
   the first sentence while the rest is still being generated.
+- The model sometimes puts two sentences in one segment. The core's parser splits them (setting
+  `turns.split_sentences`, on by default since B7): at `.`, `!` or `?` followed by a space inside a
+  segment, the sentence so far becomes its own segment with the same emotion, and the rest goes on
+  as the next segment. A piece needs at least two words; ellipses and abbreviations such as "Sr." or
+  "Dr." don't end one. Split pieces don't count toward the 4-segment limit. Each piece is a
+  `reply.segment` with its own `seq`, and history stores the split segments. The Stage A harness
+  parses without splitting.
 - Parser fallback for malformed output: text outside tags becomes a `neutral` segment; an unknown
   emotion becomes `neutral`; an unclosed final quote is closed at end of stream.
 - Strip `<think>...</think>` blocks before parsing (Qwen3.5 thinking mode should be off anyway).
