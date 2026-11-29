@@ -1,10 +1,10 @@
 # Third-party notices
 
-Sakura is for personal use. These notices are kept anyway, so ported code stays properly attributed.
+Umi is for personal use. These notices are kept anyway, so ported code stays properly attributed.
 
 ## OpenAmika
 
-Parts of Sakura are adapted from OpenAmika (https://github.com/zeekk0/OpenAmika). Every adapted file
+Parts of Umi are adapted from OpenAmika (https://github.com/zeekk0/OpenAmika). Every adapted file
 starts with a comment naming its original path. OpenAmika's code is under the MIT License:
 
 ```text
@@ -32,10 +32,10 @@ SOFTWARE.
 ```
 
 OpenAmika's character (Amika), her art, Live2D model and voice are (c) MekaHime Inc. and are not part
-of Sakura.
+of Umi.
 
 ## Models and libraries
 
-Add an entry here when a model or library ships with Sakura or is downloaded by it: name, source and
+Add an entry here when a model or library ships with Umi or is downloaded by it: name, source and
 license (for example Qwen3.5: Apache 2.0; Whisper large-v3-turbo: MIT; Parakeet TDT 0.6B v3:
 CC-BY-4.0, which requires attribution).

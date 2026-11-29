@@ -4,8 +4,9 @@ Newest first. One row per real decision: what was chosen, and why. Open question
 
 | Date | Decision | Why |
 | --- | --- | --- |
-| 2026-11-28 | Sakura starts as a new project, not inside the Sakura-chan repo | There is no existing repo or folder; Sakura-chan's lessons live in CLAUDE.md's gotchas |
-| 2026-11-28 | Stages are lettered A–E | The earlier Sakura-chan attempt used Phases 1–12; letters avoid confusion |
+| 2026-11-29 | The companion and project are renamed to Umi; package `backend/umi`, card `umi.card.yaml` | Settles the open naming question; the old name clashed with a MekaHime character |
+| 2026-11-28 | Umi starts as a new project, not inside the earlier companion's repo | There is no existing repo or folder; the earlier attempt's lessons live in CLAUDE.md's gotchas |
+| 2026-11-28 | Stages are lettered A–E | The earlier attempt used Phases 1–12; letters avoid confusion |
 | 2026-11-28 | Mic captured in the webview (with echo cancellation) and streamed to the core as PCM16 16 kHz | Same as OpenAmika; browser echo cancellation makes barge-in work. Stage B spike verifies hidden-window capture |
 | 2026-11-28 | Reply format: inline `[emotion]"sentence"` segments plus `#remember` / `#tool` lines, enforced by a grammar | Streams sentence by sentence into TTS (OpenAmika's lesson); JSON doesn't |
 | 2026-11-28 | Ten emotions: neutral, happy, excited, teasing, affectionate, flustered, surprised, sad, worried, annoyed | Small enough for a 9B to use reliably; maps onto OpenAmika's banks for a placeholder avatar |
@@ -19,7 +20,6 @@ Newest first. One row per real decision: what was chosen, and why. Open question
 ## Open questions
 
 - [ ] Placeholder avatar while building: Amika's model (personal-use license) or a Live2D sample model?
-- [ ] Final avatar: commissioned Live2D Sakura, or a 3D VRoid model?
+- [ ] Final avatar: commissioned Live2D Umi, or a 3D VRoid model?
 - [ ] Main language: Spanish, English, or switch freely (the current default)?
 - [ ] Spanish style: neutral "tú" (current default) or voseo ("vos")?
-- [ ] Keep the name "Sakura"? MekaHime also has a character named Sakura; fine for personal use.

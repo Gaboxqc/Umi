@@ -1,15 +1,15 @@
-"""Sakura core: FastAPI app with the WebSocket from docs/CONTRACTS.md section 3.
+"""Umi core: FastAPI app with the WebSocket from docs/CONTRACTS.md section 3.
 
 Stage A only needs the skeleton. Turn handling arrives in later stages.
-Run from the repo root:  python -m uvicorn sakura.app:app --app-dir backend --port 8765
+Run from the repo root:  python -m uvicorn umi.app:app --app-dir backend --port 8765
 """
 from __future__ import annotations
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from sakura import CONTRACT_VERSION
+from umi import CONTRACT_VERSION
 
-app = FastAPI(title="Sakura core")
+app = FastAPI(title="Umi core")
 
 
 @app.get("/health")

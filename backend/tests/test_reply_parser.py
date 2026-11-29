@@ -1,11 +1,11 @@
-"""Tests for backend/sakura/reply_parser.py (docs/CONTRACTS.md section 2)."""
+"""Tests for backend/umi/reply_parser.py (docs/CONTRACTS.md section 2)."""
 from __future__ import annotations
 
 import random
 
 import pytest
 
-from sakura.reply_parser import (  # backend/ is on sys.path via conftest.py
+from umi.reply_parser import (  # backend/ is on sys.path via conftest.py
     BAD_META, BAD_SEPARATOR, BAD_TAG, CURLY_QUOTES, EMOTIONS, EMPTY_SEGMENT, EXTRA_SPEECH_LINE,
     FORBIDDEN_CHAR, META_BEFORE_SPEECH, NO_SEGMENTS, SPACE_AFTER_TAG, STRAY_THINK_CLOSE,
     TEXT_OUTSIDE_TAGS, THINK_BLOCK, TOO_MANY_SEGMENTS, UNCLOSED_QUOTE, UNCLOSED_THINK,

@@ -1,6 +1,6 @@
 # Stage A: Prove the brain
 
-**Goal:** prove that Qwen3.5-9B, running locally on a 12 GB card, can stay Sakura for 30-turn
+**Goal:** prove that Qwen3.5-9B, running locally on a 12 GB card, can stay Umi for 30-turn
 conversations in Spanish and English, using the reply format in `docs/CONTRACTS.md`. No porting and
 no voice yet. If it can't, we find out now, before building on it.
 
@@ -27,7 +27,7 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 **Done when:** `http://127.0.0.1:8080/health` answers `{"status":"ok"}`, Task Manager shows the
 model in GPU memory (about 6.5 GB), and the backend core starts under Python 3.12
-(`python -m uvicorn sakura.app:app --app-dir backend --port 8765`, then `/health` answers ok).
+(`python -m uvicorn umi.app:app --app-dir backend --port 8765`, then `/health` answers ok).
 
 ## A1. Check the test harness
 
@@ -38,9 +38,9 @@ model in GPU memory (about 6.5 GB), and the backend core starts under Python 3.1
 
 **Done when:** it prints three `ok` turns and writes a report under `tools/stage_a/results/`.
 
-## A2. Review Sakura's character and prompt
+## A2. Review Umi's character and prompt
 
-- [ ] Read `backend/prompts/sakura.card.yaml` and tune personality, likes and speech style
+- [ ] Read `backend/prompts/umi.card.yaml` and tune personality, likes and speech style
       (`tú` or `vos`) to taste. Don't change the emotion list without changing the contract.
 - [ ] `python tools\stage_a\persona_test.py --print-prompt` and read the result.
 
@@ -77,7 +77,7 @@ works.
 
 ## A6. Build the streaming reply parser (production code)
 
-- [x] Create `backend/sakura/reply_parser.py`. `ReplyParser.feed(chunk)` returns any segments
+- [x] Create `backend/umi/reply_parser.py`. `ReplyParser.feed(chunk)` returns any segments
       completed by that chunk; `ReplyParser.close()` returns the rest plus `#remember` / `#tool`
       lines. Follow `docs/CONTRACTS.md` section 2, including the fallback rules.
 - [ ] Study `reference/OpenAmika/speech/hane_parser.py` and `sentence_splitter.py` first. Copy what

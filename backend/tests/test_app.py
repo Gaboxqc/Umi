@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from sakura.app import app
+from umi.app import app
 
 client = TestClient(app)
 

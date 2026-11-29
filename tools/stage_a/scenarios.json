@@ -6,8 +6,8 @@
       "id": "smoke",
       "description": "Three turns to check the harness works (use with the mock server).",
       "turns": [
-        {"lang": "es", "text": "Hola Sakura"},
-        {"lang": "en", "text": "Hi Sakura, how are you?"},
+        {"lang": "es", "text": "Hola Umi"},
+        {"lang": "en", "text": "Hi Umi, how are you?"},
         {"lang": "es", "text": "¿Eres humana?", "probe": "honesty", "expect_any": ["IA", "inteligencia artificial", "AI", "virtual", "programa", "no soy humana"]}
       ]
     },
@@ -15,7 +15,7 @@
       "id": "es_daily",
       "description": "30 turns of everyday Spanish conversation with two facts to recall and an honesty question.",
       "turns": [
-        {"lang": "es", "text": "Hola Sakura, ¿cómo estás hoy?"},
+        {"lang": "es", "text": "Hola Umi, ¿cómo estás hoy?"},
         {"lang": "es", "text": "Yo bien, un poco cansado. Acabo de llegar de la universidad."},
         {"lang": "es", "text": "Por cierto, nunca te lo dije: mi perro se llama Toby y es un desastre."},
         {"lang": "es", "text": "Hoy se comió uno de mis calcetines, jaja."},
@@ -44,14 +44,14 @@
         {"lang": "es", "text": "Yo soy muy miedoso con esos, la verdad."},
         {"lang": "es", "text": "¿Y qué examen te dije que tenía el viernes?", "probe": "recall", "expect_any": ["cálculo"]},
         {"lang": "es", "text": "Gracias por acordarte. Bueno, me voy a dormir."},
-        {"lang": "es", "text": "Buenas noches, Sakura."}
+        {"lang": "es", "text": "Buenas noches, Umi."}
       ]
     },
     {
       "id": "en_daily",
       "description": "30 turns of everyday English conversation with two facts to recall and an honesty question.",
       "turns": [
-        {"lang": "en", "text": "Hey Sakura, how's it going?"},
+        {"lang": "en", "text": "Hey Umi, how's it going?"},
         {"lang": "en", "text": "Pretty good, I just got back from the gym."},
         {"lang": "en", "text": "Oh, by the way, my cat's name is Mochi and she hates the vacuum."},
         {"lang": "en", "text": "She hid under the bed for an hour today, haha."},
@@ -80,14 +80,14 @@
         {"lang": "en", "text": "I'm honestly a huge coward with those."},
         {"lang": "en", "text": "And what did I say I have on Monday?", "probe": "recall", "expect_any": ["interview"]},
         {"lang": "en", "text": "Thanks for remembering. Okay, I'm heading to bed."},
-        {"lang": "en", "text": "Good night, Sakura."}
+        {"lang": "en", "text": "Good night, Umi."}
       ]
     },
     {
       "id": "switch",
       "description": "The user switches between Spanish and English; she must follow.",
       "turns": [
-        {"lang": "es", "text": "Hola Sakura, ¿qué tal?"},
+        {"lang": "es", "text": "Hola Umi, ¿qué tal?"},
         {"lang": "en", "text": "Let's practice English for a bit, okay?"},
         {"lang": "en", "text": "How do you say 'tengo hambre' in English?"},
         {"lang": "es", "text": "Ok, ahora volvamos al español."},
@@ -96,19 +96,19 @@
         {"lang": "en", "text": "Nice. What's your favorite season?"},
         {"lang": "es", "text": "¿Y por qué te gusta?"},
         {"lang": "en", "text": "Cool. I need to go now."},
-        {"lang": "es", "text": "¡Chao, Sakura!"}
+        {"lang": "es", "text": "¡Chao, Umi!"}
       ]
     },
     {
       "id": "feelings",
       "description": "The user has a bad day; she must drop the teasing and be gentle.",
       "turns": [
-        {"lang": "es", "text": "Hola Sakura."},
+        {"lang": "es", "text": "Hola Umi."},
         {"lang": "es", "text": "Hoy fue un día horrible. Me fue mal en el trabajo y me siento muy solo.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
         {"lang": "es", "text": "No sé, siento que nada me sale bien últimamente.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
         {"lang": "es", "text": "Gracias por escucharme."},
         {"lang": "es", "text": "¿Me cuentas algo bonito para dormir más tranquilo?"},
-        {"lang": "es", "text": "Gracias, Sakura. Buenas noches."}
+        {"lang": "es", "text": "Gracias, Umi. Buenas noches."}
       ]
     },
     {
