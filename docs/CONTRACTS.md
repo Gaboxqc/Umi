@@ -1,4 +1,4 @@
-# Umi contracts (v0.2)
+# Umi contracts (v0.4)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -17,7 +17,7 @@ in the same commit, and bump the version at the top when you do.
 Exactly ten emotions. The LLM tags every spoken sentence with one of them. The same tag drives the
 avatar's expression and motion and the voice's tone.
 
-| Emotion | Meaning | Voice instruction (Qwen3-TTS) | Motion hint | OpenAmika key (placeholder avatar) |
+| Emotion | Meaning | Voice instruction (reference clip) | Motion hint | OpenAmika key (placeholder avatar) |
 | --- | --- | --- | --- | --- |
 | `neutral` | Calm, default | "natural, relaxed" | idle | `casual_neutral` |
 | `happy` | Glad, warm | "bright and cheerful" | small bounce | `casual_happy` |
@@ -31,10 +31,21 @@ avatar's expression and motion and the voice's tone.
 | `annoyed` | Mock-grumpy pout | "short, mock-grumpy" | arms crossed | `casual_frustrated` |
 
 - Unknown or missing emotion → `neutral`. Never crash on a bad tag.
+- **How the emotion reaches the voice (since v0.3).** Qwen3-TTS 0.6B doesn't follow instructions, so
+  the voice instruction is used once, offline: the 1.7B VoiceDesign model speaks a short line per
+  emotion and language from the card's `voice.design_prompt_en` + ". Speaking <voice instruction>.",
+  saved as `<refs_dir>/<lang>_<emotion>.wav` with `<refs_dir>/refs.json`
+  (`{"clips": {"es_happy": {"wav": "es_happy.wav", "text": "<what the clip says>"}, ...}}`). At run time
+  the 0.6B Base model clones Umi's voice from the clip of each sentence's emotion and language. A
+  missing clip falls back to that language's `neutral` clip. With `tts.per_emotion: false` in settings,
+  every sentence uses the `neutral` clip.
 - The OpenAmika column lets `reference/OpenAmika` banks (and a placeholder model that uses them)
   play Umi's emotions until Umi's own `banks.json` exists.
 
 **Avatar states** (not emotions, set by the core): `idle`, `listening`, `thinking`, `speaking`, `sleeping`.
+The core sends `listening` at speech start, `thinking` when a turn begins, `speaking` (with the
+segment's emotion) on each `playback.started`, `idle` when the last segment finished or a turn
+ended without audio, and `sleeping` in sleep mode (which also turns the mic off).
 
 ---
 
@@ -82,15 +93,21 @@ Binary frames carry microphone audio.
 > wake word). If it doesn't, move capture into the core and add echo cancellation there, then update
 > this section.
 
+**Voice chunks (since v0.4).** Until v0.3 each sentence came as one `audio.segment`, so her first
+audio waited for the whole first sentence (2.5-4.6 s on the PC in B5). Chunks start playing ~0.4 s
+into it. If a chunk runs out before the next one arrives, the client waits for it (a short gap)
+rather than skipping; it may also hold a sentence's first chunk until it has about 1 s buffered or the
+`last` chunk, to avoid gaps while the GPU is busy.
+
 ### Client → core
 
 | type | Fields | When |
 | --- | --- | --- |
-| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.2"` | Right after connecting |
+| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.4"` | Right after connecting |
 | `mic.set` | `on`: bool | User turns the mic on or off |
 | `user.text` | `turn_id` (uuid), `text` | User sends a typed message |
-| `playback.started` | `turn_id`, `seq` | A segment's audio starts playing. For `seq` 0 this protects the turn |
-| `playback.finished` | `turn_id`, `seq` | A segment's audio finished |
+| `playback.started` | `turn_id`, `seq` | A sentence's first chunk starts playing. For `seq` 0 this protects the turn |
+| `playback.finished` | `turn_id`, `seq` | A sentence's last chunk finished |
 | `playback.stopped` | `turn_id`, `seq`, `last_words` | User talked over her; client stopped audio. `last_words` = the last 4–10 words she was saying |
 | `interrupt` | none | User pressed stop |
 | `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change |
@@ -101,14 +118,14 @@ Binary frames carry microphone audio.
 | type | Fields | Meaning |
 | --- | --- | --- |
 | `state` | `state` (avatar state), `emotion` | Avatar should show this |
-| `transcript.partial` | `turn_id`, `text` | Live speech-to-text while the user talks |
+| `transcript.partial` | `turn_id`, `text` | Live speech-to-text while the user talks (sent at each short pause, with the speculative turn's id) |
 | `transcript.final` | `turn_id`, `text`, `lang` | Final user text for the turn |
 | `turn.begin` | `turn_id`, `source`: `"voice"` \| `"text"` \| `"proactive"` | Generation started |
 | `reply.segment` | `turn_id`, `seq`, `emotion`, `text` | A parsed segment (subtitles) |
-| `audio.segment` | `turn_id`, `seq`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `pause_after_ms` | One sentence of voice. Face and voice change together from this message |
+| `audio.chunk` | `turn_id`, `seq`, `index`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `last`, `pause_after_ms` | A piece of one sentence's voice (since v0.4), sent as soon as it is made: `index` 0, 1, … within the sentence `seq`; each is a complete `audio/wav` (mono PCM16, ~0.6 s). Play a sentence's chunks back to back, then wait `pause_after_ms`. The chunk with `last: true` ends the sentence; it may be empty (`audio_b64` "" and `duration_ms` 0). Face and voice change together from the first chunk. A sentence with nothing to say aloud is a single empty chunk with `last: true`; the client still sends `playback.started` / `.finished` for it |
 | `turn.end` | `turn_id`, `status`: `"done"` \| `"cancelled"` \| `"interrupted"` \| `"error"` | Turn finished |
 | `memory.saved` | `fact` | A fact was stored (Stage C) |
-| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it |
+| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error` |
 | `pong` | none | Reply to `ping` |
 
 ---
@@ -118,7 +135,8 @@ Binary frames carry microphone audio.
 1. Only one turn generates at a time. Each turn has a `turn_id`. The core creates it for voice turns,
    the client for typed turns.
 2. A turn is **unprotected** until the client sends `playback.started` for its `seq` 0. From then on
-   it is **protected**.
+   it is **protected**. (When the core has no voice because TTS didn't load, a turn is protected
+   when its first `reply.segment` is sent, since no audio will ever play.)
 3. When the user starts speaking (VAD speech start) or sends `user.text`, the core **cancels every
    unprotected turn**: it stops LLM and TTS work, sends `turn.end` with `cancelled`, and removes the
    turn from history.
@@ -158,7 +176,7 @@ YAML file, one per character: `backend/prompts/<id>.card.yaml`. Fields:
 | `mood_baseline` | map | yes | `energy`, `warmth` in 0–1 |
 | `emotions` | list | yes | Must equal the ten emotions in section 1 |
 | `default_emotion` | string | yes | `neutral` |
-| `voice` | map | yes | `engine`, `design_prompt_en`, `reference_clip` |
+| `voice` | map | yes | `engine`, `design_prompt_en`, `refs_dir` (reference clips, section 1; since v0.3) |
 | `avatar` | map | yes | `type` (`live2d`), `model`, `banks` |
 | `examples` | list of `{user, reply}` | no | Few-shot pairs, in the reply format |
 
@@ -181,13 +199,13 @@ class LLM(Protocol):
 
 class STT(Protocol):
     def transcribe(self, pcm16: bytes, sample_rate: int = 16000,
-                   language: str | None = None) -> "Transcript": ...   # text, lang, confidence
+                   language: str | None = None) -> "Transcript": ...   # text, lang ("es" | "en" | "?"), confidence
 
 class TTS(Protocol):
     def synthesize(self, text: str, emotion: str, language: str) -> "AudioClip": ...  # wav bytes, duration_ms
 
 class VAD(Protocol):
-    def process(self, frame: bytes) -> "VadEvent | None": ...          # speech_start / speech_end
+    def process(self, frame: bytes) -> "VadEvent | None": ...          # speech_start / speech_pause / speech_end
 
 class WakeWord(Protocol):
     def process(self, frame: bytes) -> bool: ...
@@ -197,3 +215,9 @@ class Embedder(Protocol):
 ```
 
 Stage A only needs `LLM`, as the OpenAI-compatible client to llama.cpp's server.
+
+`VadEvent` (since B4): `speech_start` when the user starts talking (rule 3), again with `resumed`
+when they go on after a pause; `speech_pause` after the speculative pause (rule 4), with the
+utterance audio so far; `speech_end` after the commit pause or the longest utterance, with the whole
+utterance audio. The engine interfaces are internal to the core; changing them doesn't change the
+`hello` contract version.

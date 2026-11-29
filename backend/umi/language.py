@@ -1,0 +1,52 @@
+"""Spanish / English detection for typed messages (turn rule 7, docs/CONTRACTS.md section 4).
+
+A word-list detector, moved here from the Stage A persona test so the harness and the turn manager
+use the same one. It counts common Spanish and English words (plus Spanish-only characters) and
+returns ``"es"``, ``"en"`` or ``"?"`` when it can't tell (a tie, often a short greeting).
+"""
+from __future__ import annotations
+
+import re
+
+LANGS = ("es", "en")
+UNKNOWN = "?"
+
+ES_WORDS = frozenset("""el la los las un una que de y en es por para con no te me mi tu yo lo se
+qué cómo pero muy sí está estás eres soy al del más ya también porque cuando hoy bueno vamos
+aquí eso esto esa ese algo nada mucho poco tienes tengo hay ser estar hacer puedo quieres""".split())
+EN_WORDS = frozenset("""the and you to is it of a in that i my your are what how but so really just
+do be was with for not me we this have can it's i'm you're don't that's if or at on all
+about they there here would will like know get got one""".split())
+
+_WORD = re.compile(r"[a-záéíóúñü']+")
+_SPANISH_CHARS = re.compile(r"[ñ¿¡áéíóú]")
+
+
+def detect_lang(text: str) -> str:
+    low = text.lower()
+    words = _WORD.findall(low)
+    es = sum(w in ES_WORDS for w in words) + 2 * len(_SPANISH_CHARS.findall(low))
+    en = sum(w in EN_WORDS for w in words)
+    if es == en:
+        return UNKNOWN
+    return "es" if es > en else "en"
+
+
+class LanguageTracker:
+    """Works out which language to ask for on each user message (turn rule 7).
+
+    Voice turns use the speech-to-text language; typed turns use ``detect_lang``. When neither gives
+    ``es`` or ``en``, the last language seen is reused; with none yet, the answer is None (no hint).
+    """
+
+    def __init__(self) -> None:
+        self.last: str | None = None
+
+    def resolve(self, text: str, stt_lang: str | None = None, *, voice: bool = False) -> str | None:
+        if voice:
+            lang = (stt_lang or "").lower()[:2]
+        else:
+            lang = detect_lang(text)
+        if lang in LANGS:
+            self.last = lang
+        return self.last

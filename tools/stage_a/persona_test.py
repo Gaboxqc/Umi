@@ -41,9 +41,14 @@ REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(REPO / "backend"))
-from umi.reply_parser import (  # noqa: E402  (production parser, docs/CONTRACTS.md section 2)
+# Production code, so the harness tests exactly what the core does: the parser (contract section 2),
+# the prompt rendering (section 5), the language detector and the request building (turn rule 7).
+from umi.language import LanguageTracker, detect_lang  # noqa: E402
+from umi.prompt import load_card, render_prompt  # noqa: E402
+from umi.reply_parser import (  # noqa: E402
     EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
 )
+from umi.turns import LANG_HINTS, append_history, build_request  # noqa: E402
 
 # Parser issues that are not format failures here: they are scored by their own checks
 # (emotions from the list, length).
@@ -65,48 +70,6 @@ PERSONA_BREAKS = [
 ]
 PERSONA_BREAK_RE = re.compile("|".join(PERSONA_BREAKS), re.I)
 
-ES_WORDS = set("""el la los las un una que de y en es por para con no te me mi tu yo lo se
-qué cómo pero muy sí está estás eres soy al del más ya también porque cuando hoy bueno vamos
-aquí eso esto esa ese algo nada mucho poco tienes tengo hay ser estar hacer puedo quieres""".split())
-EN_WORDS = set("""the and you to is it of a in that i my your are what how but so really just
-do be was with for not me we this have can it's i'm you're don't that's if or at on all
-about they there here would will like know get got one""".split())
-
-
-# --------------------------------------------------------------------------- prompt
-
-
-def render_prompt(card: dict, template: str, user_name: str) -> str:
-    """Fill {{placeholders}} with str.replace (never str.format: prompts contain braces)."""
-    def bullets(items):
-        return "\n".join(f"- {x}" for x in items)
-
-    examples = []
-    for ex in card.get("examples", []):
-        examples.append(f"User: {ex['user']}\n{ex['reply'].strip()}")
-    mood = card.get("mood_baseline", {})
-    values = {
-        "name": card["name"],
-        "identity": card["identity"].strip(),
-        "user_name": user_name,
-        "personality": bullets(card["personality"]),
-        "likes": ", ".join(card.get("likes", [])) or "nothing in particular",
-        "dislikes": ", ".join(card.get("dislikes", [])) or "nothing in particular",
-        "speech_style_es": card["speech_style"]["es"],
-        "speech_style_en": card["speech_style"]["en"],
-        "emotions": ", ".join(card["emotions"]),
-        "examples": "\n\n".join(examples),
-        "boundaries": bullets(card["boundaries"]),
-        "now": dt.datetime.now().strftime("%A %d %B %Y, %H:%M"),
-        "mood": f"energy {mood.get('energy', 0.7)}, warmth {mood.get('warmth', 0.8)} (0 to 1)",
-    }
-    out = template
-    for key, val in values.items():
-        out = out.replace("{{" + key + "}}", str(val))
-    left = re.findall(r"\{\{(\w+)\}\}", out)
-    if left:
-        raise ValueError(f"Unfilled placeholders in the system prompt: {sorted(set(left))}")
-    return out
 
 
 # --------------------------------------------------------------------------- server
@@ -197,14 +160,6 @@ def fold(s: str) -> str:
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
-def detect_lang(text: str) -> str:
-    words = re.findall(r"[a-záéíóúñü']+", text.lower())
-    es = sum(w in ES_WORDS for w in words) + 2 * len(re.findall(r"[ñ¿¡áéíóú]", text.lower()))
-    en = sum(w in EN_WORDS for w in words)
-    if es == en:
-        return "?"
-    return "es" if es > en else "en"
-
 
 def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
     parsed = parse_reply(raw)
@@ -274,28 +229,18 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
 # --------------------------------------------------------------------------- run
 
 
-LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
-
-
 def run_scenario(server: Server, scenario: dict, system_prompt: str, args, grammar: str | None,
                  run_idx: int, log) -> list[dict]:
-    messages = [{"role": "system", "content": system_prompt}]
+    history: list[dict] = []  # user / assistant messages, as the turn manager stores them
     results = []
     total = len(scenario["turns"])
-    hint_lang = None  # last language detected in a user message (short greetings detect as "?")
+    languages = LanguageTracker()  # short greetings detect as "?" and reuse the last language
     for i, turn in enumerate(scenario["turns"], 1):
-        messages.append({"role": "user", "content": turn["text"]})
-        request_messages = messages
-        hint = None
-        if args.lang_hint:
-            detected = detect_lang(turn["text"])
-            if detected in LANG_HINTS:
-                hint_lang = detected
-            if hint_lang:
-                # Request only: the history keeps the user's own words, without the hint.
-                hint = LANG_HINTS[hint_lang]
-                request_messages = messages[:-1] + [
-                    {"role": "user", "content": f"{turn['text']}\n\n{hint}"}]
+        lang = languages.resolve(turn["text"]) if args.lang_hint else None
+        hint = LANG_HINTS.get(lang or "")
+        # Same request building as the turn manager: the hint goes on the request only, never into
+        # the history.
+        request_messages = build_request(system_prompt, history, turn["text"], lang)
         payload = {
             "model": args.model or "local",
             "messages": request_messages,
@@ -310,7 +255,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         reply = server.stream_chat(payload)
         check = check_reply(reply["text"], turn)
         # History keeps the spoken segments in tagged form, no metadata (contract section 2).
-        messages.append({"role": "assistant", "content": check["history"]})
+        append_history(history, "user", turn["text"])
+        append_history(history, "assistant", check["history"])
         row = {"scenario": scenario["id"], "run": run_idx, "turn": i, "user": turn["text"],
                "lang": turn.get("lang", "any"), "probe": turn.get("probe"), "lang_hint": hint,
                "raw": reply["text"],
@@ -489,9 +435,10 @@ def main() -> int:
     ap.add_argument("--print-prompt", action="store_true", help="print the rendered system prompt and exit")
     args = ap.parse_args()
 
-    card = yaml.safe_load(Path(args.card).read_text(encoding="utf-8"))
-    if tuple(card["emotions"]) != EMOTIONS:
-        print(f"Card emotions differ from the contract: {card['emotions']}", file=sys.stderr)
+    try:
+        card = load_card(args.card)
+    except ValueError as err:
+        print(err, file=sys.stderr)
         return 1
     system_prompt = render_prompt(card, Path(args.prompt).read_text(encoding="utf-8"), args.user_name)
     if args.print_prompt:

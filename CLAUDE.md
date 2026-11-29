@@ -41,16 +41,34 @@ Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; ne
 
 ```
 backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
-  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx
+  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy
+  requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   prompts/               Character card, system prompt template, reply grammar
-  umi/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
-  umi/                Modules (reply parser, turn manager, engines...) as stages need them
+  umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
+  umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
+  umi/reply_parser.py Streaming parser for the reply format
+  umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
+  umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice),
+                         vad.py (Silero, CPU), stt.py (faster-whisper)
+  umi/stt_carry.py    Keeps the user's words across a cut utterance (ported from OpenAmika)
+  umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
+  umi/language.py     Spanish/English word-list detector (turn rule 7)
+  umi/prompt.py       Card + template -> system prompt
+  umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
-frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
+frontend/                Desktop app: React + Tailwind (Vite), packaged with Tauri 2 (B6)
+  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, the hidden-capture spike
+  src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts
+  public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
+  src-tauri/             Tauri shell (Rust); window, icons, permissions
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
+tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
+                         voice_client)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
+voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
+voice/samples/           Listening samples from the check scripts (local, gitignored)
 ```
 
 Keep this map current when you add a top-level module or entry point.
@@ -64,7 +82,8 @@ backend\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
 
 # Local LLM server (llama.cpp, CUDA build)
-tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080
+# --load-mode none = no mmap (this build has no --no-mmap): saves ~3.5 GB of system RAM
+tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none
 
 # Stage A persona test
 python tools\stage_a\persona_test.py --scenarios all
@@ -73,15 +92,38 @@ python tools\stage_a\persona_test.py --scenarios all
 python tools\stage_a\mock_llama_server.py --port 8099
 python tools\stage_a\persona_test.py --server http://127.0.0.1:8099 --scenarios smoke
 
-# Backend core (from the repo root, venv active)
+# Backend core (from the repo root, venv active; loads her voice and hearing, ~35 s)
 python -m uvicorn umi.app:app --app-dir backend --port 8765
-# check: http://127.0.0.1:8765/health
+# check: http://127.0.0.1:8765/health   (voice: false in backend\settings.yaml = text only)
+
+# Spoken exchange with the running core (clips from hearing_check make)
+python tools\stage_b\voice_client.py voice\samples\hearing\es_single.wav voice\samples\hearing\en_single.wav
+
+# Stream one reply through the LLM engine and parser (B1 check; works with the mock server too)
+python tools\stage_b\stream_reply.py "Hola Umi, ¿cómo estás?"
+
+# Voice (GPU libraries, then her reference clips once, then a spoken transcript)
+pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+pip install -r backend\requirements-voice.txt
+python tools\stage_b\tts_check.py design --out voice\refs        # 1.7B, alone on the GPU, once
+python tools\stage_b\speak_transcript.py --out $env:TEMP\umi_transcript
+
+# Hearing (VAD + speech-to-text) on clips in her voice with known words and gaps
+python tools\stage_b\hearing_check.py make --out voice\samples\hearing
+python tools\stage_b\hearing_check.py run --clips voice\samples\hearing
 
 # Tests
 python -m pytest backend\tests -q
 ```
 
-The Tauri app command gets added here when the frontend is created.
+```powershell
+# Desktop app (needs Node.js LTS, Rust with the MSVC build tools; WebView2 ships with Windows 11)
+cd frontend
+npm install
+npm run tauri dev          # opens the Umi window; start llama-server and the core first
+npm test                   # player unit tests (vitest)
+npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
+```
 
 ## Working style
 
@@ -102,6 +144,10 @@ The Tauri app command gets added here when the frontend is created.
 - Piper's `synthesize()` yields `AudioChunk` objects with float32 audio: convert to int16 yourself.
 - The Tauri tray icon fires on both mouse down and up: filter for `MouseButtonState::Up`.
 - kokoro-onnx hit Windows permission errors: keep model files inside the app folder.
+- faster-whisper 1.2.1 breaks with PyAV 19 (`metadata_errors`): keep `av==15.1.0`.
+- faster-qwen3-tts / qwen-tts-hf break with transformers 5.24 (`upsample` has no setter): keep
+  `transformers==5.15.1`. Don't install upstream `qwen-tts` next to it. torchaudio must be the cu128 build.
+- Qwen3-TTS samples, so a short line can occasionally run to `max_new_tokens`: always cap it by text length.
 - Qwen3.5 has a thinking mode: always send `chat_template_kwargs: {"enable_thinking": false}`
   for chat turns, and strip any `<think>...</think>` defensively.
 

@@ -1,0 +1,495 @@
+"""One WebSocket connection's conversation: contract section 3 on top of the engines (task B5).
+
+    mic frames ─► VAD ─► speech-to-text ─► TurnManager ─► LLM ─► reply.segment ─► TTS ─► audio.chunk
+
+``VoiceSession`` gets every client message (``handle_message``) and mic frame (``handle_audio``) and
+sends core messages through ``send``. It owns:
+
+- the VAD for this connection, and what to do with its events (turn rules 3 and 4):
+  ``speech_start`` cancels every unprotected turn; ``speech_pause`` transcribes the utterance so far
+  and starts a speculative turn (``transcript.partial``); ``speech_end`` transcribes the whole
+  utterance (``transcript.final``) and commits it, keeping the speculative turn when the words match.
+- the voice: one worker speaks the segments in order, ``audio.chunk`` by ``audio.chunk`` as the TTS
+  makes them (contract v0.4), and drops
+  the rest of a turn once it is cancelled or interrupted.
+- the avatar ``state``: listening while the user talks, thinking until her first audio, speaking
+  until the client has played the last segment, then idle.
+- the carry (``stt_carry``): when the user goes on talking after a ``speech_end`` and her reply was
+  not protected yet, rule 3 cancels that reply and its voice turn; the words are kept and sent in
+  front of the next transcript, so nothing the user said is lost.
+
+Speech-to-text and TTS are blocking; they run in worker threads. Engines without a voice or hearing
+(``Engines.tts`` / ``stt`` None) leave a text-only session: then a turn is protected when its first
+``reply.segment`` is sent (contract section 4, rule 2).
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable
+
+from umi import CONTRACT_VERSION, stt_carry
+from umi.engines.tts import AudioClip, pause_after_ms
+from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
+from umi.language import detect_lang
+from umi.reply_parser import DEFAULT_EMOTION, Segment
+from umi.settings import Settings
+from umi.turns import CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager
+
+log = logging.getLogger("umi.session")
+
+Send = Callable[[dict], Awaitable[None]]
+MODES = ("normal", "gaming", "sleep")
+
+
+@dataclass
+class Engines:
+    """What a session talks with. ``tts`` / ``stt`` are None when they didn't load (``problems``
+    says why); ``make_vad`` makes one VAD per connection."""
+
+    llm: Any
+    system_prompt: str
+    grammar: str | None = None
+    tts: Any | None = None
+    stt: Any | None = None
+    make_vad: Callable[[], Any] | None = None
+    problems: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Utterance:
+    """One stretch of user speech, from speech_start to speech_end."""
+
+    version: int
+    spec_id: str | None = None          # the latest speculative turn
+    spec_text: str | None = None
+    committed: bool = False
+
+
+@dataclass
+class _Committed:
+    turn: Turn
+    text: str                           # what was sent, carry included
+
+
+class VoiceSession:
+    def __init__(self, engines: Engines, settings: Settings, send: Send):
+        self.engines = engines
+        self.settings = settings
+        self._send = send
+        self.turns = TurnManager(engines.llm, engines.system_prompt, grammar=engines.grammar,
+                                 max_tokens=settings.llm.max_tokens, emit=self._turn_event,
+                                 on_segment=self._on_segment, lang_hint=settings.turns.lang_hint)
+        self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None
+        self.mic_on = False
+        self.mode = "normal"
+        self.client: str | None = None
+        self._state: tuple[str, str] | None = None
+        self._version = 0                       # bumped on every speech_start: stale STT is dropped
+        self._utt: _Utterance | None = None
+        self._committed: _Committed | None = None
+        self._carry = ""
+        self._stt_chain: asyncio.Task | None = None   # STT jobs run one after another, in order
+        self._tasks: set[asyncio.Task] = set()
+        self._speech: asyncio.Queue[tuple[Turn, Segment]] = asyncio.Queue()
+        self._voice_task: asyncio.Task | None = None
+        self._audio_sent: dict[str, int] = {}   # turn_id → sentences with audio sent
+        self._times: dict[str, dict[str, float]] = {}   # turn_id → stage times, for the timing log
+        self._speech_end_at: float | None = None
+        self._closed = False
+        self._handlers = {
+            "hello": self._on_hello, "ping": self._on_ping, "mic.set": self._on_mic_set,
+            "user.text": self._on_user_text, "playback.started": self._on_playback_started,
+            "playback.finished": self._on_playback_finished, "playback.stopped": self._on_playback_stopped,
+            "interrupt": self._on_interrupt, "mode.set": self._on_mode_set,
+        }
+
+    # ------------------------------------------------------------------ client messages
+
+    async def handle_message(self, msg: dict) -> None:
+        kind = msg.get("type")
+        try:
+            handler = self._handlers.get(kind) if isinstance(kind, str) else None
+            if handler is None:
+                await self._error("unknown_message", f"'{kind}' is not a contract message")
+                return
+            await handler(msg)
+        except _BadMessage as err:
+            await self._error("bad_message", f"{kind}: {err}")
+
+    async def _on_hello(self, msg: dict) -> None:
+        self.client = msg.get("client")
+        if msg.get("contract") != CONTRACT_VERSION:
+            await self._error("contract_mismatch", f"core speaks contract {CONTRACT_VERSION}")
+        for problem in self.engines.problems:
+            await self._error("voice_unavailable", problem)
+        self._state = None
+        await self._set_state("sleeping" if self.mode == "sleep" else "idle")
+
+    async def _on_ping(self, msg: dict) -> None:
+        await self._send({"type": "pong"})
+
+    async def _on_mic_set(self, msg: dict) -> None:
+        on = _field(msg, "on", bool)
+        if on and self.vad is None:
+            await self._error("voice_unavailable", "speech-to-text isn't loaded, so the mic can't be used")
+        self.mic_on = on and self.vad is not None
+        if not self.mic_on and self.vad is not None:
+            self.vad.reset()
+            self._version += 1                  # drop any transcription still running
+            self._utt = None
+            if self._state and self._state[0] == "listening":
+                await self._set_state("idle")
+
+    async def _on_user_text(self, msg: dict) -> None:
+        text = _field(msg, "text", str).strip()
+        turn_id = msg.get("turn_id") or None
+        if not text:
+            raise _BadMessage("empty text")
+        self._carry, self._committed = "", None     # typed: what was said aloud before is dropped
+        self._spawn(self.turns.user_text(text, turn_id))
+
+    async def _on_playback_started(self, msg: dict) -> None:
+        turn_id, seq = _field(msg, "turn_id", str), _field(msg, "seq", int)
+        await self.turns.playback_started(turn_id, seq)
+        turn = self.turns.find(turn_id)
+        if turn is not None and turn.protected:
+            if self._committed is not None and self._committed.turn is turn:
+                self._carry = ""                # her reply is protected: the words are in history
+            if turn.status not in (CANCELLED, INTERRUPTED, ERROR):
+                seg = next((s for s in turn.segments if s.seq == seq), None)
+                await self._set_state("speaking", seg.emotion if seg else DEFAULT_EMOTION)
+
+    async def _on_playback_finished(self, msg: dict) -> None:
+        turn_id, seq = _field(msg, "turn_id", str), _field(msg, "seq", int)
+        await self.turns.playback_finished(turn_id, seq)
+        turn = self.turns.find(turn_id)
+        if turn is not None and turn.status == DONE and seq + 1 >= self._audio_sent.get(turn_id, 0) \
+                and self._speaking_turn() is None:
+            await self._set_state("idle")
+
+    async def _on_playback_stopped(self, msg: dict) -> None:
+        turn_id, seq = _field(msg, "turn_id", str), _field(msg, "seq", int)
+        await self.turns.playback_stopped(turn_id, seq, str(msg.get("last_words") or ""))
+
+    async def _on_interrupt(self, msg: dict) -> None:
+        await self.turns.interrupt()
+
+    async def _on_mode_set(self, msg: dict) -> None:
+        mode = _field(msg, "mode", str)
+        if mode not in MODES:
+            raise _BadMessage(f"mode must be one of {', '.join(MODES)}")
+        self.mode = mode
+        if mode == "sleep":
+            await self._on_mic_set({"on": False})
+            await self._set_state("sleeping")
+        elif self._state and self._state[0] == "sleeping":
+            await self._set_state("idle")
+
+    # ------------------------------------------------------------------ microphone
+
+    async def handle_audio(self, frame: bytes) -> None:
+        if not self.mic_on or self.vad is None or self.mode == "sleep":
+            return
+        event = self.vad.process(frame)
+        if event is not None:
+            await self._on_vad(event)
+
+    async def _on_vad(self, event: VadEvent) -> None:
+        if event.kind == SPEECH_START:
+            self._version += 1
+            if event.resumed and self._utt is not None:
+                self._utt.version = self._version
+            else:
+                self._utt = _Utterance(self._version)
+            c = self._committed
+            if c is not None and not c.turn.protected and c.turn.status in (QUEUED, GENERATING, DONE):
+                # rule 3 is about to cancel her unprotected reply: keep what the user said
+                self._carry = stt_carry.note_force_commit("", c.text, protected=False)
+            self._committed = None
+            await self._set_state("listening")
+            await self.turns.speech_started()
+        elif event.kind == SPEECH_PAUSE and self._utt is not None:
+            self._speech_end_at = time.perf_counter() - self.settings.turns.speculative_pause_ms / 1000
+            self._queue_stt(self._speculate(self._utt, self._utt.version, event.audio))
+        elif event.kind == SPEECH_END and self._utt is not None:
+            self._speech_end_at = time.perf_counter() - self.settings.turns.commit_pause_ms / 1000
+            utt, self._utt = self._utt, None
+            self._queue_stt(self._commit(utt, utt.version, event.audio))
+
+    def _queue_stt(self, coro) -> None:
+        previous = self._stt_chain
+
+        async def job():
+            if previous is not None:
+                await asyncio.gather(previous, return_exceptions=True)
+            await coro
+
+        self._stt_chain = self._spawn(job())
+
+    async def _transcribe(self, audio: bytes):
+        try:
+            return await asyncio.to_thread(self.engines.stt.transcribe, audio)
+        except Exception as err:  # noqa: BLE001 - a bad clip must not end the session
+            log.exception("speech-to-text failed")
+            await self._error("stt_error", str(err))
+            return None
+
+    async def _speculate(self, utt: _Utterance, version: int, audio: bytes) -> None:
+        """Rule 4, short pause: start her reply early; the user may still go on."""
+        heard = await self._transcribe(audio)
+        if heard is None or not heard.text or version != self._version or utt.committed:
+            return
+        text = stt_carry.with_carry(self._carry, heard.text)
+        utt.spec_id, utt.spec_text = str(uuid.uuid4()), text
+        await self._send({"type": "transcript.partial", "turn_id": utt.spec_id, "text": text})
+        await self.turns.voice_turn(text, heard.lang, turn_id=utt.spec_id)
+
+    async def _commit(self, utt: _Utterance, version: int, audio: bytes) -> None:
+        """Rule 4, long pause: the user's turn is final."""
+        heard = await self._transcribe(audio)
+        utt.committed = True
+        if heard is None or not heard.text:
+            if self._utt is None and self._state and self._state[0] == "listening":
+                await self._set_state("idle")   # noise, a cough: nothing was said
+            return
+        text = stt_carry.with_carry(self._carry, heard.text)
+        if version != self._version:
+            # The user started talking again while this was being transcribed: keep the words
+            # for the next utterance instead of answering over them.
+            self._carry = stt_carry.note_force_commit("", text, protected=False)
+            return
+        spec = self.turns.find(utt.spec_id) if utt.spec_id else None
+        alive = spec is not None and spec.status in (QUEUED, GENERATING, DONE)
+        lang = heard.lang if heard.lang in ("es", "en") else (self.turns.languages.last or "?")
+        if alive and (spec.protected or utt.spec_text == text):
+            turn_id = spec.turn_id                # the speculative turn stands
+        else:
+            turn_id = str(uuid.uuid4())
+        self._mark(turn_id, "final")
+        await self._send({"type": "transcript.final", "turn_id": turn_id, "text": text, "lang": lang})
+        if alive and spec.protected and turn_id == spec.turn_id:
+            turn = spec
+        else:
+            turn = await self.turns.voice_turn(text, heard.lang, turn_id=turn_id)
+        self._committed = _Committed(turn, text)
+        if self._state and self._state[0] == "listening" and self._utt is None:
+            await self._set_state("thinking")
+
+    # ------------------------------------------------------------------ turns and voice
+
+    async def _turn_event(self, msg: dict) -> None:
+        await self._send(msg)
+        kind = msg["type"]
+        if kind == "turn.begin":
+            self._mark(msg["turn_id"], "begin")
+            if not self._listening():
+                await self._set_state("thinking")
+        elif kind == "turn.end":
+            status = msg["status"]
+            if status in (CANCELLED, INTERRUPTED, ERROR) or self.engines.tts is None:
+                if not self._listening() and self._speaking_turn() is None and not self._busy():
+                    await self._set_state("idle")
+
+    async def _on_segment(self, turn: Turn, seg: Segment) -> None:
+        self._mark(turn.turn_id, "segment")
+        if self.engines.tts is None:
+            if seg.seq == 0:
+                await self.turns.playback_started(turn.turn_id, 0)   # text only: protect now
+            return
+        if self._voice_task is None:
+            self._voice_task = asyncio.create_task(self._voice_worker(), name="voice")
+        self._speech.put_nowait((turn, seg))
+
+    async def _voice_worker(self) -> None:
+        while True:
+            turn, seg = await self._speech.get()
+            try:
+                if not turn.cancel.is_set():
+                    await self._speak(turn, seg)
+            except Exception as err:  # noqa: BLE001
+                log.exception("TTS failed")
+                await self._error("tts_error", str(err), turn.turn_id)
+            finally:
+                self._speech.task_done()
+
+    async def _speak(self, turn: Turn, seg: Segment) -> None:
+        """One sentence: audio.chunks as the TTS makes them, then the ``last`` one (contract v0.4)."""
+        lang = detect_lang(seg.text)
+        if lang not in ("es", "en"):
+            lang = turn.lang or self.turns.languages.last or "en"
+        if seg.seq == 0:
+            self._mark(turn.turn_id, "tts")
+        stop = threading.Event()
+        watcher = asyncio.create_task(_set_when(turn.cancel, stop))
+        loop = asyncio.get_running_loop()
+        made: asyncio.Queue = asyncio.Queue()
+
+        def produce() -> None:          # in a worker thread
+            try:
+                for clip in _clips(self.engines.tts, seg, lang, stop):
+                    loop.call_soon_threadsafe(made.put_nowait, clip)
+            except BaseException as err:  # noqa: BLE001 - handed to the event loop
+                loop.call_soon_threadsafe(made.put_nowait, err)
+            finally:
+                loop.call_soon_threadsafe(made.put_nowait, _END)
+
+        producer = asyncio.ensure_future(asyncio.to_thread(produce))
+        index = 0
+        try:
+            while (item := await made.get()) is not _END:
+                if isinstance(item, BaseException):
+                    raise item
+                if turn.cancel.is_set() or not item.pcm16:
+                    continue                # cancelled: the thread stops at its next chunk
+                await self._send_chunk(turn, seg, index, item, last=False)
+                index += 1
+        finally:
+            watcher.cancel()
+            await asyncio.gather(producer, return_exceptions=True)
+        if not turn.cancel.is_set():
+            # Ends the sentence. A sentence with nothing to say aloud is just this empty chunk,
+            # so the client's playback.started for it can still protect the turn.
+            await self._send_chunk(turn, seg, index, AudioClip(b"", 24000), last=True)
+
+    async def _send_chunk(self, turn: Turn, seg: Segment, index: int, clip: AudioClip, *, last: bool) -> None:
+        if index == 0:
+            self._audio_sent[turn.turn_id] = self._audio_sent.get(turn.turn_id, 0) + 1
+            if seg.seq == 0:
+                self._mark(turn.turn_id, "audio")
+                self._log_timing(turn.turn_id)
+        await self._send({
+            "type": "audio.chunk", "turn_id": turn.turn_id, "seq": seg.seq, "index": index,
+            "emotion": seg.emotion, "mime": "audio/wav",
+            "audio_b64": base64.b64encode(clip.wav_bytes()).decode("ascii") if clip.pcm16 else "",
+            "duration_ms": clip.duration_ms, "last": last, "pause_after_ms": pause_after_ms(seg.emotion)})
+
+    # ------------------------------------------------------------------ timing log
+
+    def _mark(self, turn_id: str, what: str) -> None:
+        self._times.setdefault(turn_id, {}).setdefault(what, time.perf_counter())
+
+    def _log_timing(self, turn_id: str) -> None:
+        """One line per turn: where the time from the end of the user's words went (B7)."""
+        t = self._times.get(turn_id, {})
+        end = self._speech_end_at
+        parts = []
+        if end is not None and "final" in t:
+            parts.append(f"words→final {t['final'] - end:.2f} s")
+        elif "begin" in t:
+            parts.append("speculative start")
+        if "begin" in t and "segment" in t:
+            parts.append(f"LLM first sentence {t['segment'] - t['begin']:.2f} s")
+        if "tts" in t and "audio" in t:
+            parts.append(f"TTS first chunk {t['audio'] - t['tts']:.2f} s")
+        if "segment" in t and "tts" in t:
+            parts.append(f"voice queue {t['tts'] - t['segment']:.2f} s")
+        if end is not None and t["audio"] > end:
+            parts.append(f"words→first audio {t['audio'] - end:.2f} s")
+        log.info("turn %s: %s", turn_id[:8], " · ".join(parts))
+        if len(self._times) > 50:
+            for old in list(self._times)[:-20]:
+                del self._times[old]
+
+    # ------------------------------------------------------------------ state
+
+    def _listening(self) -> bool:
+        return self._utt is not None
+
+    def _busy(self) -> bool:
+        return any(t.status in (QUEUED, GENERATING) for t in self.turns.turns)
+
+    def _speaking_turn(self) -> Turn | None:
+        """A turn whose audio the client has started and not finished."""
+        for turn in reversed(self.turns.turns):
+            if turn.status in (DONE, GENERATING) and turn.protected and self.engines.tts is not None:
+                sent = self._audio_sent.get(turn.turn_id, 0)
+                if len(turn.finished) < max(sent, len(turn.segments)):
+                    return turn
+        return None
+
+    async def _set_state(self, state: str, emotion: str = DEFAULT_EMOTION) -> None:
+        if self.mode == "sleep" and state != "sleeping":
+            return
+        if self._state == (state, emotion):
+            return
+        self._state = (state, emotion)
+        await self._send({"type": "state", "state": state, "emotion": emotion})
+
+    async def _error(self, code: str, message: str, turn_id: str | None = None) -> None:
+        msg = {"type": "error", "code": code, "message": message}
+        if turn_id:
+            msg["turn_id"] = turn_id
+        await self._send(msg)
+
+    # ------------------------------------------------------------------ lifecycle
+
+    def _spawn(self, coro) -> asyncio.Task:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(_log_failure)
+        return task
+
+    async def drain(self) -> None:
+        """Wait until nothing is running: transcriptions, generations and queued speech."""
+        while True:
+            if self._tasks:
+                await asyncio.gather(*list(self._tasks), return_exceptions=True)
+                continue
+            await self.turns.wait_idle()
+            if self._voice_task is not None:
+                await self._speech.join()
+            if not self._tasks and not self.turns._tasks:
+                return
+
+    async def close(self) -> None:
+        self._closed = True
+        self._version += 1
+        await self.turns.close()
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self._voice_task is not None:
+            self._voice_task.cancel()
+            await asyncio.gather(self._voice_task, return_exceptions=True)
+
+
+class _BadMessage(ValueError):
+    pass
+
+
+def _field(msg: dict, name: str, kind: type):
+    value = msg.get(name)
+    if kind is int and isinstance(value, bool) or not isinstance(value, kind):
+        raise _BadMessage(f"'{name}' must be {kind.__name__}")
+    return value
+
+
+async def _set_when(event: asyncio.Event, flag: threading.Event) -> None:
+    await event.wait()
+    flag.set()
+
+
+_END = object()
+
+
+def _clips(tts, seg: Segment, lang: str, stop: threading.Event):
+    """The sentence's audio as it is made: streamed chunks when the engine can, else one clip."""
+    if hasattr(tts, "stream"):
+        yield from tts.stream(seg.text, seg.emotion, lang, cancel=stop)
+    else:
+        yield tts.synthesize(seg.text, seg.emotion, lang)
+
+
+def _log_failure(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        log.error("session task failed", exc_info=task.exception())
+
+
+__all__ = ["Engines", "VoiceSession", "ENDED"]

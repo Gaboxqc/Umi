@@ -67,15 +67,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for i in range(0, len(reply), 6):
-            chunk = {"choices": [{"index": 0, "delta": {"content": reply[i:i + 6]}}]}
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode("utf-8"))
+        try:
+            for i in range(0, len(reply), 6):
+                chunk = {"choices": [{"index": 0, "delta": {"content": reply[i:i + 6]}}]}
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+                time.sleep(0.005)
+            final = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                     "timings": {"predicted_per_second": 42.0}}
+            self.wfile.write(f"data: {json.dumps(final)}\n\ndata: [DONE]\n\n".encode("utf-8"))
             self.wfile.flush()
-            time.sleep(0.005)
-        final = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                 "timings": {"predicted_per_second": 42.0}}
-        self.wfile.write(f"data: {json.dumps(final)}\n\ndata: [DONE]\n\n".encode("utf-8"))
-        self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the client cancelled and hung up, as the backend does on cancel
 
 
 def main():

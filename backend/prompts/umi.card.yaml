@@ -39,7 +39,7 @@ default_emotion: neutral
 voice:
   engine: qwen3-tts
   design_prompt_en: "Young female anime voice, bright and playful, mid-high pitch, clear diction"
-  reference_clip: voice/umi_ref.wav   # created in Stage B
+  refs_dir: voice/refs   # one clip per emotion and language (contract section 1); made by tools/stage_b/tts_check.py design
 
 avatar:
   type: live2d
