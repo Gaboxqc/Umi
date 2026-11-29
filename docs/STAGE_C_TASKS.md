@@ -50,21 +50,21 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 ## C2. Writing memories
 
-- [ ] Turn rule 6 already gates `#remember` on protection; connect it to the store and send
+- [x] Turn rule 6 already gates `#remember` on protection; connect it to the store and send
       `memory.saved` to the client.
-- [ ] Filter what isn't a fact about the user (B7 showed the model echoing prompt facts like the date
+- [x] Filter what isn't a fact about the user (B7 showed the model echoing prompt facts like the date
       and time into `#remember`): drop facts about the current time, about Umi herself, or copied from
       the system prompt.
-- [ ] A cancelled or interrupted-before-protection turn still writes nothing (test).
+- [x] A cancelled or interrupted-before-protection turn still writes nothing (test).
 
 **Done when:** tests pass, and in a scripted conversation every saved fact is about the user and
 nothing is saved from a cancelled turn.
 
 ## C3. Using memories
 
-- [ ] Retrieve the top facts for each user message and add them to the request as decided in C0.
+- [x] Retrieve the top facts for each user message and add them to the request as decided in C0.
       Measure the extra time per turn (embedding + search) and keep it under ~50 ms.
-- [ ] Persona harness: new memory scenarios. Facts given in one session are recalled in a later one
+- [x] Persona harness: new memory scenarios. Facts given in one session are recalled in a later one
       (after a restart), in either language; no invented memories when asked about something never
       said; she doesn't recite her notes.
 - [ ] Keep the Stage A gates passing.

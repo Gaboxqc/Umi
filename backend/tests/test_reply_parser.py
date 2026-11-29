@@ -391,6 +391,13 @@ def test_stray_lead_characters_are_fixed():  # seen on the PC in B5
     assert all(i.code != "stray_lead" for i in clean.issues)
 
 
+def test_dash_openers_are_dropped():  # C3 persona run: "—¡Hola! Mi día es increíble..."
+    r = parse_reply('[happy]"—¡Hola! Mi día es increíble." [teasing]"– ¿Y tú?"')
+    assert [t for _, t in pairs(r)] == ["¡Hola! Mi día es increíble.", "¿Y tú?"]
+    inside = parse_reply('[happy]"Toby — my dog — is great."')
+    assert [t for _, t in pairs(inside)] == ["Toby — my dog — is great."]
+
+
 # --------------------------------------------------------------------------- split_sentences (B7)
 
 def _split(text: str, step: int = 1):

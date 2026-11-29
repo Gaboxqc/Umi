@@ -66,7 +66,7 @@ Rules:
 - A **segment** is `[emotion]"text"`. Segments are separated by one space, on a single line.
 - 1 to 4 segments per reply. Each segment is one sentence, ideally under 25 words.
 - `text` may not contain `"`, `[`, `]`, `{`, `}`, `#`, `\` or a newline, and can't start with a space or one of
-  `! ? . , : ; ' > * | ) / -` (Spanish openers `¡ ¿` are fine). Since B7: the model had written its
+  `! ? . , : ; ' > * | ) / - — –` (Spanish openers `¡ ¿` are fine; the dashes since C3: "—¡Hola!"). Since B7: the model had written its
   `#remember` notes and literal `\n` inside the quotes, and stray openers such as `:¡Wow`.
 - The parser never speaks such slips: text from an inline `#remember:` / `#tool:` to the end of the
   quote is dropped (and not stored), a literal `\n` becomes a space, and stray openers are removed.
