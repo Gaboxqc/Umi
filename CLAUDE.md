@@ -11,7 +11,8 @@ OpenAmika (MIT). Lessons from the earlier companion attempt are kept under "Know
 
 ## Current stage
 
-**Stage C** (task list `docs/STAGE_C_TASKS.md` still to be written from `docs/BUILD_SPEC.md`). Stage B (give her
+**Stage C** (task list `docs/STAGE_C_TASKS.md`, a draft written without `docs/BUILD_SPEC.md`: review it against
+the spec once exported). Stage B (give her
 a voice) passed on 2026-11-29: 2.3 s voice-to-voice, Gabox rated the voice 4/5; Stage A (prove the brain)
 passed on 2026-11-28 with Qwen3.5-9B. See `docs/DECISIONS.md`.
 Update this line when a stage gate passes (A → B → C → D → E).
