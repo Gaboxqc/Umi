@@ -24,6 +24,13 @@ Usage:
     python tools\\stage_b\\tts_check.py speak --refs voice\\refs --out $env:TEMP\\umi_tts_flat --single-ref neutral
 
 Listen to the files in --out and rate: does it sound like one person, and can you hear the emotion?
+
+Fast engine (round 2): upstream qwen-tts ran at 0.5x real time on the RTX 3060. `speak-fast` uses
+faster-qwen3-tts (MIT; CUDA-graph decoding, streaming), which replaces qwen-tts in the venv:
+    pip uninstall -y qwen-tts
+    pip install faster-qwen3-tts
+    python tools\\stage_b\\tts_check.py speak-fast --refs voice\\refs --out $env:TEMP\\umi_tts_fast --with-stt large-v3-turbo
+`--with-stt` also loads Whisper on the GPU in the same process, so VRAM covers all three models.
 """
 from __future__ import annotations
 
@@ -203,6 +210,94 @@ def speak(args) -> int:
     return 0
 
 
+def to_numpy(chunk):
+    import numpy as np
+    if hasattr(chunk, "detach"):
+        chunk = chunk.detach().float().cpu().numpy()
+    return np.asarray(chunk, dtype="float32").reshape(-1)
+
+
+def rss_mib() -> float | None:
+    try:
+        import psutil
+        return psutil.Process().memory_info().rss / 2**20
+    except Exception:
+        return None
+
+
+def speak_fast(args) -> int:
+    import numpy as np
+    import soundfile as sf
+
+    refs_dir = Path(args.refs)
+    manifest = json.loads((refs_dir / "refs.json").read_text(encoding="utf-8"))["clips"]
+    start = vram_used_mib()
+    if args.with_stt:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from stt_check import add_cuda_dlls
+        add_cuda_dlls()
+        from faster_whisper import WhisperModel
+        stt = WhisperModel(args.with_stt, device="cuda", compute_type="int8_float16")  # keep loaded
+        print(f"Whisper {args.with_stt} loaded · VRAM {start} → {vram_used_mib()} MiB ({stt.model.device})")
+
+    from faster_qwen3_tts import FasterQwen3TTS
+
+    before = vram_used_mib()
+    t0 = time.perf_counter()
+    model = FasterQwen3TTS.from_pretrained(CLONE_MODEL)
+    print(f"{CLONE_MODEL} (faster-qwen3-tts): loaded in {time.perf_counter() - t0:.1f} s · "
+          f"VRAM {before} → {vram_used_mib()} MiB")
+    t0 = time.perf_counter()
+    model.warmup(prefill_len=100)
+    print(f"warmup (CUDA graph capture): {time.perf_counter() - t0:.1f} s · VRAM {vram_used_mib()} MiB")
+
+    def ref(lang, emotion):
+        key = f"{lang}_{args.single_ref or emotion}"
+        clip = manifest.get(key) or manifest[f"{lang}_neutral"]
+        return str(refs_dir / clip["wav"]), clip["text"]
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    # One untimed sentence per language, so first-call costs don't land on a measured line.
+    for lang in ("es", "en"):
+        ra, rt = ref(lang, "neutral")
+        for _ in model.generate_voice_clone_streaming(text="Hola." if lang == "es" else "Hi.",
+                                                      language=LANG_NAMES[lang], ref_audio=ra,
+                                                      ref_text=rt, chunk_size=args.chunk):
+            pass
+
+    rows = []
+    for i, (lang, emotion, text) in enumerate(TEST_LINES):
+        ra, rt = ref(lang, emotion)
+        t0 = time.perf_counter()
+        first, parts, sr = None, [], 24000
+        for chunk, sr, _timing in model.generate_voice_clone_streaming(
+                text=text, language=LANG_NAMES[lang], ref_audio=ra, ref_text=rt, chunk_size=args.chunk):
+            if first is None:
+                first = time.perf_counter() - t0
+            parts.append(to_numpy(chunk))
+        took = time.perf_counter() - t0
+        audio = np.concatenate(parts) if parts else np.zeros(1, dtype="float32")
+        seconds = len(audio) / sr
+        name = f"{i:02d}_{lang}_{emotion}.wav"
+        sf.write(str(out / name), audio, sr)
+        rows.append((lang, first or took, took, seconds))
+        print(f"  {name}: first audio {first or 0:.2f} s · {seconds:.1f} s of audio in {took:.2f} s "
+              f"({seconds / took:.1f}x real time)")
+
+    for lang in ("es", "en"):
+        firsts = sorted(f for lg, f, _, _ in rows if lg == lang)
+        rtf = sorted(sec / t for lg, _, t, sec in rows if lg == lang)
+        if firsts:
+            print(f"{lang}: first audio median {firsts[len(firsts) // 2]:.2f} s (max {firsts[-1]:.2f} s) · "
+                  f"speed median {rtf[len(rtf) // 2]:.1f}x real time")
+    used = vram_used_mib()
+    print(f"\nVRAM now {used} MiB" + (f" (+{used - start} MiB over the start)" if start and used else "")
+          + (f" · this process RAM {rss_mib():.0f} MiB" if rss_mib() else ""))
+    print(f"Listen to {out}.")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -215,8 +310,14 @@ def main() -> int:
     s.add_argument("--single-ref", default=None, help="clone every sentence from this emotion's clip")
     for p in (d, s):
         p.add_argument("--attn", default="sdpa", help="attention: sdpa (default) or flash_attention_2")
+    f = sub.add_parser("speak-fast", help="same as speak, with faster-qwen3-tts and streaming")
+    f.add_argument("--refs", default=str(REPO / "voice" / "refs"))
+    f.add_argument("--out", required=True)
+    f.add_argument("--single-ref", default=None)
+    f.add_argument("--chunk", type=int, default=8, help="codec steps per streamed chunk (8 ≈ 0.67 s)")
+    f.add_argument("--with-stt", default=None, help="also load this Whisper model on the GPU")
     args = ap.parse_args()
-    return design(args) if args.cmd == "design" else speak(args)
+    return {"design": design, "speak": speak, "speak-fast": speak_fast}[args.cmd](args)
 
 
 if __name__ == "__main__":
