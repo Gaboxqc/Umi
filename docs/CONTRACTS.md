@@ -65,7 +65,7 @@ Rules:
 - A **segment** is `[emotion]"text"`. Segments are separated by one space, on a single line.
 - 1 to 4 segments per reply. Each segment is one sentence, ideally under 25 words.
 - `text` may not contain `"`, `[`, `]`, `#`, `\` or a newline, and can't start with a space or one of
-  `! ? . , : ; ' > * | ) -` (Spanish openers `¡ ¿` are fine). Since B7: the model had written its
+  `! ? . , : ; ' > * | ) / -` (Spanish openers `¡ ¿` are fine). Since B7: the model had written its
   `#remember` notes and literal `\n` inside the quotes, and stray openers such as `:¡Wow`.
 - The parser never speaks such slips: text from an inline `#remember:` / `#tool:` to the end of the
   quote is dropped (and not stored), a literal `\n` becomes a space, and stray openers are removed.
@@ -75,13 +75,13 @@ Rules:
 - The grammar in `backend/prompts/reply_format.gbnf` enforces this at generation time.
 - The parser must stream: emit each segment as soon as its closing `"` arrives, so TTS can start on
   the first sentence while the rest is still being generated.
-- The model sometimes puts two sentences in one segment. The core's parser splits them (setting
-  `turns.split_sentences`, on by default since B7): at `.`, `!` or `?` followed by a space inside a
-  segment, the sentence so far becomes its own segment with the same emotion, and the rest goes on
-  as the next segment. A piece needs at least two words; ellipses and abbreviations such as "Sr." or
-  "Dr." don't end one. Split pieces don't count toward the 4-segment limit. Each piece is a
-  `reply.segment` with its own `seq`, and history stores the split segments. The Stage A harness
-  parses without splitting.
+- The model sometimes puts two sentences in one segment. The core's parser can split them
+  (setting `turns.split_sentences`, added in B7, off by default because it didn't make her first
+  audio sooner). When on, at `.`, `!` or `?` followed by a space inside a segment, the sentence so
+  far becomes its own segment with the same emotion, and the rest goes on as the next segment. A
+  piece needs at least two words; ellipses and abbreviations such as "Sr." or "Dr." don't end one.
+  Split pieces don't count toward the 4-segment limit. Each piece is a `reply.segment` with its own
+  `seq`, and history stores the split segments. The Stage A harness parses without splitting.
 - Parser fallback for malformed output: text outside tags becomes a `neutral` segment; an unknown
   emotion becomes `neutral`; an unclosed final quote is closed at end of stream.
 - Strip `<think>...</think>` blocks before parsing (Qwen3.5 thinking mode should be off anyway).

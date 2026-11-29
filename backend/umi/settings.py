@@ -44,7 +44,8 @@ class TurnSettings:
     speculative_pause_ms: int = 500
     commit_pause_ms: int = 900
     lang_hint: bool = True
-    split_sentences: bool = True       # speak a segment sentence by sentence (contract section 2, B7)
+    split_sentences: bool = False      # speak a segment sentence by sentence (contract section 2, B7)
+    pause_for_voice_ms: int = 0        # stop the LLM after the first segment until her first audio (B7)
 
 
 @dataclass

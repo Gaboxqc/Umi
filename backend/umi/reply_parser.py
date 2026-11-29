@@ -75,7 +75,7 @@ _FORBIDDEN = re.compile(r'["\[\]\n]')
 # Seen on the PC (B5) with the grammar on: [affectionate]">¡Estaba segura...", [excited]"!Eso es..."
 # and [affectionate]".Te vi brillar...". A lone "." or "," before a word goes; "..." stays.
 # B7 in the core: ":¡Wow...", "'¡Eso es..." and a reply that was only ":".
-_STRAY_LEAD = re.compile(r"^(?:[>|*:;'`´]+\s*|[.,](?=[^\W\d_]))")
+_STRAY_LEAD = re.compile(r"^(?:[>|*:;'`´/\\]+\s*|[.,](?=[^\W\d_]))")
 # B7: the model sometimes writes "\n" as two characters, or its #remember lines inside the quote.
 _LITERAL_ESCAPE = re.compile(r"\\[ntr]")
 _INLINE_META = re.compile(r"\s*#\s*(?:remember|tool)\s*:", re.IGNORECASE)
@@ -212,6 +212,7 @@ class ReplyParser:
         self.split_sentences = split_sentences
         self._splits = 0               # extra segments made by split_sentences
         self._quote_meta = False       # this quote turned into #remember notes: drop the rest
+        self.segment_closed = False    # the last character fed closed a quoted segment
         self.issues: list[Issue] = []
         self.segments: list[Segment] = []
         self.remember: list[str] = []
@@ -258,6 +259,7 @@ class ReplyParser:
     # ------------------------------------------------------------------ state machine
 
     def _char(self, ch: str) -> None:
+        self.segment_closed = False
         st = self._state
         if st == _LINE_START:
             if ch in " \t\r\n":
@@ -366,6 +368,7 @@ class ReplyParser:
         if ch == self._close_quote or ch == '"':
             self._emit(self._buf, self._tag_emotion, self._tag_raw)
             self._state, self._buf = _SPEECH, ""
+            self.segment_closed = True
         elif ch == "\n":
             self._issue(UNCLOSED_QUOTE, "closed by a newline")
             self._emit(self._buf, self._tag_emotion, self._tag_raw)

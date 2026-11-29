@@ -85,7 +85,8 @@ class VoiceSession:
         self.turns = TurnManager(engines.llm, engines.system_prompt, grammar=engines.grammar,
                                  max_tokens=settings.llm.max_tokens, emit=self._turn_event,
                                  on_segment=self._on_segment, lang_hint=settings.turns.lang_hint,
-                                 split_sentences=settings.turns.split_sentences)
+                                 split_sentences=settings.turns.split_sentences,
+                                 pause_for_voice_ms=settings.turns.pause_for_voice_ms if engines.tts else 0)
         self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None
         self.mic_on = False
         self.mode = "normal"
@@ -364,6 +365,7 @@ class VoiceSession:
             if seg.seq == 0:
                 self._mark(turn.turn_id, "audio")
                 self._log_timing(turn.turn_id)
+                self.turns.voice_started(turn.turn_id)
         await self._send({
             "type": "audio.chunk", "turn_id": turn.turn_id, "seq": seg.seq, "index": index,
             "emotion": seg.emotion, "mime": "audio/wav",
