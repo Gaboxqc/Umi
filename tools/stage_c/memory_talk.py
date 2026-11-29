@@ -9,6 +9,8 @@
     tools  asks for a 20-second timer and waits for her to announce it, asks the time, and asks her
            to forget your sister (C4/C6).
     list   (after another restart) lists what she remembers: the forgotten fact must stay gone.
+    resume (C5, with memory.history_turns > 0, after a restart) asks what you were just talking about:
+           she should pick up the last turns from before the restart.
 
 It acts as the app would: sends ``user.text``, and ``playback.started`` / ``.finished`` for each sentence
 as its first ``audio.chunk`` arrives (or its ``reply.segment`` when the core runs text only), so turns are
@@ -250,6 +252,15 @@ async def list_step(talk: Talk) -> int:
     return 0
 
 
+async def resume(talk: Talk) -> int:
+    for text in ("Perdón, se reinició todo. ¿De qué estábamos hablando?", "And what did I say right before that?"):
+        print(f"\n> {text}")
+        _, reply, first = await talk.turn(text)
+        print(f"  Umi: {reply}   ({first:.2f} s to first sentence)" if first else f"  Umi: {reply}")
+    print("\nRead the replies: she should name what was said just before the restart.")
+    return 0
+
+
 async def main_async(args) -> int:
     import websockets
 
@@ -259,14 +270,15 @@ async def main_async(args) -> int:
         await talk.send(type="hello", client="main", contract="0.5")
         await asyncio.sleep(0.3)
         try:
-            return await {"tell": tell, "ask": ask, "tools": tools, "list": list_step}[args.step](talk)
+            return await {"tell": tell, "ask": ask, "tools": tools, "list": list_step,
+                          "resume": resume}[args.step](talk)
         finally:
             receiver.cancel()
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("step", choices=["tell", "ask", "tools", "list"])
+    ap.add_argument("step", choices=["tell", "ask", "tools", "list", "resume"])
     ap.add_argument("--url", default="ws://127.0.0.1:8765/ws")
     return asyncio.run(main_async(ap.parse_args()))
 
