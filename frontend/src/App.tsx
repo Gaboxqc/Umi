@@ -1,0 +1,224 @@
+// Umi's first desktop window (task B6): talk to her, see subtitles, hear her, stop her.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CoreConnection, type ConnectionState } from "./lib/core";
+import { Mic } from "./lib/mic";
+import { VoicePlayer, WebAudioOut } from "./lib/player";
+import type { AvatarState, CoreMessage, Emotion } from "./lib/protocol";
+
+const CORE_URL = (import.meta.env.VITE_CORE_URL as string | undefined) ?? "ws://127.0.0.1:8765/ws";
+const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const FACES: Record<Emotion, string> = {
+  neutral: "🙂", happy: "😊", excited: "🤩", teasing: "😏", affectionate: "🥰",
+  flustered: "😳", surprised: "😮", sad: "😢", worried: "😟", annoyed: "😤",
+};
+const STATE_LABEL: Record<AvatarState, string> = {
+  idle: "here", listening: "listening…", thinking: "thinking…", speaking: "speaking", sleeping: "asleep",
+};
+
+interface Line {
+  who: "you" | "umi";
+  turnId: string;
+  seq: number;
+  text: string;
+  partial?: boolean;
+  emotion?: Emotion;
+  stopped?: boolean;
+}
+
+export default function App() {
+  const [conn, setConn] = useState<ConnectionState>("connecting");
+  const [avatar, setAvatar] = useState<{ state: AvatarState; emotion: Emotion }>({ state: "idle", emotion: "neutral" });
+  const [lines, setLines] = useState<Line[]>([]);
+  const [micOn, setMicOn] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [spike, setSpike] = useState<string | null>(null);
+
+  const texts = useRef(new Map<string, string>());       // `${turn}:${seq}` → sentence text
+  const audio = useMemo(() => new WebAudioOut(), []);
+  const core = useRef<CoreConnection | null>(null);
+  const player = useMemo(
+    () => new VoicePlayer(audio, (m) => core.current?.send(m), (t, s) => texts.current.get(`${t}:${s}`) ?? ""),
+    [audio],
+  );
+  const mic = useMemo(() => new Mic((frame) => core.current?.sendAudio(frame)), []);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onMessage = (m: CoreMessage) => {
+      switch (m.type) {
+        case "state":
+          setAvatar({ state: m.state, emotion: m.emotion });
+          // The core heard the user start talking while her audio plays: barge-in (rule 5).
+          if (m.state === "listening" && player.current()) player.bargeIn();
+          break;
+        case "transcript.partial":
+        case "transcript.final":
+          setLines((ls) => upsert(ls, { who: "you", turnId: "you:" + m.turn_id, seq: 0, text: m.text,
+                                        partial: m.type === "transcript.partial" }, true));
+          break;
+        case "reply.segment":
+          texts.current.set(`${m.turn_id}:${m.seq}`, m.text);
+          setLines((ls) => upsert(ls, { who: "umi", turnId: m.turn_id, seq: m.seq, text: m.text, emotion: m.emotion }));
+          break;
+        case "audio.chunk":
+          player.push(m);
+          break;
+        case "turn.end":
+          if (m.status === "cancelled") {
+            player.stopTurn(m.turn_id);
+            setLines((ls) => ls.filter((l) => l.turnId !== m.turn_id && l.turnId !== "you:" + m.turn_id));
+          } else if (m.status === "interrupted") {
+            player.stopTurn(m.turn_id);
+            setLines((ls) => ls.map((l) => (l.turnId === m.turn_id ? { ...l, stopped: true } : l)));
+          }
+          break;
+        case "error":
+          setNotice(`${m.code}: ${m.message}`);
+          break;
+      }
+    };
+    const c = new CoreConnection(CORE_URL, onMessage, setConn, () => {
+      if (mic.on) c.send({ type: "mic.set", on: true });
+    });
+    core.current = c;
+    c.connect();
+    const meter = setInterval(() => setLevel(mic.on ? mic.level : 0), 100);
+    return () => {
+      clearInterval(meter);
+      c.close();
+      void mic.stop();
+      player.stopAll();
+    };
+  }, [mic, player]);
+
+  useEffect(() => {
+    void bottom.current?.scrollIntoView({ behavior: "smooth" });   // may return a Promise: not a cleanup
+  }, [lines]);
+
+  async function toggleMic() {
+    await audio.resume();
+    try {
+      if (mic.on) {
+        await mic.stop();
+        core.current?.send({ type: "mic.set", on: false });
+        setMicOn(false);
+      } else {
+        await mic.start();
+        core.current?.send({ type: "mic.set", on: true });
+        setMicOn(true);
+      }
+    } catch (err) {
+      setNotice(`Microphone: ${(err as Error).message}`);
+    }
+  }
+
+  function stop() {
+    player.stopAll();
+    core.current?.send({ type: "interrupt" });
+  }
+
+  async function sendText(e: React.FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    await audio.resume();
+    const turnId = crypto.randomUUID();
+    core.current?.send({ type: "user.text", turn_id: turnId, text });
+    setLines((ls) => [...ls, { who: "you", turnId: "you:" + turnId, seq: 0, text }]);
+    setDraft("");
+  }
+
+  // B6 spike: does the webview keep capturing while the window is hidden?
+  async function hiddenSpike() {
+    if (!mic.on) {
+      setSpike("Turn the mic on first.");
+      return;
+    }
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    const win = getCurrentWindow();
+    const before = mic.frames;
+    setSpike("Hidden for 10 s…");
+    await win.hide();
+    await new Promise((r) => setTimeout(r, 10000));
+    const sent = mic.frames - before;
+    await win.show();
+    await win.setFocus();
+    setSpike(`While hidden for 10 s the mic sent ${sent} frames (500 expected).`);
+  }
+
+  const dot = conn === "open" ? "bg-emerald-400" : conn === "connecting" ? "bg-amber-400" : "bg-rose-500";
+
+  return (
+    <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
+      <header className="flex items-center gap-3 border-b border-slate-800 px-4 py-3">
+        <span className="text-4xl" aria-label={avatar.emotion}>{FACES[avatar.emotion] ?? "🙂"}</span>
+        <div className="flex-1">
+          <div className="font-semibold">Umi</div>
+          <div className="text-sm text-slate-400">{STATE_LABEL[avatar.state]}</div>
+        </div>
+        <span className={`h-2.5 w-2.5 rounded-full ${dot}`} title={`core: ${conn}`} />
+      </header>
+
+      <main className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+        {lines.map((l) => (
+          <div key={`${l.turnId}:${l.seq}`} className={l.who === "you" ? "text-right" : ""}>
+            <span
+              className={`inline-block max-w-[85%] rounded-2xl px-3 py-2 ${
+                l.who === "you" ? "bg-sky-700/60" : "bg-slate-800"
+              } ${l.partial ? "italic opacity-70" : ""} ${l.stopped ? "opacity-50" : ""}`}
+            >
+              {l.who === "umi" && l.emotion ? <span className="mr-1">{FACES[l.emotion]}</span> : null}
+              {l.text}
+            </span>
+          </div>
+        ))}
+        <div ref={bottom} />
+      </main>
+
+      {notice ? (
+        <div className="mx-4 mb-2 rounded bg-rose-900/60 px-3 py-2 text-sm" onClick={() => setNotice(null)}>
+          {notice}
+        </div>
+      ) : null}
+      {spike ? <div className="mx-4 mb-2 rounded bg-slate-800 px-3 py-2 text-sm">{spike}</div> : null}
+
+      <footer className="flex items-center gap-2 border-t border-slate-800 px-4 py-3">
+        <button
+          onClick={toggleMic}
+          className={`rounded-full px-4 py-2 font-medium ${micOn ? "bg-emerald-600" : "bg-slate-700"}`}
+          aria-pressed={micOn}
+        >
+          {micOn ? "Mic on" : "Mic off"}
+        </button>
+        <div className="h-2 w-16 overflow-hidden rounded bg-slate-800" title="mic level">
+          <div className="h-full bg-emerald-400" style={{ width: `${Math.min(100, level * 400)}%` }} />
+        </div>
+        <form onSubmit={sendText} className="flex flex-1 gap-2">
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Type to Umi…"
+            className="min-w-0 flex-1 rounded-full bg-slate-800 px-4 py-2 outline-none focus:ring-2 focus:ring-sky-600"
+          />
+        </form>
+        <button onClick={stop} className="rounded-full bg-rose-600 px-4 py-2 font-medium">Stop</button>
+        {IN_TAURI ? (
+          <button onClick={hiddenSpike} className="rounded-full bg-slate-700 px-3 py-2 text-sm" title="B6 spike">
+            Hide 10 s
+          </button>
+        ) : null}
+      </footer>
+    </div>
+  );
+}
+
+function upsert(lines: Line[], line: Line, replaceAll = false): Line[] {
+  const i = lines.findIndex((l) => l.turnId === line.turnId && (replaceAll || l.seq === line.seq));
+  if (i < 0) return [...lines, line];
+  const next = lines.slice();
+  next[i] = line;
+  return next;
+}

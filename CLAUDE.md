@@ -56,7 +56,11 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
-frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
+frontend/                Desktop app: React + Tailwind (Vite), packaged with Tauri 2 (B6)
+  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, the hidden-capture spike
+  src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts
+  public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
+  src-tauri/             Tauri shell (Rust); window, icons, permissions
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
@@ -112,7 +116,14 @@ python tools\stage_b\hearing_check.py run --clips voice\samples\hearing
 python -m pytest backend\tests -q
 ```
 
-The Tauri app command gets added here when the frontend is created.
+```powershell
+# Desktop app (needs Node.js LTS, Rust with the MSVC build tools; WebView2 ships with Windows 11)
+cd frontend
+npm install
+npm run tauri dev          # opens the Umi window; start llama-server and the core first
+npm test                   # player unit tests (vitest)
+npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
+```
 
 ## Working style
 

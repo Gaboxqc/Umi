@@ -16,6 +16,7 @@ backend/.venv/
 node_modules/
 frontend/dist/
 frontend/src-tauri/target/
+frontend/src-tauri/gen/
 
 # Editors and OS
 .idea/
@@ -26,3 +27,4 @@ Thumbs.db
 # Umi voice reference clips: local until decided (docs/STAGE_B_TASKS.md, B3)
 voice/refs/
 voice/samples/
+frontend/*.tsbuildinfo

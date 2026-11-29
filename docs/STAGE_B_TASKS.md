@@ -117,13 +117,14 @@ events fire on the right frames.
 
 ## B6. Minimal desktop shell
 
-- [ ] Create `frontend/` (React + Tailwind, packaged with Tauri): mic on/off, subtitles from
+- [x] Create `frontend/` (React + Tailwind, packaged with Tauri): mic on/off, subtitles from
       `reply.segment`, audio playback from `audio.chunk` (contract v0.4) with `playback.*` events, a stop button.
       Placeholder avatar optional.
-- [ ] Mic capture in the webview with `echoCancellation`, `noiseSuppression`, `autoGainControl`.
+- [x] Mic capture in the webview with `echoCancellation`, `noiseSuppression`, `autoGainControl`.
+      (Checked in Chromium with a fake mic against a fake core; the Tauri build on the PC is next.)
 - [ ] **Spike:** does the webview keep capturing while the window is hidden? If not, move capture into
       the core with echo cancellation and update contract section 3 first.
-- [ ] Add the Tauri command to "Commands" in `CLAUDE.md` and the folder to the repo map.
+- [x] Add the Tauri command to "Commands" in `CLAUDE.md` and the folder to the repo map.
 
 **Done when:** you can talk to her from the app, and the spike's answer is in `docs/DECISIONS.md`.
 
