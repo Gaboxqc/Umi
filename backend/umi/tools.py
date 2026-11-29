@@ -92,6 +92,19 @@ def asked_for(name: str, user_words: str) -> bool:
     return bool(pattern and pattern.search(user_words or ""))
 
 
+_SAID_CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])")
+
+
+def keep_said_clock(argument: str, user_words: str) -> str:
+    """C7 runs: "Remind me at 18:30" came out as ``timer 3h25m call mom``, a few minutes off. When the
+    user's words hold one clock time and her argument is a duration, the user's time wins."""
+    said = {m.group(0) for m in _SAID_CLOCK.finditer(user_words or "")}
+    first, _, rest = argument.strip().partition(" ")
+    if len(said) != 1 or _CLOCK.match(first):
+        return argument
+    return f"{said.pop()} {rest}".strip()
+
+
 def timer_note(label: str, user_name: str) -> str:
     """The proactive turn's message when a timer goes off (contract section 8)."""
     return f'(Your timer for "{label}" just went off. Tell {user_name}.)'

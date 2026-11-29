@@ -43,7 +43,8 @@ from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
 from umi.language import detect_lang
 from umi.memory import check_fact, is_greeting
-from umi.tools import ToolError, asked_for, forget_not_found_note, parse_timer, parse_tool, timer_note
+from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, parse_timer, parse_tool,
+                       timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
 from umi.turns import CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager
@@ -473,7 +474,7 @@ class VoiceSession:
             return
         log.info("turn %s: tool %s %r", turn_id[:8], call.name, call.argument)
         if call.name == "timer":
-            await self._set_timer(turn_id, call.argument)
+            await self._set_timer(turn_id, keep_said_clock(call.argument, turn.text))
         elif call.name == "forget":
             self._spawn(self._forget(turn_id, call.argument))
 

@@ -102,7 +102,7 @@ nothing is saved from a cancelled turn.
 
 ## C7. Memory footprint and RAM
 
-- [ ] B7 found system RAM, not VRAM, to be the limit: with everyday apps open, Windows paged the core
+- [x] B7 found system RAM, not VRAM, to be the limit: with everyday apps open, Windows paged the core
       out and turns took 4-8 s. Measure the core's RAM with memory on, and look for cuts (for example,
       what torch and the TTS keep in system RAM after loading).
 - [x] Recheck VRAM with the embedder loaded: all models must stay within ~11 GB (hard rule 2). *(10.9 GB peak)*
@@ -111,7 +111,8 @@ nothing is saved from a cancelled turn.
 
 ## C8. Gate review
 
-- [ ] Compare against the gate below and log the decision in `docs/DECISIONS.md`.
+- [x] Compare against the gate below and log the decision in `docs/DECISIONS.md`. *(automatic checks pass
+      except one honesty slip in two runs; waiting for Gabox's rating)*
 - [ ] If it passed: set "Current stage" in `CLAUDE.md` to Stage D and ask for `docs/STAGE_D_TASKS.md`.
 - [ ] If it failed: write down which checks failed and what to try next. Don't start Stage D.
 

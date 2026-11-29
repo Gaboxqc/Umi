@@ -251,3 +251,15 @@ def test_the_announcement_waits_until_her_last_sentence_is_played():
         assert [b["source"] for b in c.of("turn.begin")] == ["text", "proactive"]
         await c.session.close()
     run(main())
+
+
+@pytest.mark.parametrize("arg, words, out", [
+    ("3h25m call mom at 18:30", "Can you remind me at 18:30 to call my mom?", "18:30 call mom at 18:30"),
+    ("3h23m call mom", "Can you remind me at 18:30 to call my mom?", "18:30 call mom"),
+    ("18:30 call mom", "Can you remind me at 18:30 to call my mom?", "18:30 call mom"),
+    ("10m pasta", "Ponme un temporizador de 10 minutos para la pasta", "10m pasta"),
+    ("2h movie", "Between 18:30 and 20:00 I'm free", "2h movie"),          # two times: hers stands
+])
+def test_the_users_clock_time_wins(arg, words, out):
+    from umi.tools import keep_said_clock
+    assert keep_said_clock(arg, words) == out

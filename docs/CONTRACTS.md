@@ -345,7 +345,8 @@ A tool runs only when the user's own words in that turn ask for it (since v0.5, 
 timer word or a time or number in them (`timer`, `temporizador`, `alarma`, `recuérdame`, `avísame`,
 `remind`, minutes, a digit, ...), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
 ...). A proactive turn never runs a tool, and a timer with the same label as one already set is
-ignored. A tool line that fails this check is logged and ignored.
+ignored. A tool line that fails this check is logged and ignored. When the user's words hold one clock
+time (`18:30`) and her `timer` argument is a duration instead, the user's time is used (C7).
 
 Time and date need no tool: rule 9 puts them in every request. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).

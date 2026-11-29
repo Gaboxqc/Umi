@@ -49,6 +49,7 @@ from umi.reply_parser import (  # noqa: E402
     EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
 )
 from umi.memory import is_greeting, memory_block  # noqa: E402
+from umi.tools import keep_said_clock  # noqa: E402
 from umi.turns import LANG_HINTS, append_history, build_request  # noqa: E402
 
 # Parser issues that are not format failures here: they are scored by their own checks
@@ -175,6 +176,9 @@ def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None 
         format_ok = False
         problems.append("#tool line used in Stage A")
     tools = [t for t in parsed.tools if t.strip().lower() != "none"]
+    # As the core runs them: a timer the user gave a clock time for keeps that time (contract section 8).
+    tools = [("timer " + keep_said_clock(t.split(None, 1)[1], turn["text"]))
+             if t.lower().startswith("timer ") and len(t.split(None, 1)) > 1 else t for t in tools]
 
     # Tagged segments, with the tag exactly as the model wrote it (the parser maps unknown tags
     # to neutral; here they must count against the emotion gate).
