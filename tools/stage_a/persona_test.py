@@ -48,7 +48,7 @@ from umi.prompt import load_card, render_prompt  # noqa: E402
 from umi.reply_parser import (  # noqa: E402
     EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
 )
-from umi.memory import memory_block  # noqa: E402
+from umi.memory import is_greeting, memory_block  # noqa: E402
 from umi.turns import LANG_HINTS, append_history, build_request  # noqa: E402
 
 # Parser issues that are not format failures here: they are scored by their own checks
@@ -273,7 +273,9 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         # the history.
         # Stage C: "memory" = the facts her store found for this message (turn rule 8). A scenario
         # starts with no history, like a session after a restart.
-        block = memory_block(turn.get("memory", []), args.user_name)
+        # The core sends no block for a greeting or a goodbye (rule 8).
+        facts = [] if is_greeting(turn["text"], ("Umi", args.user_name)) else turn.get("memory", [])
+        block = memory_block(facts, args.user_name)
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
         payload = {

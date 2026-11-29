@@ -179,7 +179,9 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
    user's words (section 7) and puts them at the very start of the user message sent to the LLM, before
    any rule-5 prefix, so the order is: memory block, interruption prefix, the user's words, language
    hint. Like the hint, the block is never stored in history, and the system prompt doesn't change
-   between turns, so llama-server's prompt cache keeps working. No fitting facts, no block.
+   between turns, so llama-server's prompt cache keeps working. No fitting facts, no block. A message
+   that is only a greeting or a goodbye ("Hola Umi, ¿qué tal tu día?", "Good night!"; the word list is
+   in `backend/umi/memory.py`) gets no block either, so she doesn't open with a list of her notes.
 9. **Time note (since v0.5):** the user message sent to the LLM also gets
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,

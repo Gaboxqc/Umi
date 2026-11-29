@@ -10,7 +10,7 @@ It also counts gaps: a chunk that ran out before the next one arrived (the TTS f
 ``--buffer-ms`` holds each sentence until that much audio is in, as the app may do.
 
 Usage (PowerShell, venv active). Start llama-server and the core first:
-    tools\\llama.cpp\\llama-server.exe -m models\\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none
+    tools\\llama.cpp\\llama-server.exe -m models\\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none --cache-ram 0
     python -m uvicorn umi.app:app --app-dir backend --port 8765
 then:
     python tools\\stage_b\\voice_client.py voice\\samples\\hearing\\es_single.wav voice\\samples\\hearing\\en_single.wav

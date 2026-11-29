@@ -356,6 +356,25 @@ def _content_words(text: str, extra_stop: set[str] = frozenset()) -> set[str]:
     return {w for w in words if w and w not in _STOP and w not in extra_stop}
 
 
+# Rule 8 (C6 rerun): a greeting or a goodbye gets no memory block, so she doesn't open with a recital
+# of her notes ("¿Todo bien con tu perro Toby y tus clases de guitarra?"). Every word must be one of these.
+_GREETING_WORDS = frozenset("""
+hola hi hey hello holi buenas buenos buen dia dias días tardes noches good morning afternoon evening night
+que qué tal como cómo estas estás esta está va vas te fue tu tú tus día y and how are you your is was it
+going doing today hoy todo bien well fine ok okay bye adios adiós see later chao chau nos vemos hasta luego
+mañana manana sweet dreams dulces sueños suenos ya me voy i'm im off back again de nuevo volví volvi volvió volvio regresé regrese aquí aqui estoy here
+what's whats up sup yo ne oye mira so pues gracias thanks thank
+""".split())
+
+
+def is_greeting(text: str, names: tuple[str, ...] = ()) -> bool:
+    """Only a hello, a how-are-you or a goodbye (rule 8: no memory block for it)."""
+    words = [w.lower() for w in _WORD.findall(text)]
+    skip = {n.lower() for n in names}
+    words = [w for w in words if w not in skip]
+    return bool(words) and len(words) <= 10 and all(w in _GREETING_WORDS for w in words)
+
+
 def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt: str = "") -> str | None:
     """Why a ``#remember`` fact isn't kept, or None to keep it (contract section 7, task C2)."""
     fact = " ".join(text.split())

@@ -105,7 +105,7 @@ nothing is saved from a cancelled turn.
 - [ ] B7 found system RAM, not VRAM, to be the limit: with everyday apps open, Windows paged the core
       out and turns took 4-8 s. Measure the core's RAM with memory on, and look for cuts (for example,
       what torch and the TTS keep in system RAM after loading).
-- [ ] Recheck VRAM with the embedder loaded: all models must stay within ~11 GB (hard rule 2).
+- [x] Recheck VRAM with the embedder loaded: all models must stay within ~11 GB (hard rule 2). *(10.9 GB peak)*
 
 **Done when:** the numbers are in `docs/DECISIONS.md`, and VRAM is within the budget.
 

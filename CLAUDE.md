@@ -93,7 +93,8 @@ pip install -r backend\requirements.txt
 
 # Local LLM server (llama.cpp, CUDA build)
 # --load-mode none = no mmap (this build has no --no-mmap): saves ~3.5 GB of system RAM
-tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none
+# --cache-ram 0 = no host-RAM prompt cache (default 8 GB: it grew llama-server by ~4 GB in C7)
+tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none --cache-ram 0
 
 # Stage A persona test
 python tools\stage_a\persona_test.py --scenarios all

@@ -167,3 +167,19 @@ def test_what_she_saved_comes_back_in_a_later_request(tmp_path):
         assert all("What you remember" not in m["content"] for m in c.session.turns.history())
         await c.session.close()
     run(main())
+
+
+def test_a_greeting_gets_no_memory_block(tmp_path):
+    async def main():
+        c = Client('[happy]"¡Hola!"', '[happy]"¿Toby?"', voice=False, hearing=False)
+        store = with_memory(c, tmp_path)
+        store.add("User has a dog named Toby.")
+        await c.start()
+        await c.say(type="user.text", turn_id="t1", text="Hola Umi, ¿qué tal tu día?")
+        await c.session.drain()
+        await c.say(type="user.text", turn_id="t2", text="¿Cómo está Toby? Hoy no quiso salir a caminar.")
+        await c.session.drain()
+        first, second = (r[-1]["content"] for r in c.llm.requests)
+        assert not first.startswith("(What you remember") and second.startswith("(What you remember")
+        await c.session.close()
+    run(main())

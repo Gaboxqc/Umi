@@ -42,7 +42,7 @@ from umi.engines.tts import AudioClip, pause_after_ms
 from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
 from umi.language import detect_lang
-from umi.memory import check_fact
+from umi.memory import check_fact, is_greeting
 from umi.tools import ToolError, asked_for, forget_not_found_note, parse_timer, parse_tool, timer_note
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
@@ -593,6 +593,8 @@ class VoiceSession:
         """Rule 8: the facts that fit the user's words, for the memory block (none without a store)."""
         store = self.engines.memory
         if store is None:
+            return []
+        if is_greeting(text, (self.engines.assistant_name, self.settings.user_name)):
             return []
         t = time.perf_counter()
         hits = await asyncio.to_thread(store.search, text)

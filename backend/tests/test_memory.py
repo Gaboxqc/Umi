@@ -328,3 +328,18 @@ def test_facts_about_the_user_are_kept(fact):
 def test_what_is_not_a_fact_about_the_user_is_dropped(fact, reason):
     from umi.prompt import system_prompt
     assert check(fact, system_prompt()) == reason
+
+
+@pytest.mark.parametrize("text, greeting", [
+    ("Hola Umi, ¿qué tal tu día?", True),
+    ("Good night Umi!", True),
+    ("Hey, how are you doing today?", True),
+    ("Buenos días, Gabox ya volvió", True),
+    ("¿Cómo está Toby? Hoy no quiso salir a caminar.", False),
+    ("Ugh, today was such a long day at work.", False),
+    ("Hola, ¿puedo comer este chocolate con maní?", False),
+    ("", False),
+])
+def test_is_greeting(text, greeting):
+    from umi.memory import is_greeting
+    assert is_greeting(text, ("Umi", "Gabox")) is greeting
