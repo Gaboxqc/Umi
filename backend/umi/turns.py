@@ -217,7 +217,8 @@ class TurnManager:
                  emit: Emit, on_segment: OnSegment | None = None,
                  on_metadata: OnMetadata | None = None, lang_hint: bool = True,
                  split_sentences: bool = False, pause_for_voice_ms: int = 0,
-                 recall: Recall | None = None, user_name: str = "Gabox"):
+                 recall: Recall | None = None, user_name: str = "Gabox",
+                 past: list[dict] | None = None):
         self.llm = llm
         # B7: after the first segment, stop the LLM until the voice has its first audio (or this
         # many ms), then continue the reply from where it stopped. 0 = off. See _generate.
@@ -231,6 +232,7 @@ class TurnManager:
         self._on_metadata = on_metadata
         self._recall = recall               # user's words → facts for the memory block (rule 8)
         self.user_name = user_name
+        self.past = [dict(m) for m in past or []]   # history from before this session (C5)
         self.lang_hint = lang_hint
         self.languages = LanguageTracker()
         self.turns: list[Turn] = []        # in order; cancelled voice turns are removed
@@ -242,6 +244,8 @@ class TurnManager:
     def history(self, before: Turn | None = None) -> list[dict]:
         """Conversation history as chat messages (no system prompt, no hints)."""
         messages: list[dict] = []
+        for m in self.past:
+            append_history(messages, m["role"], m["content"])
         for turn in self.turns:
             if turn is before:
                 break

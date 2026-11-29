@@ -82,8 +82,8 @@ nothing is saved from a cancelled turn.
 
 ## C5. Conversation history across restarts
 
-- [ ] Keep the recent conversation on disk so a restart doesn't start from nothing *(to decide: how
-      many turns, or a short summary)*. The context stays far under 16,384 tokens (B7 reached 4,819
+- [x] Keep the recent conversation on disk so a restart doesn't start from nothing *(decided: the last
+      10 exchanges as they are, `data/history.json`; contract section 7)*. The context stays far under 16,384 tokens (B7 reached 4,819
       after 81 turns).
 
 **Done when:** after a restart she picks up from the last few turns.

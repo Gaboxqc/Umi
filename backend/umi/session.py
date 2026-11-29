@@ -39,6 +39,7 @@ from typing import Any, Awaitable, Callable
 from umi import CONTRACT_VERSION, stt_carry
 from umi.engines.tts import AudioClip, pause_after_ms
 from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
+from umi import history as saved_history
 from umi.language import detect_lang
 from umi.memory import check_fact
 from umi.reply_parser import DEFAULT_EMOTION, Segment
@@ -89,12 +90,15 @@ class VoiceSession:
         self.engines = engines
         self.settings = settings
         self._send = send
+        mem = settings.memory
+        self._history_turns = mem.history_turns if mem.enabled else 0
+        past = saved_history.load(mem.history_path, self._history_turns)
         self.turns = TurnManager(engines.llm, engines.system_prompt, grammar=engines.grammar,
                                  max_tokens=settings.llm.max_tokens, emit=self._turn_event,
                                  on_segment=self._on_segment, on_metadata=self._on_metadata,
                                  lang_hint=settings.turns.lang_hint,
                                  split_sentences=settings.turns.split_sentences,
-                                 recall=self._recall, user_name=settings.user_name,
+                                 recall=self._recall, user_name=settings.user_name, past=past,
                                  pause_for_voice_ms=settings.turns.pause_for_voice_ms if engines.tts else 0)
         self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None
         self.mic_on = False
@@ -306,6 +310,7 @@ class VoiceSession:
                 await self._set_state("thinking")
         elif kind == "turn.end":
             status = msg["status"]
+            self._save_history()
             if status in (CANCELLED, INTERRUPTED, ERROR) or self.engines.tts is None:
                 if not self._listening() and self._speaking_turn() is None and not self._busy():
                     await self._set_state("idle")
@@ -466,6 +471,15 @@ class VoiceSession:
             await self._send({"type": "memory.saved", "id": saved.fact.id, "fact": saved.fact.text,
                               "updated": saved.updated})
 
+    def _save_history(self) -> None:
+        """C5: the recent conversation survives a restart."""
+        if self._history_turns <= 0:
+            return
+        try:
+            saved_history.save(self.settings.memory.history_path, self.turns.history(), self._history_turns)
+        except OSError:
+            log.exception("couldn't save the conversation history")
+
     async def _recall(self, text: str) -> list[str]:
         """Rule 8: the facts that fit the user's words, for the memory block (none without a store)."""
         store = self.engines.memory
@@ -527,6 +541,7 @@ class VoiceSession:
                 return
 
     async def close(self) -> None:
+        self._save_history()
         self._closed = True
         self._version += 1
         await self.turns.close()

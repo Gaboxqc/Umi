@@ -49,7 +49,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
   umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
   umi/reply_parser.py Streaming parser for the reply format
-  umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
+  umi/turns.py        Turn manager (turn rules 1-8) and LLM request building
   umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice; qwen_stream.py
                          streams it with a short first chunk),
                          vad.py (Silero, CPU), stt.py (faster-whisper), embed.py (MiniLM-L12 for memory)
@@ -57,6 +57,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
   umi/memory.py       Her memory: SQLite facts + vectors, near-duplicate rewrite, centered search (contract section 7)
+  umi/history.py      Her recent conversation on disk (data/history.json), picked up after a restart (C5)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)

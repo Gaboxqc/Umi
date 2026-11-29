@@ -299,8 +299,14 @@ normalized again. This spreads out scores that raw cosine squashes together. Up 
 (Reply in Spanish.)
 ```
 
+**Conversation across restarts** (task C5). The last `memory.history_turns` (default 10) exchanges, as
+history keeps them (the user's words and her spoken segments; no memory block, no hints), are written
+to `data/history.json` (`memory.history_path`) whenever a turn ends and when a session closes. A new
+session starts with them as its history, so after a restart she picks up the thread. Cancelled turns
+are already gone from history, so they never reach the file.
+
 **Settings** (`memory:` in `backend/settings.yaml`): `enabled` (true), `path`, `embed_model`,
-`embed_path` (model files under `models/`), `device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`.
+`embed_path` (model files under `models/`), `history_path`, `history_turns`, `device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`.
 The defaults come from the C0 measurement in `docs/DECISIONS.md` and are tuned in C3.
 
 **App messages** (section 3): `memory.list` → `memory.items`; `memory.forget` → `memory.forgotten`,

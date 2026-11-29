@@ -99,6 +99,8 @@ class MemorySettings:
     top_k: int = 3                     # facts in the block, at most
     floor: float = 0.28                # centered cosine a fact needs to go into the block
     duplicate_threshold: float = 0.75  # raw cosine at which a new fact rewrites the old one
+    history_path: str = "data/history.json"   # her recent conversation (C5)
+    history_turns: int = 10            # exchanges kept across restarts; 0 = start fresh each time
 
 
 @dataclass

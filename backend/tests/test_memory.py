@@ -219,8 +219,8 @@ def test_using_a_closed_store_is_an_error(tmp_path):
 
 
 def test_relative_paths_are_under_the_repo(tmp_path):
-    from umi.settings import REPO_DIR
-    assert MemoryStore(MemorySettings()).path == REPO_DIR / "data" / "memory.db"
+    # conftest points the repo root at tmp_path, so tests never touch the real data/
+    assert MemoryStore(MemorySettings()).path == tmp_path / "data" / "memory.db"
 
 
 def test_item_matches_the_memory_items_message(tmp_path):
