@@ -65,14 +65,32 @@ def to_16k(clip) -> np.ndarray:
 
 
 def speech_span(audio: np.ndarray) -> tuple[int, int]:
-    """First and last sample of 20 ms windows louder than the VAD's idea of quiet."""
+    """First and last sample of the take's speech: 20 ms windows louder than quiet (RMS 0.01),
+    grouped into runs that allow 150 ms dips; runs shorter than 100 ms at either end are clicks
+    or tails, not words (one es take had a 64 ms blip 300 ms after its last word)."""
     win = SAMPLE_RATE // 50
     n = len(audio) // win
     rms = np.sqrt(np.mean(audio[: n * win].reshape(n, win) ** 2, axis=1))
     loud = np.flatnonzero(rms > 0.01)
     if not len(loud):
         return 0, len(audio)
-    return int(loud[0] * win), int((loud[-1] + 1) * win)
+    runs, first, last = [], loud[0], loud[0]
+    for i in loud[1:]:
+        if (i - last) * 20 > 150:
+            runs.append((first, last))
+            first = i
+        last = i
+    runs.append((first, last))
+    words = [r for r in runs if (r[1] - r[0] + 1) * 20 >= 100] or runs
+    return int(words[0][0] * win), int((words[-1][1] + 1) * win)
+
+
+def trim(audio: np.ndarray, pad_ms: int = 40) -> np.ndarray:
+    """The take without its leading and trailing silence, so the gaps placed between takes are the
+    real pauses."""
+    a, b = speech_span(audio)
+    pad = SAMPLE_RATE * pad_ms // 1000
+    return audio[max(0, a - pad): b + pad]
 
 
 def make(args) -> int:
@@ -85,7 +103,7 @@ def make(args) -> int:
     print(f"Voice loaded in {time.perf_counter() - t0:.1f} s")
     spoken = {}
     for key, (lang, text) in LINES.items():
-        spoken[key] = to_16k(tts.synthesize(text, "neutral", lang))
+        spoken[key] = trim(to_16k(tts.synthesize(text, "neutral", lang)))
         print(f"  {key}: {text} ({len(spoken[key]) / SAMPLE_RATE:.1f} s)")
 
     out = Path(args.out)
