@@ -1,0 +1,14 @@
+# Sakura reply format (docs/CONTRACTS.md, section 2), for llama.cpp's grammar sampler.
+# One spoken line of 1-4 segments, then optional "#remember:" / "#tool:" lines.
+
+root     ::= speech meta*
+
+speech   ::= segment (" " segment){0,3}
+segment  ::= "[" emotion "]" "\"" text "\""
+text     ::= [^"\n\[\]]{1,300}
+
+emotion  ::= "neutral" | "happy" | "excited" | "teasing" | "affectionate"
+           | "flustered" | "surprised" | "sad" | "worried" | "annoyed"
+
+meta     ::= "\n#" ( "remember: " line | "tool: " line )
+line     ::= [^\n]{1,200}

@@ -1,0 +1,24 @@
+# Models, binaries, references and results never go into git (CLAUDE.md rule 8)
+models/
+tools/llama.cpp/
+reference/
+avatar/placeholder/
+tools/stage_a/results/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+backend/.venv/
+.pytest_cache/
+
+# Node / Tauri
+node_modules/
+frontend/dist/
+frontend/src-tauri/target/
+
+# Editors and OS
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store

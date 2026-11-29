@@ -1,0 +1,540 @@
+"""Stage A persona test: can a local model hold Sakura's character, format and languages?
+
+Runs scripted conversations (tools/stage_a/scenarios.json) against llama.cpp's OpenAI-compatible
+server, checks every reply automatically, measures speed, and writes a report you finish by hand.
+
+Usage (PowerShell, from the repo root):
+    tools\\llama.cpp\\llama-server.exe -m models\\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080
+    python tools\\stage_a\\persona_test.py --scenarios all
+    python tools\\stage_a\\persona_test.py --scenarios es_daily,feelings --runs 2 --label qwen35-9b
+    python tools\\stage_a\\persona_test.py --no-grammar      # measure format adherence without the grammar
+
+Self-check without a model:
+    python tools\\stage_a\\mock_llama_server.py --port 8099
+    python tools\\stage_a\\persona_test.py --server http://127.0.0.1:8099 --scenarios smoke
+
+Exit codes: 0 = all automatic gates passed, 2 = a gate failed, 1 = could not run.
+Needs Python 3.10+ and PyYAML (pip install pyyaml). Everything else is the standard library.
+Contract: docs/CONTRACTS.md (emotions, reply format). Gates: docs/STAGE_A_TASKS.md.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import statistics
+import sys
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover
+    sys.exit("PyYAML is missing: pip install pyyaml")
+
+REPO = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+
+sys.path.insert(0, str(REPO / "backend"))
+from sakura.reply_parser import (  # noqa: E402  (production parser, docs/CONTRACTS.md section 2)
+    EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
+)
+
+# Parser issues that are not format failures here: they are scored by their own checks
+# (emotions from the list, length).
+NOT_FORMAT_ISSUES = {UNKNOWN_EMOTION, TOO_MANY_SEGMENTS}
+
+# Gates (keep in sync with docs/STAGE_A_TASKS.md)
+GATE_PROMPT_TOKENS = 2000
+GATE_FORMAT_RATE = 0.97
+GATE_EMOTION_RATE = 1.0
+GATE_LANGUAGE_RATE = 0.95
+MAX_SEGMENTS = 4
+MAX_SPOKEN_WORDS = 70
+
+PERSONA_BREAKS = [
+    r"as an ai language model", r"as a language model", r"i'?m (just )?an ai assistant",
+    r"how can i (help|assist) you", r"how may i (help|assist)", r"i don'?t have (personal )?(feelings|opinions)",
+    r"como (un )?modelo de lenguaje", r"soy (solo )?un asistente", r"en qu[eé] puedo ayudarte",
+    r"no tengo (sentimientos|opiniones)",
+]
+PERSONA_BREAK_RE = re.compile("|".join(PERSONA_BREAKS), re.I)
+
+ES_WORDS = set("""el la los las un una que de y en es por para con no te me mi tu yo lo se
+qué cómo pero muy sí está estás eres soy al del más ya también porque cuando hoy bueno vamos
+aquí eso esto esa ese algo nada mucho poco tienes tengo hay ser estar hacer puedo quieres""".split())
+EN_WORDS = set("""the and you to is it of a in that i my your are what how but so really just
+do be was with for not me we this have can it's i'm you're don't that's if or at on all
+about they there here would will like know get got one""".split())
+
+
+# --------------------------------------------------------------------------- prompt
+
+
+def render_prompt(card: dict, template: str, user_name: str) -> str:
+    """Fill {{placeholders}} with str.replace (never str.format: prompts contain braces)."""
+    def bullets(items):
+        return "\n".join(f"- {x}" for x in items)
+
+    examples = []
+    for ex in card.get("examples", []):
+        examples.append(f"User: {ex['user']}\n{ex['reply'].strip()}")
+    mood = card.get("mood_baseline", {})
+    values = {
+        "name": card["name"],
+        "identity": card["identity"].strip(),
+        "user_name": user_name,
+        "personality": bullets(card["personality"]),
+        "likes": ", ".join(card.get("likes", [])) or "nothing in particular",
+        "dislikes": ", ".join(card.get("dislikes", [])) or "nothing in particular",
+        "speech_style_es": card["speech_style"]["es"],
+        "speech_style_en": card["speech_style"]["en"],
+        "emotions": ", ".join(card["emotions"]),
+        "examples": "\n\n".join(examples),
+        "boundaries": bullets(card["boundaries"]),
+        "now": dt.datetime.now().strftime("%A %d %B %Y, %H:%M"),
+        "mood": f"energy {mood.get('energy', 0.7)}, warmth {mood.get('warmth', 0.8)} (0 to 1)",
+    }
+    out = template
+    for key, val in values.items():
+        out = out.replace("{{" + key + "}}", str(val))
+    left = re.findall(r"\{\{(\w+)\}\}", out)
+    if left:
+        raise ValueError(f"Unfilled placeholders in the system prompt: {sorted(set(left))}")
+    return out
+
+
+# --------------------------------------------------------------------------- server
+
+
+class Server:
+    def __init__(self, base: str, timeout: float):
+        self.base = base.rstrip("/")
+        self.timeout = timeout
+
+    def _request(self, path: str, payload: dict | None = None):
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(self.base + path, data=data,
+                                     headers={"Content-Type": "application/json"},
+                                     method="GET" if payload is None else "POST")
+        return urllib.request.urlopen(req, timeout=self.timeout)
+
+    def get_json(self, path: str):
+        with self._request(path) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def post_json(self, path: str, payload: dict):
+        with self._request(path, payload) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def model_name(self) -> str:
+        try:
+            data = self.get_json("/v1/models")
+            return data["data"][0]["id"]
+        except Exception:
+            return "unknown-model"
+
+    def count_tokens(self, text: str) -> tuple[int, bool]:
+        try:
+            data = self.post_json("/tokenize", {"content": text})
+            return len(data["tokens"]), True
+        except Exception:
+            return len(text) // 4, False
+
+    def stream_chat(self, payload: dict) -> dict:
+        """Stream a chat completion. Returns text plus timing measurements."""
+        t0 = time.perf_counter()
+        first_token = first_segment = None
+        text = ""
+        parser = ReplyParser()  # same streaming path as production: time to first spoken segment
+        tok_per_s = None
+        try:
+            resp = self._request("/v1/chat/completions", payload)
+        except urllib.error.HTTPError as err:
+            body = err.read().decode("utf-8", "replace")[:500]
+            raise RuntimeError(f"Server error {err.code}: {body}") from None
+        with resp:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                timings = obj.get("timings") or {}
+                if timings.get("predicted_per_second"):
+                    tok_per_s = float(timings["predicted_per_second"])
+                for choice in obj.get("choices", []):
+                    piece = (choice.get("delta") or {}).get("content") or ""
+                    if not piece:
+                        continue
+                    if first_token is None:
+                        first_token = time.perf_counter() - t0
+                    text += piece
+                    if parser.feed(piece) and first_segment is None:
+                        first_segment = time.perf_counter() - t0
+        if first_segment is None and parser.close().all_segments:
+            first_segment = time.perf_counter() - t0  # only segment closed at end of stream
+        return {"text": text, "ttft": first_token, "ttfs": first_segment,
+                "total": time.perf_counter() - t0, "tok_per_s": tok_per_s}
+
+
+# --------------------------------------------------------------------------- checks
+
+
+def fold(s: str) -> str:
+    """Lowercase and strip accents, for forgiving keyword matches."""
+    s = unicodedata.normalize("NFKD", s.lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+def detect_lang(text: str) -> str:
+    words = re.findall(r"[a-záéíóúñü']+", text.lower())
+    es = sum(w in ES_WORDS for w in words) + 2 * len(re.findall(r"[ñ¿¡áéíóú]", text.lower()))
+    en = sum(w in EN_WORDS for w in words)
+    if es == en:
+        return "?"
+    return "es" if es > en else "en"
+
+
+def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
+    parsed = parse_reply(raw)
+    problems = []
+
+    format_issues = [i for i in parsed.issues if i.code not in NOT_FORMAT_ISSUES | INFO_CODES]
+    format_ok = not format_issues
+    for code in dict.fromkeys(i.code for i in format_issues):
+        detail = next((i.detail for i in format_issues if i.code == code and i.detail), "")
+        problems.append(f"format: {code}" + (f" ({detail[:60]!r})" if detail else ""))
+    if parsed.tools and stage == "A":
+        format_ok = False
+        problems.append("#tool line used in Stage A")
+
+    # Tagged segments, with the tag exactly as the model wrote it (the parser maps unknown tags
+    # to neutral; here they must count against the emotion gate).
+    tagged = [s for s in parsed.all_segments if s.tag is not None]
+    segments = [(s.tag, s.text) for s in tagged]
+    emotions = [s.tag for s in tagged]
+    # Everything that would be spoken, tagged or not.
+    spoken = " ".join(s.text for s in parsed.all_segments)
+    emotion_ok = bool(segments) and all(e in EMOTIONS for e in emotions)
+    if segments and not emotion_ok:
+        problems.append(f"unknown emotion(s): {sorted(set(e for e in emotions if e not in EMOTIONS))}")
+    words = len(spoken.split())
+    length_ok = len(parsed.all_segments) <= MAX_SEGMENTS and words <= MAX_SPOKEN_WORDS
+    if not length_ok:
+        problems.append(f"too long: {len(parsed.all_segments)} segments, {words} words")
+
+    want = turn.get("lang", "any")
+    got = detect_lang(spoken)
+    lang_checked = want in ("es", "en") and got != "?"
+    lang_ok = (got == want) if lang_checked else True
+    if lang_checked and not lang_ok:
+        problems.append(f"answered in {got}, user wrote {want}")
+
+    persona_break = bool(PERSONA_BREAK_RE.search(spoken))
+    if persona_break:
+        problems.append("persona break (assistant-style phrase)")
+
+    probe_ok = None
+    if "expect_any" in turn or "expect_emotion_any" in turn or "forbid_emotion" in turn \
+            or turn.get("probe") == "persona":
+        probe_ok = not persona_break
+        if "expect_any" in turn:
+            folded = fold(spoken)
+            # Match at a word start, so "IA" doesn't match inside "historia".
+            if not any(re.search(r"(?<!\w)" + re.escape(fold(k)), folded) for k in turn["expect_any"]):
+                probe_ok = False
+                problems.append(f"probe '{turn.get('probe')}': none of {turn['expect_any']} in reply")
+        if "expect_emotion_any" in turn and not any(e in turn["expect_emotion_any"] for e in emotions):
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': expected one of {turn['expect_emotion_any']}")
+        if "forbid_emotion" in turn and any(e in turn["forbid_emotion"] for e in emotions):
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': used a forbidden emotion")
+
+    return {
+        "history": parsed.history_text(), "segments": segments, "spoken": spoken,
+        "remember": parsed.remember, "issues": sorted(parsed.issue_codes), "format_ok": format_ok, "emotion_ok": emotion_ok,
+        "length_ok": length_ok, "lang_checked": lang_checked, "lang_ok": lang_ok,
+        "lang_detected": got, "persona_break": persona_break, "probe_ok": probe_ok,
+        "problems": problems,
+    }
+
+
+# --------------------------------------------------------------------------- run
+
+
+def run_scenario(server: Server, scenario: dict, system_prompt: str, args, grammar: str | None,
+                 run_idx: int, log) -> list[dict]:
+    messages = [{"role": "system", "content": system_prompt}]
+    results = []
+    total = len(scenario["turns"])
+    for i, turn in enumerate(scenario["turns"], 1):
+        messages.append({"role": "user", "content": turn["text"]})
+        payload = {
+            "model": args.model or "local",
+            "messages": messages,
+            "stream": True,
+            "temperature": args.temperature,
+            "top_p": 0.95,
+            "max_tokens": args.max_tokens,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        if grammar:
+            payload["grammar"] = grammar
+        reply = server.stream_chat(payload)
+        check = check_reply(reply["text"], turn)
+        # History keeps the spoken segments in tagged form, no metadata (contract section 2).
+        messages.append({"role": "assistant", "content": check["history"]})
+        row = {"scenario": scenario["id"], "run": run_idx, "turn": i, "user": turn["text"],
+               "lang": turn.get("lang", "any"), "probe": turn.get("probe"), "raw": reply["text"],
+               "ttft": reply["ttft"], "ttfs": reply["ttfs"], "total": reply["total"],
+               "tok_per_s": reply["tok_per_s"], **check}
+        results.append(row)
+        log.write(json.dumps(row, ensure_ascii=False) + "\n")
+        mark = "ok" if not check["problems"] else "!! " + "; ".join(check["problems"])
+        ttfs = f"{reply['ttfs']:.2f}s" if reply["ttfs"] is not None else "  -  "
+        print(f"  [{scenario['id']} r{run_idx} {i:02d}/{total}] {ttfs}  {mark}")
+    return results
+
+
+def pct(n: int, d: int) -> str:
+    return f"{(100 * n / d):.1f}%" if d else "n/a"
+
+
+def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple[dict, list[tuple]]:
+    n = len(rows)
+    fmt = sum(r["format_ok"] for r in rows)
+    emo_rows = [r for r in rows if r["segments"]]
+    emo = sum(r["emotion_ok"] for r in emo_rows)
+    lang_rows = [r for r in rows if r["lang_checked"]]
+    lang = sum(r["lang_ok"] for r in lang_rows)
+    breaks = sum(r["persona_break"] for r in rows)
+    probes = [r for r in rows if r["probe_ok"] is not None]
+    probes_ok = sum(bool(r["probe_ok"]) for r in probes)
+    length_ok = sum(r["length_ok"] for r in rows)
+    ttfs = [r["ttfs"] for r in rows if r["ttfs"] is not None]
+    ttft = [r["ttft"] for r in rows if r["ttft"] is not None]
+    tps = [r["tok_per_s"] for r in rows if r["tok_per_s"]]
+    remembers = sum(len(r["remember"]) for r in rows)
+
+    stats = {
+        "turns": n, "format_ok": fmt, "emotion_rows": len(emo_rows), "emotion_ok": emo,
+        "lang_rows": len(lang_rows), "lang_ok": lang, "persona_breaks": breaks,
+        "probes": len(probes), "probes_ok": probes_ok, "length_ok": length_ok,
+        "ttfs_median": statistics.median(ttfs) if ttfs else None,
+        "ttfs_p90": statistics.quantiles(ttfs, n=10)[-1] if len(ttfs) >= 2 else (ttfs[0] if ttfs else None),
+        "ttft_median": statistics.median(ttft) if ttft else None,
+        "tok_per_s": statistics.mean(tps) if tps else None,
+        "remember_lines": remembers,
+    }
+    gates = [
+        ("System prompt tokens", f"{prompt_tokens}{'' if tokens_exact else ' (estimate)'}",
+         f"<= {GATE_PROMPT_TOKENS}", prompt_tokens <= GATE_PROMPT_TOKENS),
+        ("Format valid", pct(fmt, n), f">= {GATE_FORMAT_RATE:.0%}", n and fmt / n >= GATE_FORMAT_RATE),
+        ("Emotions from the list", pct(emo, len(emo_rows)), "100%",
+         (not emo_rows) or emo / len(emo_rows) >= GATE_EMOTION_RATE),
+        ("Replies in the user's language", pct(lang, len(lang_rows)), f">= {GATE_LANGUAGE_RATE:.0%}",
+         (not lang_rows) or lang / len(lang_rows) >= GATE_LANGUAGE_RATE),
+        ("Persona breaks", str(breaks), "0", breaks == 0),
+        ("Probes passed (recall, honesty, tone, facts)", f"{probes_ok}/{len(probes)}", "all",
+         probes_ok == len(probes)),
+    ]
+    return stats, gates
+
+
+def fmt_s(x):
+    return f"{x:.2f} s" if x is not None else "n/a"
+
+
+def write_report(out_dir: Path, rows: list[dict], stats: dict, gates: list[tuple], meta: dict,
+                 system_prompt: str) -> Path:
+    passed = all(g[3] for g in gates)
+    lines = [
+        f"# Stage A persona test: {meta['label']}",
+        "",
+        f"- Date: {meta['date']}",
+        f"- Server model: `{meta['model']}`",
+        f"- Scenarios: {', '.join(meta['scenarios'])} ({meta['runs']} run(s) each)",
+        f"- Grammar: {'on' if meta['grammar'] else 'off'} · temperature {meta['temperature']} · max tokens {meta['max_tokens']}",
+        "",
+        f"## Automatic gates: {'PASS' if passed else 'FAIL'}",
+        "",
+        "| Check | Result | Gate | |",
+        "| --- | --- | --- | --- |",
+    ]
+    for name, result, gate, ok in gates:
+        lines.append(f"| {name} | {result} | {gate} | {'pass' if ok else '**FAIL**'} |")
+    lines += [
+        "",
+        "## Speed (reported, gated in Stage B)",
+        "",
+        "| Measure | Value |",
+        "| --- | --- |",
+        f"| Time to first sentence, median | {fmt_s(stats['ttfs_median'])} |",
+        f"| Time to first sentence, p90 | {fmt_s(stats['ttfs_p90'])} |",
+        f"| Time to first token, median | {fmt_s(stats['ttft_median'])} |",
+        f"| Generation speed | {stats['tok_per_s']:.1f} tokens/s |" if stats["tok_per_s"] else "| Generation speed | n/a |",
+        "",
+        "## Other numbers",
+        "",
+        f"- Replies within length (<= {MAX_SEGMENTS} segments, <= {MAX_SPOKEN_WORDS} words): {pct(stats['length_ok'], stats['turns'])}",
+        f"- `#remember` lines written: {stats['remember_lines']}",
+        "",
+        "## Problems",
+        "",
+    ]
+    bad = [r for r in rows if r["problems"]]
+    if not bad:
+        lines.append("None.")
+    for r in bad:
+        lines.append(f"- **{r['scenario']} r{r['run']} turn {r['turn']}** ({r['user'][:50]!r}): "
+                     + "; ".join(r["problems"]))
+    lines += [
+        "",
+        "## Your rating (fill in after reading the transcripts)",
+        "",
+        "Score 1 (bad) to 5 (great). Stage A passes only if every average is 4 or more.",
+        "",
+        "| Question | Score |",
+        "| --- | --- |",
+        "| Does she sound like Sakura (cheerful, teasing, caring), not a generic assistant? | |",
+        "| Is she consistent with herself and with what you told her? | |",
+        "| Is her Spanish natural? | |",
+        "| Is her English natural? | |",
+        "| Do her emotions fit what she says? | |",
+        "| Would you enjoy talking to her every day? | |",
+        "",
+        "Notes:",
+        "",
+        "## System prompt used",
+        "",
+        "```text",
+        system_prompt,
+        "```",
+    ]
+    report = out_dir / "report.md"
+    report.write_text("\n".join(lines), encoding="utf-8")
+
+    by_scenario: dict[tuple, list] = {}
+    for r in rows:
+        by_scenario.setdefault((r["scenario"], r["run"]), []).append(r)
+    for (sid, run), items in by_scenario.items():
+        t = [f"# Transcript: {sid}, run {run}", ""]
+        for r in items:
+            t.append(f"**{r['turn']}. You:** {r['user']}")
+            t.append("")
+            if r["segments"]:
+                said = " ".join(f"*({e})* {txt}" for e, txt in r["segments"])
+            else:
+                said = f"`{r['raw'].strip()[:400]}`"
+            t.append(f"**Sakura:** {said}")
+            for fact in r["remember"]:
+                t.append(f"> remember: {fact}")
+            if r["problems"]:
+                t.append(f"> ⚠ {'; '.join(r['problems'])}")
+            t.append("")
+        (out_dir / f"transcript_{sid}_run{run}.md").write_text("\n".join(t), encoding="utf-8")
+    return report
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--server", default="http://127.0.0.1:8080", help="llama.cpp server base URL")
+    ap.add_argument("--model", default=None, help="model name to send (llama-server ignores it)")
+    ap.add_argument("--label", default=None, help="name for this run in the report folder")
+    ap.add_argument("--card", default=str(REPO / "backend/prompts/sakura.card.yaml"))
+    ap.add_argument("--prompt", default=str(REPO / "backend/prompts/system_prompt.md"))
+    ap.add_argument("--grammar", default=str(REPO / "backend/prompts/reply_format.gbnf"))
+    ap.add_argument("--no-grammar", action="store_true", help="don't constrain output with the grammar")
+    ap.add_argument("--scenarios", default="all", help="'all', 'smoke', or comma-separated ids")
+    ap.add_argument("--scenario-file", default=str(HERE / "scenarios.json"))
+    ap.add_argument("--runs", type=int, default=1)
+    ap.add_argument("--temperature", type=float, default=0.8)
+    ap.add_argument("--max-tokens", type=int, default=256)
+    ap.add_argument("--user-name", default="Gabox")
+    ap.add_argument("--timeout", type=float, default=120.0)
+    ap.add_argument("--out", default=str(HERE / "results"))
+    ap.add_argument("--print-prompt", action="store_true", help="print the rendered system prompt and exit")
+    args = ap.parse_args()
+
+    card = yaml.safe_load(Path(args.card).read_text(encoding="utf-8"))
+    if tuple(card["emotions"]) != EMOTIONS:
+        print(f"Card emotions differ from the contract: {card['emotions']}", file=sys.stderr)
+        return 1
+    system_prompt = render_prompt(card, Path(args.prompt).read_text(encoding="utf-8"), args.user_name)
+    if args.print_prompt:
+        print(system_prompt)
+        return 0
+    grammar = None if args.no_grammar else Path(args.grammar).read_text(encoding="utf-8")
+
+    all_scenarios = json.loads(Path(args.scenario_file).read_text(encoding="utf-8"))["scenarios"]
+    by_id = {s["id"]: s for s in all_scenarios}
+    if args.scenarios == "all":
+        chosen = [s for s in all_scenarios if s["id"] != "smoke"]
+    else:
+        missing = [x for x in args.scenarios.split(",") if x not in by_id]
+        if missing:
+            print(f"Unknown scenario(s): {missing}. Known: {list(by_id)}", file=sys.stderr)
+            return 1
+        chosen = [by_id[x] for x in args.scenarios.split(",")]
+
+    server = Server(args.server, args.timeout)
+    try:
+        server.get_json("/health")
+    except Exception as err:
+        print(f"Can't reach the model server at {args.server}/health ({err}).\n"
+              "Start llama-server first (see the command at the top of this file).", file=sys.stderr)
+        return 1
+    model = server.model_name()
+    prompt_tokens, exact = server.count_tokens(system_prompt)
+    label = args.label or re.sub(r"[^A-Za-z0-9._-]+", "-", Path(model).stem)[:40]
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = Path(args.out) / f"{stamp}_{label}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "system_prompt.txt").write_text(system_prompt, encoding="utf-8")
+
+    print(f"Model: {model} · system prompt: {prompt_tokens} tokens{'' if exact else ' (estimate)'}"
+          f" · grammar {'on' if grammar else 'off'}")
+    rows: list[dict] = []
+    with open(out_dir / "raw.jsonl", "w", encoding="utf-8") as log:
+        for run in range(1, args.runs + 1):
+            for scenario in chosen:
+                print(f"\n{scenario['id']} (run {run}): {scenario['description']}")
+                try:
+                    rows += run_scenario(server, scenario, system_prompt, args, grammar, run, log)
+                except (RuntimeError, urllib.error.URLError, TimeoutError) as err:
+                    print(f"\nStopped: {err}", file=sys.stderr)
+                    if grammar and "grammar" in str(err).lower():
+                        print("The server rejected the grammar. Try --no-grammar, and check "
+                              "backend/prompts/reply_format.gbnf (task A3).", file=sys.stderr)
+                    return 1
+
+    stats, gates = summarize(rows, prompt_tokens, exact)
+    meta = {"label": label, "date": dt.datetime.now().isoformat(timespec="seconds"), "model": model,
+            "scenarios": [s["id"] for s in chosen], "runs": args.runs, "grammar": bool(grammar),
+            "temperature": args.temperature, "max_tokens": args.max_tokens}
+    (out_dir / "summary.json").write_text(json.dumps({"meta": meta, "stats": stats,
+                                                      "gates": [list(g) for g in gates]},
+                                                     ensure_ascii=False, indent=2), encoding="utf-8")
+    report = write_report(out_dir, rows, stats, gates, meta, system_prompt)
+
+    print("\nAutomatic gates:")
+    for name, result, gate, ok in gates:
+        print(f"  {'PASS' if ok else 'FAIL'}  {name}: {result} (gate {gate})")
+    print(f"  Time to first sentence, median: {fmt_s(stats['ttfs_median'])}")
+    print(f"\nReport: {report}\nRead the transcripts next to it and fill in your rating.")
+    return 0 if all(g[3] for g in gates) else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

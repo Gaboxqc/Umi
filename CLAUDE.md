@@ -1,0 +1,112 @@
+# Sakura: local AI companion (personal use)
+
+Sakura is a fully offline anime AI companion for one Windows PC. She talks, listens, remembers,
+reacts with a Live2D avatar, and lives on the desktop. It is a new project started on 2026-11-28
+(FastAPI + WebSockets backend, React + Tauri frontend later) and ports selected parts of
+OpenAmika (MIT). Lessons from the earlier Sakura-chan attempt are kept under "Known gotchas".
+
+- Full spec: `docs/BUILD_SPEC.md` (read the section you need; don't load all of it every time)
+- Contracts (source of truth for formats and messages): `docs/CONTRACTS.md`
+- Decisions log: `docs/DECISIONS.md`
+
+## Current stage
+
+**Stage A: Prove the brain.** Task list: `docs/STAGE_A_TASKS.md`.
+Update this line when a stage gate passes (A → B → C → D → E).
+
+Stages are lettered A–E. The old Sakura-chan "Phases 1–12" are history; never mix the two.
+
+## Hard rules
+
+1. **Fully local.** No cloud model APIs, no API keys, no telemetry. Internet is allowed only to
+   download models, plus optional extras (weather, Google) that stay off by default.
+2. **Target PC:** NVIDIA 12 GB VRAM, 16 GB system RAM, Windows 11. All models loaded together must
+   fit in about 11 GB of VRAM. Don't move a model to the CPU without asking: system RAM is tight.
+3. **Python 3.12** for the backend. Not 3.13 (it broke Coqui TTS and pipwin before).
+4. **Contracts first.** If a change touches the emotion list, reply format, WebSocket events or the
+   character card, update `docs/CONTRACTS.md` first, then the code, in the same change.
+5. **OpenAmika is reference only.** It lives in `reference/OpenAmika/` (gitignored). Never import
+   from it. When porting, copy into `backend/` and start the file with:
+   `# Adapted from OpenAmika <original path> (MIT, (c) 2026 MekaHime Inc.)`
+   Bring the matching tests from `reference/OpenAmika/tests/` and keep `THIRD_PARTY_NOTICES.md` current.
+6. **No borrowed identities.** Never put Amika's or Hana's names, art or voice into Sakura's code,
+   prompts or committed assets. A placeholder avatar may live in `avatar/placeholder/` (gitignored).
+7. **Prompts use `{{placeholders}}` filled with `str.replace`**, never `str.format()`: prompts
+   contain JSON-like braces.
+8. Models, binaries and results never go into git: `models/`, `tools/llama.cpp/`, `reference/`,
+   `avatar/placeholder/`, `tools/stage_a/results/`.
+
+## Repo map
+
+```
+backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
+  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx
+  prompts/               Character card, system prompt template, reply grammar
+  sakura/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
+  sakura/                Modules (reply parser, turn manager, engines...) as stages need them
+  tests/                 pytest (conftest.py puts backend/ on the import path)
+frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
+docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
+tools/stage_a/           Persona test harness, scenarios, mock server
+reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
+models/                  GGUF and other model files
+```
+
+Keep this map current when you add a top-level module or entry point.
+
+## Commands (PowerShell)
+
+```powershell
+# Backend venv (3.12)
+py -3.12 -m venv backend\.venv
+backend\.venv\Scripts\Activate.ps1
+pip install -r backend\requirements.txt
+
+# Local LLM server (llama.cpp, CUDA build)
+tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080
+
+# Stage A persona test
+python tools\stage_a\persona_test.py --scenarios all
+
+# Harness self-check without a model
+python tools\stage_a\mock_llama_server.py --port 8099
+python tools\stage_a\persona_test.py --server http://127.0.0.1:8099 --scenarios smoke
+
+# Backend core (from the repo root, venv active)
+python -m uvicorn sakura.app:app --app-dir backend --port 8765
+# check: http://127.0.0.1:8765/health
+
+# Tests
+python -m pytest backend\tests -q
+```
+
+The Tauri app command gets added here when the frontend is created.
+
+## Working style
+
+- Start each session by stating the current stage and the next unchecked task in its task file.
+- Do one task at a time. When a task's "done when" check passes, tick it in the task file.
+- Before changing code, read the relevant part of `docs/CONTRACTS.md` and the existing module.
+- When showing code in chat, show complete files rather than fragments.
+- Gabox writes in Spanish or English; answer in the language he used.
+- Windows paths and PowerShell commands.
+- Log any real decision (a model choice, a changed threshold, a dropped feature) in `docs/DECISIONS.md`.
+
+## Known gotchas (from the earlier Sakura-chan attempt)
+
+- `str.format()` breaks on JSON braces inside prompts: use `{{name}}` + `str.replace`.
+- A stale `__pycache__` can hide your edits: clear it when behavior doesn't match the code.
+- Never call `asyncio.run()` inside FastAPI: use `asyncio.create_task()` or lifespan handlers.
+- After writing a WAV into a `BytesIO`, call `seek(0)` before reading it.
+- Piper's `synthesize()` yields `AudioChunk` objects with float32 audio: convert to int16 yourself.
+- The Tauri tray icon fires on both mouse down and up: filter for `MouseButtonState::Up`.
+- kokoro-onnx hit Windows permission errors: keep model files inside the app folder.
+- Qwen3.5 has a thinking mode: always send `chat_template_kwargs: {"enable_thinking": false}`
+  for chat turns, and strip any `<think>...</think>` defensively.
+
+## Definition of done (any task)
+
+- Its "done when" check in the stage task file passes.
+- `python -m pytest backend\tests -q` passes.
+- Contracts are unchanged, or `docs/CONTRACTS.md` was updated in the same change.
+- Ported code carries the OpenAmika header and its tests.

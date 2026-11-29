@@ -1,0 +1,193 @@
+# Sakura contracts (v0.1)
+
+These are the fixed formats every part of Sakura agrees on. Change this file first, then the code,
+in the same commit, and bump the version at the top when you do.
+
+1. Emotions and avatar states
+2. Reply format (what the LLM writes)
+3. WebSocket protocol (frontend ↔ core)
+4. Turn rules (interruptions, cancelling, history)
+5. Character card
+6. Engine interfaces (Python)
+
+---
+
+## 1. Emotions and avatar states
+
+Exactly ten emotions. The LLM tags every spoken sentence with one of them. The same tag drives the
+avatar's expression and motion and the voice's tone.
+
+| Emotion | Meaning | Voice instruction (Qwen3-TTS) | Motion hint | OpenAmika key (placeholder avatar) |
+| --- | --- | --- | --- | --- |
+| `neutral` | Calm, default | "natural, relaxed" | idle | `casual_neutral` |
+| `happy` | Glad, warm | "bright and cheerful" | small bounce | `casual_happy` |
+| `excited` | Very happy, energetic | "excited, fast, high energy" | big bounce | `casual_very_happy` |
+| `teasing` | Playful, mischievous | "playful, teasing, sing-song" | head tilt | `casual_playful` |
+| `affectionate` | Caring, tender | "soft, warm, caring" | lean in | `intimate_caring` |
+| `flustered` | Shy, embarrassed | "flustered, a little quick and shy" | hands to face | `casual_embarrassed` |
+| `surprised` | Surprised, amazed | "surprised, rising tone" | jump back | `casual_surprise` |
+| `sad` | Sad, sympathetic | "soft, slower, a little sad" | look down | `casual_sad` |
+| `worried` | Concerned | "gentle, concerned" | hands together | `casual_worried` |
+| `annoyed` | Mock-grumpy pout | "short, mock-grumpy" | arms crossed | `casual_frustrated` |
+
+- Unknown or missing emotion → `neutral`. Never crash on a bad tag.
+- The OpenAmika column lets `reference/OpenAmika` banks (and a placeholder model that uses them)
+  play Sakura's emotions until Sakura's own `banks.json` exists.
+
+**Avatar states** (not emotions, set by the core): `idle`, `listening`, `thinking`, `speaking`, `sleeping`.
+
+---
+
+## 2. Reply format
+
+The LLM's whole reply is one spoken line of tagged segments, optionally followed by metadata lines.
+Nothing else: no markdown, no text outside tags.
+
+```text
+[happy]"¡Por fin volviste!" [teasing]"¿Me trajiste algo de comer?"
+#remember: User has a dog named Toby
+#tool: none
+```
+
+Rules:
+
+- A **segment** is `[emotion]"text"`. Segments are separated by one space, on a single line.
+- 1 to 4 segments per reply. Each segment is one sentence, ideally under 25 words.
+- `text` may not contain `"`, `[`, `]` or a newline.
+- **Metadata lines** come after the spoken line, each starting on a new line:
+  - `#remember: <fact>`: a new fact about the user worth keeping, written in English. Zero or more.
+  - `#tool: <request>`: a tool request (Stage C). In Stage A it must be absent.
+- The grammar in `backend/prompts/reply_format.gbnf` enforces this at generation time.
+- The parser must stream: emit each segment as soon as its closing `"` arrives, so TTS can start on
+  the first sentence while the rest is still being generated.
+- Parser fallback for malformed output: text outside tags becomes a `neutral` segment; an unknown
+  emotion becomes `neutral`; an unclosed final quote is closed at end of stream.
+- Strip `<think>...</think>` blocks before parsing (Qwen3.5 thinking mode should be off anyway).
+
+**History:** the assistant message stored in history is the raw tagged text of the segments that were
+actually spoken (see turn rules), without metadata lines.
+
+---
+
+## 3. WebSocket protocol (frontend ↔ core)
+
+One WebSocket: `ws://127.0.0.1:<core_port>/ws`. Text frames are JSON objects with a `type` field.
+Binary frames carry microphone audio.
+
+**Microphone audio (client → core, binary):** PCM16 little-endian, mono, 16 kHz, 20 ms frames
+(640 bytes). Sent only while the mic is on. The webview captures it with
+`echoCancellation`, `noiseSuppression` and `autoGainControl` enabled, as OpenAmika does.
+
+> Stage B spike: confirm the Tauri webview keeps capturing while the window is hidden (needed for the
+> wake word). If it doesn't, move capture into the core and add echo cancellation there, then update
+> this section.
+
+### Client → core
+
+| type | Fields | When |
+| --- | --- | --- |
+| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.1"` | Right after connecting |
+| `mic.set` | `on`: bool | User turns the mic on or off |
+| `user.text` | `turn_id` (uuid), `text` | User sends a typed message |
+| `playback.started` | `turn_id`, `seq` | A segment's audio starts playing. For `seq` 0 this protects the turn |
+| `playback.finished` | `turn_id`, `seq` | A segment's audio finished |
+| `playback.stopped` | `turn_id`, `seq`, `last_words` | User talked over her; client stopped audio. `last_words` = the last 4–10 words she was saying |
+| `interrupt` | none | User pressed stop |
+| `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change |
+| `ping` | none | Keep-alive |
+
+### Core → client
+
+| type | Fields | Meaning |
+| --- | --- | --- |
+| `state` | `state` (avatar state), `emotion` | Avatar should show this |
+| `transcript.partial` | `turn_id`, `text` | Live speech-to-text while the user talks |
+| `transcript.final` | `turn_id`, `text`, `lang` | Final user text for the turn |
+| `turn.begin` | `turn_id`, `source`: `"voice"` \| `"text"` \| `"proactive"` | Generation started |
+| `reply.segment` | `turn_id`, `seq`, `emotion`, `text` | A parsed segment (subtitles) |
+| `audio.segment` | `turn_id`, `seq`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `pause_after_ms` | One sentence of voice. Face and voice change together from this message |
+| `turn.end` | `turn_id`, `status`: `"done"` \| `"cancelled"` \| `"interrupted"` \| `"error"` | Turn finished |
+| `memory.saved` | `fact` | A fact was stored (Stage C) |
+| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it |
+| `pong` | none | Reply to `ping` |
+
+---
+
+## 4. Turn rules (adapted from OpenAmika `brain/PROTOCOL.md`)
+
+1. Only one turn generates at a time. Each turn has a `turn_id`. The core creates it for voice turns,
+   the client for typed turns.
+2. A turn is **unprotected** until the client sends `playback.started` for its `seq` 0. From then on
+   it is **protected**.
+3. When the user starts speaking (VAD speech start) or sends `user.text`, the core **cancels every
+   unprotected turn**: it stops LLM and TTS work, sends `turn.end` with `cancelled`, and removes the
+   turn from history.
+4. **Speculative start:** after a short pause (default 500 ms) the core may start generating; if the
+   user keeps talking, rule 3 cancels it. A long pause (default 900 ms) commits the user's turn.
+   Both thresholds live in settings.
+5. **Barge-in:** if the user talks while audio plays, the client stops playback and sends
+   `playback.stopped` with `last_words`. The core marks the turn `interrupted` and keeps only the
+   segments actually spoken in history. The next user message is sent to the LLM as:
+   `(You were interrupted while saying: "<last_words>") <user text>`
+6. Metadata lines (`#remember`, `#tool`) are acted on only after the turn is protected, so a
+   cancelled turn never writes memory or runs a tool.
+
+---
+
+## 5. Character card
+
+YAML file, one per character: `backend/prompts/<id>.card.yaml`. Fields:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `schema_version` | int | yes | Currently `1` |
+| `id` | string | yes | Lowercase, used in file names |
+| `name` | string | yes | Display and prompt name |
+| `languages` | list | yes | `[es, en]` |
+| `identity` | string | yes | One or two sentences, third person |
+| `personality` | list of strings | yes | 4–6 bullets |
+| `likes`, `dislikes` | list of strings | no | Small, concrete |
+| `speech_style` | map lang → string | yes | One line per language |
+| `boundaries` | list of strings | yes | Always includes honesty about being an AI |
+| `mood_baseline` | map | yes | `energy`, `warmth` in 0–1 |
+| `emotions` | list | yes | Must equal the ten emotions in section 1 |
+| `default_emotion` | string | yes | `neutral` |
+| `voice` | map | yes | `engine`, `design_prompt_en`, `reference_clip` |
+| `avatar` | map | yes | `type` (`live2d`), `model`, `banks` |
+| `examples` | list of `{user, reply}` | no | Few-shot pairs, in the reply format |
+
+The system prompt template (`backend/prompts/system_prompt.md`) reads the card through
+`{{placeholders}}`. The fixed part (card + rules + format) must stay under 2,000 tokens.
+
+---
+
+## 6. Engine interfaces (Python)
+
+Every model sits behind one small interface so swapping a model is a settings change.
+
+```python
+from typing import AsyncIterator, Protocol
+import asyncio
+
+class LLM(Protocol):
+    async def stream_chat(self, messages: list[dict], *, grammar: str | None,
+                          max_tokens: int, cancel: asyncio.Event) -> AsyncIterator[str]: ...
+
+class STT(Protocol):
+    def transcribe(self, pcm16: bytes, sample_rate: int = 16000,
+                   language: str | None = None) -> "Transcript": ...   # text, lang, confidence
+
+class TTS(Protocol):
+    def synthesize(self, text: str, emotion: str, language: str) -> "AudioClip": ...  # wav bytes, duration_ms
+
+class VAD(Protocol):
+    def process(self, frame: bytes) -> "VadEvent | None": ...          # speech_start / speech_end
+
+class WakeWord(Protocol):
+    def process(self, frame: bytes) -> bool: ...
+
+class Embedder(Protocol):
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
+```
+
+Stage A only needs `LLM`, as the OpenAI-compatible client to llama.cpp's server.
