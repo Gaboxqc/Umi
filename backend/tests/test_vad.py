@@ -127,11 +127,17 @@ def test_a_soft_onset_is_dated_back():
     start, end = events[0], events[-1]
     assert start.start_ms == round(20 * W)                # not 25 * W, where 0.6 was reached
     assert end.audio_ms == pytest.approx((5 + 25) * W + 6 * W, abs=W)   # 200 ms before the onset
-    # a window under neg_threshold breaks the lookback
-    model = LoudIsSpeech({i: 0.05 for i in range(20)} | {20: 0.5, 21: 0.3, 22: 0.5}
-                         | {23 + i: 0.9 for i in range(20)})
+    # the PC take: one window dips to 0.44 just before the start; the lookback bridges it
+    pc = [0.14, 0.17, 0.08, 0.13, 0.50, 0.57, 0.56, 0.47, 0.44]
+    model = LoudIsSpeech({i: 0.05 for i in range(20)} | {20 + i: p for i, p in enumerate(pc)}
+                         | {29 + i: 0.9 for i in range(20)})
     vad, _ = make(model=model)
-    assert run(vad, quiet(43 * W))[0].start_ms == round(22 * W)
+    assert run(vad, quiet(49 * W))[0].start_ms == round(24 * W)
+    # two low windows in a row end the lookback
+    model = LoudIsSpeech({i: 0.05 for i in range(20)} | {20: 0.5, 21: 0.3, 22: 0.3, 23: 0.5}
+                         | {24 + i: 0.9 for i in range(20)})
+    vad, _ = make(model=model)
+    assert run(vad, quiet(44 * W))[0].start_ms == round(23 * W)
 
 
 def test_long_talk_is_cut_at_max_utterance():

@@ -9,8 +9,12 @@ Usage (PowerShell, venv active; llama-server can stay off, this needs only the v
     python tools\\stage_b\\hearing_check.py make --out voice\\samples\\hearing
     python tools\\stage_b\\hearing_check.py run --clips voice\\samples\\hearing
     python tools\\stage_b\\hearing_check.py run --wav my_clip.wav --text "Hola Umi" --lang es
+    python tools\\stage_b\\hearing_check.py run --wav voice\\samples\\mine\\*.m4a
 
-``--wav`` takes your own recordings (any sample rate, mono). Don't commit clips of your voice;
+A recording named es_*.m4a / en_*.m4a is checked as that language; a .txt with the same name holds
+what it says (without one, the script just prints what it heard).
+
+``--wav`` takes your own recordings (WAV at any sample rate, or .m4a/.mp3 from Voice Recorder). Don't commit clips of your voice;
 voice/samples/ is gitignored.
 """
 from __future__ import annotations
@@ -153,7 +157,12 @@ def write_wav(path: Path, audio: np.ndarray) -> None:
 
 
 def read_wav(path: Path) -> bytes:
-    """Any WAV → 16 kHz mono PCM16."""
+    """Any WAV → 16 kHz mono PCM16. Other formats (a phone or Voice Recorder .m4a) go through
+    faster-whisper's decoder."""
+    if path.suffix.lower() != ".wav":
+        from faster_whisper import decode_audio
+
+        return (np.clip(decode_audio(str(path), sampling_rate=SAMPLE_RATE), -1, 1) * 32767).astype("<i2").tobytes()
     with wave.open(str(path)) as w:
         ch, sw, sr, raw = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.readframes(w.getnframes())
     if sw != 2:
@@ -199,9 +208,16 @@ def run(args) -> int:
     base = Path(args.clips) if args.clips else Path(".")
     if args.clips:
         clips = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
-    for wav in args.wav or []:
-        utts = [{"lang": args.lang, "text": args.text}] if args.text else None
-        clips[Path(wav).stem] = {"wav": str(Path(wav).resolve()), "utterances": utts}
+    import glob
+
+    paths = [Path(p) for pattern in args.wav or [] for p in (sorted(glob.glob(pattern)) or [pattern])]
+    for wav in paths:   # PowerShell doesn't expand *.m4a, so the script does
+        text = args.text
+        if text is None and wav.with_suffix(".txt").exists():      # what the clip says, if written down
+            text = wav.with_suffix(".txt").read_text(encoding="utf-8").strip()
+        lang = wav.stem[:2] if wav.stem[:2] in ("es", "en") else args.lang
+        utts = [{"lang": lang, "text": text}] if text else None
+        clips[wav.stem] = {"wav": str(wav.resolve()), "utterances": utts}
     if not clips:
         raise SystemExit("Nothing to check: pass --clips (from `make`) or --wav")
 

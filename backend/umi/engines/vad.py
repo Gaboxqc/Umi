@@ -23,8 +23,8 @@ Events, in the order they come (turn rules 3 and 4):
 Speech starts at ``threshold`` and goes on while the probability stays at ``neg_threshold`` or above
 (hysteresis, as in OpenAmika's dialog loop), so a word ending near 0.5 doesn't flicker. A soft onset
 is dated back the same way: the utterance starts at the first of the windows at ``neg_threshold`` or
-above that led up to the start (on the PC, one Spanish line rose 0.44 → 0.57 for 160 ms before 0.6,
-and cutting there lost its first syllable).
+above that led up to the start, across at most one window that dips under it (on the PC, one Spanish
+line sat at 0.44-0.57 for 160 ms before reaching 0.6).
 """
 from __future__ import annotations
 
@@ -179,9 +179,18 @@ class SileroVAD:
                 return None
             # Speech. Date the onset back over the soft windows that led up to the run, then keep
             # pre_speech_ms of audio before it.
-            onset = len(self._idle) - self._run
-            while onset > 0 and self._idle[onset - 1][1] >= s.neg_threshold:
-                onset -= 1
+            # One window may dip under neg_threshold (PC: 0.50 0.57 0.56 0.47 0.44 then 0.63).
+            onset = i = len(self._idle) - self._run
+            dipped = False
+            while i > 0:
+                if self._idle[i - 1][1] >= s.neg_threshold:
+                    i -= 1
+                    onset = i
+                elif not dipped and i > 1 and self._idle[i - 2][1] >= s.neg_threshold:
+                    dipped = True
+                    i -= 1
+                else:
+                    break
             self._utterance = [w for w, _ in list(self._idle)[max(0, onset - self._pre_windows):]]
             self._start_ms = self._ms(self._windows - (len(self._idle) - onset))
             self._idle.clear()
