@@ -17,10 +17,10 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 ## B0. Choose the hearing models
 
-- [ ] Pick the speech-to-text model *(to decide)*: Spanish and English, gives a language code per
-      utterance (turn rule 7 uses it), runs on the GPU next to the 9B. Check its license.
-- [ ] Pick the voice-activity detector *(to decide)*: works on 20 ms PCM16 16 kHz frames (contract
-      section 3).
+- [x] Pick the speech-to-text model: **Whisper small** (MIT) through faster-whisper on the GPU, int8_float16.
+      Gabox confirmed on 2026-11-29 after B4-B7 ran on it.
+- [x] Pick the voice-activity detector: **Silero VAD v6** (ONNX, MIT) on the CPU, about 2 MB. Gabox OK'd
+      the CPU on 2026-11-29 (hard rule 2).
 - [x] Measure the VRAM of each with the 9B loaded.
 
 **Done when:** both choices and their VRAM are in `docs/DECISIONS.md`, and the 9B, STT, VAD and a
@@ -131,18 +131,22 @@ events fire on the right frames.
 
 ## B7. Measure and tune
 
-- [ ] Log voice-to-voice latency per turn: end of your speech → first audio playing. Report median and p90.
-- [ ] Check VRAM with every model loaded during a long conversation.
-- [ ] Rerun `python tools\stage_a\persona_test.py --scenarios all --runs 2` to confirm the brain still
-      passes after any prompt or settings change.
-- [ ] Talk with her for at least 15 minutes in each language, including talking over her.
+- [x] Log voice-to-voice latency per turn: end of your speech → first audio playing. Report median and p90.
+      (The core logs every turn. Scripted clips: median 2.28 s, p90 2.77 s with the LLM yielding to the
+      first sentence; 2.6 s median in 10 turns of Gabox's own voice in the app before that.)
+- [x] Check VRAM with every model loaded during a long conversation. (81-clip session: flat, peak 11.85 GB
+      incl. ~2.1 GB desktop; system RAM is the tight part, see DECISIONS.)
+- [x] Rerun `python tools\stage_a\persona_test.py --scenarios all --runs 2` to confirm the brain still
+      passes after any prompt or settings change. (Twice on 2026-11-29, the second with the B7 grammar: all pass.)
+- [ ] Talk with her for at least 15 minutes in each language, including talking over her. *(Deferred by
+      Gabox on 2026-11-29; the 81-clip scripted session stands in for now.)*
 
 **Done when:** the numbers are in `docs/DECISIONS.md` and you've rated the voice.
 
 ## B8. Gate review
 
-- [ ] Compare against the gate below and log the decision in `docs/DECISIONS.md`.
-- [ ] If it passed: set "Current stage" in `CLAUDE.md` to Stage C and ask for `docs/STAGE_C_TASKS.md`.
+- [x] Compare against the gate below and log the decision in `docs/DECISIONS.md`. (Passed 2026-11-29.)
+- [x] If it passed: set "Current stage" in `CLAUDE.md` to Stage C and ask for `docs/STAGE_C_TASKS.md`.
 - [ ] If it failed: write down which checks failed and what to try next. Don't start Stage C.
 
 ---
@@ -151,9 +155,9 @@ events fire on the right frames.
 
 | Check | Pass when |
 | --- | --- |
-| Voice-to-voice latency | median 1.5 s or less (end of your speech → first audio), from the Stage A notes |
+| Voice-to-voice latency | median 2.5 s or less (end of your speech → first audio). Was 1.5 s from the Stage A notes; Gabox moved it to 2.5 s on 2026-11-29 after B7 reached 2.3 s |
 | VRAM, all models loaded | about 11 GB or less (CLAUDE.md hard rule 2); nothing moved to the CPU without asking |
 | Stage A brain gates | still pass with the turn manager (format, emotions, language, persona, probes) |
 | Barge-in | she stops within one sentence, and history keeps only what she actually said |
 | Cancelled turns | never write memory or run a tool |
-| Your rating | voice sounds like Umi, emotions are audible, Spanish and English both natural: each 4/5 or more *(to decide: exact questions)* |
+| Your rating | voice sounds like Umi, emotions are audible, Spanish and English both natural: each 4/5 or more |

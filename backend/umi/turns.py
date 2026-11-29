@@ -34,6 +34,7 @@ Interpretations of the rules that the contract doesn't spell out are logged in d
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -42,6 +43,8 @@ from typing import Awaitable, Callable
 from umi.engines.llm import LLMError
 from umi.language import LanguageTracker
 from umi.reply_parser import Segment, ReplyParser
+
+log = logging.getLogger("umi")
 
 LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
 
@@ -121,6 +124,30 @@ def cut_after(text: str, last_words: str) -> str | None:
     return None
 
 
+def continuation_grammar(grammar: str | None) -> str | None:
+    """The reply grammar for going on after the first segment: more segments, then metadata."""
+    if not grammar:
+        return None
+    lines = grammar.splitlines()
+    out = ['root ::= (" " segment){0,3} meta*' if line.split("::=")[0].strip() == "root" else line
+           for line in lines]
+    return "\n".join(out) + "\n"
+
+
+async def _relay(source: asyncio.Event, target: asyncio.Event) -> None:
+    await source.wait()
+    target.set()
+
+
+async def _first_of(*events: asyncio.Event, timeout: float) -> None:
+    waits = [asyncio.ensure_future(e.wait()) for e in events]
+    try:
+        await asyncio.wait(waits, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for w in waits:
+            w.cancel()
+
+
 # --------------------------------------------------------------------------- turns
 
 
@@ -145,6 +172,7 @@ class Turn:
     cancel: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task | None = None
     end_sent: str | None = None         # last status sent in turn.end
+    voice_started: asyncio.Event = field(default_factory=asyncio.Event)  # first audio of seq 0 is out
 
     @property
     def generating(self) -> bool:
@@ -176,8 +204,13 @@ class Turn:
 class TurnManager:
     def __init__(self, llm, system_prompt: str, *, grammar: str | None = None, max_tokens: int = 256,
                  emit: Emit, on_segment: OnSegment | None = None,
-                 on_metadata: OnMetadata | None = None, lang_hint: bool = True):
+                 on_metadata: OnMetadata | None = None, lang_hint: bool = True,
+                 split_sentences: bool = False, pause_for_voice_ms: int = 0):
         self.llm = llm
+        # B7: after the first segment, stop the LLM until the voice has its first audio (or this
+        # many ms), then continue the reply from where it stopped. 0 = off. See _generate.
+        self.pause_for_voice_ms = pause_for_voice_ms
+        self.split_sentences = split_sentences   # see ReplyParser: voice starts on the first sentence
         self.system_prompt = system_prompt
         self.grammar = grammar
         self.max_tokens = max_tokens
@@ -262,6 +295,12 @@ class TurnManager:
         if seq == 0 and not turn.protected:
             turn.protected = True  # rule 2
             await self._handle_metadata(turn)
+
+    def voice_started(self, turn_id: str) -> None:
+        """The voice has made the first audio of the turn's first sentence (lets the LLM go on)."""
+        turn = self.find(turn_id)
+        if turn is not None:
+            turn.voice_started.set()
 
     async def playback_finished(self, turn_id: str, seq: int) -> None:
         turn = self.find(turn_id)
@@ -353,18 +392,21 @@ class TurnManager:
         if turn.cancel.is_set():  # cancelled before the task got to run
             return
         messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang)
-        parser = ReplyParser()
+        parser = ReplyParser(split_sentences=self.split_sentences)
+        raw: list[str] = []
         await self._emit({"type": "turn.begin", "turn_id": turn.turn_id, "source": turn.source})
         try:
-            async for chunk in self.llm.stream_chat(messages, grammar=self.grammar,
-                                                    max_tokens=self.max_tokens, cancel=turn.cancel):
-                for seg in parser.feed(chunk):
-                    if turn.cancel.is_set():
-                        break
-                    await self._segment(turn, seg)
-                if turn.cancel.is_set():
-                    break
-            if turn.cancel.is_set():
+            pause = self.pause_for_voice_ms > 0
+            outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause)
+            if outcome == "paused":
+                # The voice and the LLM share the GPU: her first audio comes ~2x sooner when the LLM
+                # isn't generating. Wait for it, then continue the same reply (assistant prefill).
+                await _first_of(turn.voice_started, turn.cancel, timeout=self.pause_for_voice_ms / 1000)
+                if not turn.cancel.is_set():
+                    request = messages + [{"role": "assistant", "content": "".join(raw)}]
+                    outcome = await self._stream(turn, request, continuation_grammar(self.grammar),
+                                                 parser, raw, pause_at_segment=False)
+            if outcome == "cancelled" or turn.cancel.is_set():
                 return  # whoever cancelled it already sent turn.end
             end = parser.close()
             for seg in end.segments:
@@ -374,6 +416,9 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             turn.remember, turn.tools = end.remember, end.tools
+            if not end.valid:   # B7: format slips seen in the core; keep the evidence
+                log.warning("turn %s reply broke the format (%s): user %r · raw %r", turn.turn_id[:8],
+                            ", ".join(sorted(end.issue_codes)), turn.content[:160], "".join(raw)[:800])
             turn.generation_done = True
             turn.status = DONE
             await self._send_end(turn, DONE)
@@ -388,6 +433,31 @@ class TurnManager:
             await self._emit({"type": "error", "code": "llm_error", "message": str(err),
                               "turn_id": turn.turn_id})
             await self._send_end(turn, ERROR)
+
+    async def _stream(self, turn: Turn, messages: list[dict], grammar: str | None, parser: ReplyParser,
+                      raw: list[str], *, pause_at_segment: bool) -> str:
+        """Feed one LLM request into the parser. Returns "done", "cancelled", or "paused" (the first
+        segment just closed and ``pause_at_segment`` asked to stop there; the request is closed)."""
+        stop = asyncio.Event()                  # ends this request: turn cancelled, or the pause
+        relay = asyncio.create_task(_relay(turn.cancel, stop))
+        stream = self.llm.stream_chat(messages, grammar=grammar, max_tokens=self.max_tokens, cancel=stop)
+        try:
+            async for chunk in stream:
+                for piece in (chunk if pause_at_segment else (chunk,)):  # by character until the pause
+                    raw.append(piece)
+                    for seg in parser.feed(piece):
+                        if turn.cancel.is_set():
+                            return "cancelled"
+                        await self._segment(turn, seg)
+                    if pause_at_segment and parser.segment_closed:
+                        stop.set()
+                        return "paused"
+                if turn.cancel.is_set():
+                    return "cancelled"
+            return "cancelled" if turn.cancel.is_set() else "done"
+        finally:
+            relay.cancel()
+            await stream.aclose()
 
     async def _segment(self, turn: Turn, seg: Segment) -> None:
         turn.segments.append(seg)

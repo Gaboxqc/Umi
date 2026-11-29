@@ -41,6 +41,8 @@ from hearing_check import read_wav, speech_span  # noqa: E402
 from umi.engines.stt import SAMPLE_RATE, pcm16_to_float  # noqa: E402
 from umi.engines.vad import FRAME_BYTES  # noqa: E402
 
+CANCEL_GRACE_S = 4.0   # after a cancelled turn, wait this long for the merged turn of the same clip
+
 
 class Client:
     def __init__(self, ws, out: Path):
@@ -170,14 +172,23 @@ class Client:
         """Until her reply to the clip just played has finished playing (or, with ``until_playing``,
         has started), it ended without audio, or the timeout."""
         deadline = time.perf_counter() + timeout
+        cancelled_at: tuple[str, float] | None = None
         while time.perf_counter() < deadline:
             tid = self.reply_to
             if tid is not None:
                 status = self.ended.get(tid)
                 if until_playing and self.playing and self.playing[0] == tid:
                     break
-                if status in ("cancelled", "interrupted", "error"):
+                if status in ("interrupted", "error"):
                     break
+                if status == "cancelled":
+                    # A clip with two utterances: the first one's turn is cancelled when the second
+                    # starts, and the merged turn's final transcript comes later. Give up only if
+                    # no newer turn shows up (commit pause + speech-to-text, with room to spare).
+                    if cancelled_at is None or cancelled_at[0] != tid:
+                        cancelled_at = (tid, time.perf_counter())
+                    elif time.perf_counter() - cancelled_at[1] > CANCEL_GRACE_S:
+                        break
                 # every sentence played to the end (the queue can be empty between two sentences
                 # while the TTS is still making the next one)
                 if status == "done" and self.played.get(tid, 0) >= self.sentences.get(tid, 0):

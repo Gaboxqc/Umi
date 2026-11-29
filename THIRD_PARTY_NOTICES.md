@@ -54,3 +54,13 @@ CC-BY-4.0, which requires attribution).
 | Whisper large-v3-turbo / small | huggingface.co/Systran | MIT |
 | Silero VAD (bundled with faster-whisper) | github.com/snakers4/silero-vad | MIT |
 | PyTorch | pytorch.org | BSD-3-Clause |
+
+## faster-qwen3-tts
+
+`backend/umi/engines/qwen_stream.py` adapts the voice-clone streaming loop of faster-qwen3-tts 0.5.4
+(`faster_qwen3_tts/model.py`, https://github.com/andimarafioti/faster-qwen3-tts), which Umi also
+uses as a library. It is under the MIT License (the same text as above):
+
+```text
+Copyright (c) 2026 Andres Marafioti
+```

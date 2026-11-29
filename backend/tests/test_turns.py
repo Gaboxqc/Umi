@@ -540,3 +540,101 @@ def test_close_stops_everything():
 
 def test_interruption_prefix_text():
     assert interruption_prefix("saw a dog") == '(You were interrupted while saying: "saw a dog") '
+
+
+def test_split_sentences_speaks_a_two_sentence_segment_as_two():
+    h = Harness('[excited]"Three in a row! You are a real winner." [happy]"Nice."', split_sentences=True)
+
+    async def go():
+        await h.tm.user_text("I won three games in a row", "t1")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.spoken == ["Three in a row!", "You are a real winner.", "Nice."]
+    assert [e["seq"] for e in h.of("reply.segment")] == [0, 1, 2]
+
+
+def test_broken_format_is_logged_with_the_raw_reply(caplog):
+    h = Harness('[happy]":Hola, ¿cómo estás?"')
+
+    async def go():
+        await h.tm.user_text("hola", "t1")
+        await h.tm.wait_idle()
+
+    with caplog.at_level("WARNING", logger="umi"):
+        run(go())
+    assert "broke the format (stray_lead)" in caplog.text and "[happy]" in caplog.text
+
+
+# --------------------------------------------------------------------------- pause for voice (B7)
+
+def voice_harness(*scripts, auto_voice=True, **kw):
+    h = Harness(*scripts, pause_for_voice_ms=kw.pop("pause_for_voice_ms", 2000), **kw)
+    inner = h.tm._on_segment
+
+    async def on_segment(turn, seg):
+        await inner(turn, seg)
+        if auto_voice and seg.seq == 0:
+            h.tm.voice_started(turn.turn_id)
+
+    h.tm._on_segment = on_segment
+    return h
+
+
+def test_pause_for_voice_continues_the_same_reply_after_the_first_segment():
+    first = '[happy]"Hi there!" [sad]"This part is never read."'
+    h = voice_harness(first, ' [sad]"Bye."\n#remember: User said hi')
+
+    async def go():
+        await h.tm.user_text("hello", "t1")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.spoken == ["Hi there!", "Bye."]
+    assert len(h.llm.requests) == 2
+    cont = h.llm.requests[1]
+    assert cont[:-1] == h.llm.requests[0]
+    assert cont[-1] == {"role": "assistant", "content": '[happy]"Hi there!"'}
+    assert h.ends("t1") == [DONE]
+    assert h.tm.history()[-1]["content"] == '[happy]"Hi there!" [sad]"Bye."'
+    assert h.tm.turns[0].remember == ["User said hi"]
+
+
+def test_pause_for_voice_gives_up_waiting_after_the_timeout():
+    h = voice_harness('[happy]"Hi there!"', ' [sad]"Bye."', auto_voice=False, pause_for_voice_ms=50)
+
+    async def go():
+        await h.tm.user_text("hello", "t1")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.spoken == ["Hi there!", "Bye."] and h.ends("t1") == [DONE]
+
+
+def test_cancel_during_the_pause_never_continues():
+    h = voice_harness('[happy]"Hi there!"', '[sad]"Okay."', auto_voice=False, pause_for_voice_ms=300)
+
+    async def go():
+        turn = await h.tm.user_text("hello", "t1")
+        while not h.spoken:
+            await asyncio.sleep(0.01)
+        await h.tm.user_text("wait, one more thing", "t2")
+        await h.tm.wait_idle()
+        return turn
+
+    turn = run(go())
+    assert turn.status == CANCELLED
+    prefills = [r[-1]["content"] for r in h.llm.requests if r[-1]["role"] == "assistant"]
+    assert '[happy]"Hi there!"' not in prefills     # t1 never went on after its pause
+
+
+def test_continuation_grammar_only_changes_the_root():
+    from umi.prompt import load_grammar
+    from umi.turns import continuation_grammar
+
+    g = load_grammar()
+    c = continuation_grammar(g)
+    assert 'root ::= (" " segment){0,3} meta*' in c
+    assert [l for l in c.splitlines() if not l.startswith("root")] == \
+        [l for l in g.splitlines() if not l.split("::=")[0].strip() == "root"]
+    assert continuation_grammar(None) is None
