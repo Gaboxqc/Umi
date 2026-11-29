@@ -365,7 +365,9 @@ class VoiceSession:
             if seg.seq == 0:
                 self._mark(turn.turn_id, "audio")
                 self._log_timing(turn.turn_id)
-                self.turns.voice_started(turn.turn_id)
+        if seg.seq == 0 and (last if self.settings.turns.pause_until == "sentence" else index == 0):
+            # The LLM was paused after the first segment so the voice had the GPU (B7): let it go on.
+            self.turns.voice_started(turn.turn_id)
         await self._send({
             "type": "audio.chunk", "turn_id": turn.turn_id, "seq": seg.seq, "index": index,
             "emotion": seg.emotion, "mime": "audio/wav",

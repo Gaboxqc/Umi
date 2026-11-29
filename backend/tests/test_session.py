@@ -59,7 +59,7 @@ def make_vad():
 class Client:
     """A fake client around one VoiceSession."""
 
-    def __init__(self, *scripts, heard=(), lang="en", voice=True, hearing=True, gate=None):
+    def __init__(self, *scripts, heard=(), lang="en", voice=True, hearing=True, gate=None, settings=None):
         self.llm = FakeLLM(*scripts)
         self.stt = FakeSTT(*heard, lang=lang)
         self.tts = FakeTTS(gate)
@@ -67,7 +67,7 @@ class Client:
                           stt=self.stt if hearing else None, make_vad=make_vad if hearing else None,
                           problems=[] if voice and hearing else ["Umi's voice didn't load: test"])
         self.got: list[dict] = []
-        self.session = VoiceSession(engines, Settings(), self._receive)
+        self.session = VoiceSession(engines, settings or Settings(), self._receive)
 
     async def _receive(self, msg):
         self.got.append(msg)
@@ -433,3 +433,31 @@ def test_app_runs_text_only_when_the_voice_fails(monkeypatch):
             first = ws.receive_json()
             assert first["type"] == "error" and first["code"] == "voice_unavailable"
             assert "voice: false" in first["message"]
+
+
+def test_the_llm_waits_until_the_first_sentence_is_voiced():
+    """pause_for_voice_ms (B7): the reply's second request starts only after seq 0's last chunk."""
+    async def main():
+        settings = Settings()
+        settings.turns.pause_for_voice_ms = 3000
+        c = Client('[happy]"Hey, good to see you!" [sad]"never read"', ' [teasing]"Did you miss me?"',
+                   settings=settings)
+        c.session.engines.tts = c.tts = StreamingTTS()
+        chunks_at_request = []
+        inner = c.llm.stream_chat
+
+        def stream_chat(messages, **kw):
+            chunks_at_request.append([(m["seq"], m["last"]) for m in c.of("audio.chunk")])
+            return inner(messages, **kw)
+
+        c.llm.stream_chat = stream_chat
+        await c.start()
+        await c.say(type="user.text", turn_id="t1", text="Hi")
+        await c.session.drain()
+        assert [m["text"] for m in c.of("reply.segment")] == ["Hey, good to see you!", "Did you miss me?"]
+        assert len(chunks_at_request) == 2
+        assert chunks_at_request[0] == []
+        assert (0, True) in chunks_at_request[1]            # seq 0 fully voiced before the LLM went on
+        assert c.llm.requests[1][-1] == {"role": "assistant", "content": '[happy]"Hey, good to see you!"'}
+        await c.session.close()
+    run(main())

@@ -45,7 +45,8 @@ class TurnSettings:
     commit_pause_ms: int = 900
     lang_hint: bool = True
     split_sentences: bool = False      # speak a segment sentence by sentence (contract section 2, B7)
-    pause_for_voice_ms: int = 0        # stop the LLM after the first segment until her first audio (B7)
+    pause_for_voice_ms: int = 0        # stop the LLM after the first segment, at most this long (B7)
+    pause_until: str = "sentence"      # ...until the voice has made: "first_chunk" or the whole "sentence"
 
 
 @dataclass
