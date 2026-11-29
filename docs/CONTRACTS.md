@@ -189,13 +189,13 @@ class LLM(Protocol):
 
 class STT(Protocol):
     def transcribe(self, pcm16: bytes, sample_rate: int = 16000,
-                   language: str | None = None) -> "Transcript": ...   # text, lang, confidence
+                   language: str | None = None) -> "Transcript": ...   # text, lang ("es" | "en" | "?"), confidence
 
 class TTS(Protocol):
     def synthesize(self, text: str, emotion: str, language: str) -> "AudioClip": ...  # wav bytes, duration_ms
 
 class VAD(Protocol):
-    def process(self, frame: bytes) -> "VadEvent | None": ...          # speech_start / speech_end
+    def process(self, frame: bytes) -> "VadEvent | None": ...          # speech_start / speech_pause / speech_end
 
 class WakeWord(Protocol):
     def process(self, frame: bytes) -> bool: ...
@@ -205,3 +205,9 @@ class Embedder(Protocol):
 ```
 
 Stage A only needs `LLM`, as the OpenAI-compatible client to llama.cpp's server.
+
+`VadEvent` (since B4): `speech_start` when the user starts talking (rule 3), again with `resumed`
+when they go on after a pause; `speech_pause` after the speculative pause (rule 4), with the
+utterance audio so far; `speech_end` after the commit pause or the longest utterance, with the whole
+utterance audio. The engine interfaces are internal to the core; changing them doesn't change the
+`hello` contract version.

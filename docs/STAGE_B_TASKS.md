@@ -90,10 +90,12 @@ the numbers are in `docs/DECISIONS.md`.
 
 ## B4. Hearing (VAD + STT)
 
-- [ ] `backend/umi/engines/vad.py` and `stt.py`: the `VAD` and `STT` interfaces with the B0 choices.
-- [ ] Speculative start and commit pauses from turn rule 4 (500 ms / 900 ms, in settings).
-- [ ] Study `reference/OpenAmika/speech/stt_carry.py`; port what helps.
+- [x] `backend/umi/engines/vad.py` and `stt.py`: the `VAD` and `STT` interfaces with the B0 choices.
+      (Whisper `small` until the B0 card is answered; VAD on the CPU pending the same card.)
+- [x] Speculative start and commit pauses from turn rule 4 (500 ms / 900 ms, in settings).
+- [x] Study `reference/OpenAmika/speech/stt_carry.py`; port what helps. (Ported as `backend/umi/stt_carry.py`, used in B5.)
 - [ ] Tests with recorded Spanish and English clips (keep the clips out of git if they contain your voice).
+      Unit tests with fakes pass; the clip check is `tools/stage_b/hearing_check.py make` then `run`.
 
 **Done when:** recorded clips come back with the right text and language, and speech start/end
 events fire on the right frames.

@@ -58,12 +58,40 @@ class TTSSettings:
 
 
 @dataclass
+class VADSettings:
+    """Silero VAD on the CPU (B0). Thresholds from OpenAmika's dialog loop; the rest are guesses to
+    tune in B7. The pauses come from ``turns`` (rule 4)."""
+
+    threshold: float = 0.6             # speech starts when a window's probability reaches this
+    neg_threshold: float = 0.45        # and goes on while it stays at or above this
+    min_speech_ms: int = 64            # speech needed before speech_start (a click doesn't cut her off)
+    pre_speech_ms: int = 200           # audio kept from just before speech_start (word onsets)
+    tail_ms: int = 200                 # silence kept after the last speech in the utterance audio
+    max_utterance_s: float = 30.0      # forced speech_end after this long
+
+
+@dataclass
+class STTSettings:
+    """faster-whisper on the GPU (B0). ``small`` fits the VRAM budget with room to spare; turbo
+    (``large-v3-turbo``) is more robust but leaves ~0.4 GB free with everything loaded."""
+
+    model: str = "small"
+    device: str = "cuda"
+    compute_type: str = "int8_float16"
+    beam_size: int = 1                 # greedy: fastest, and both models got every B0 word with it
+    hotwords: str = "Umi"              # B0 wrote her name "UMI"
+    warmup: bool = True                # the first transcribe in a process is slow (1.5 s, once 17 s)
+
+
+@dataclass
 class Settings:
     user_name: str = "Gabox"
     card: str = "umi"
     llm: LLMSettings = field(default_factory=LLMSettings)
     turns: TurnSettings = field(default_factory=TurnSettings)
     tts: TTSSettings = field(default_factory=TTSSettings)
+    vad: VADSettings = field(default_factory=VADSettings)
+    stt: STTSettings = field(default_factory=STTSettings)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Settings":

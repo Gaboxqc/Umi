@@ -35,7 +35,8 @@ OpenAmika's character (Amika), her art, Live2D model and voice are (c) MekaHime 
 of Umi.
 
 Ported files: `backend/umi/tts_text.py` (from `speech/tts_text.py`) and its tests
-`backend/tests/test_tts_text.py` (from `tests/test_tts_text.py`).
+`backend/tests/test_tts_text.py` (from `tests/test_tts_text.py`); `backend/umi/stt_carry.py` (from
+`speech/stt_carry.py`) and its tests `backend/tests/test_stt_carry.py` (from `tests/test_stt_carry.py`).
 
 ## Models and libraries
 

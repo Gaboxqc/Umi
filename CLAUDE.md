@@ -47,7 +47,9 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
   umi/reply_parser.py Streaming parser for the reply format
   umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
-  umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice); STT, VAD next
+  umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice),
+                         vad.py (Silero, CPU), stt.py (faster-whisper)
+  umi/stt_carry.py    Keeps the user's words across a cut utterance (ported from OpenAmika)
   umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
   umi/prompt.py       Card + template -> system prompt
@@ -56,7 +58,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
 frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
-tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript)
+tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
@@ -96,6 +98,10 @@ pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorc
 pip install -r backend\requirements-voice.txt
 python tools\stage_b\tts_check.py design --out voice\refs        # 1.7B, alone on the GPU, once
 python tools\stage_b\speak_transcript.py --out $env:TEMP\umi_transcript
+
+# Hearing (VAD + speech-to-text) on clips in her voice with known words and gaps
+python tools\stage_b\hearing_check.py make --out voice\samples\hearing
+python tools\stage_b\hearing_check.py run --clips voice\samples\hearing
 
 # Tests
 python -m pytest backend\tests -q
