@@ -121,15 +121,19 @@ class ParseResult:
         return " ".join(s.tagged for s in segs)
 
 
-class _ThinkStripper:
-    """Removes <think>...</think> from a stream, holding back partial tags at chunk ends."""
+class ThinkStripper:
+    """Removes <think>...</think> from a stream, holding back partial tags at chunk ends.
+
+    Also used by the LLM engine (``umi.engines.llm``), which strips thinking defensively before the
+    parser sees the text. ``issues`` collects THINK_BLOCK / STRAY_THINK_CLOSE / UNCLOSED_THINK.
+    """
 
     OPEN, CLOSE = "<think>", "</think>"
 
-    def __init__(self, issues: list[Issue]):
+    def __init__(self, issues: list[Issue] | None = None):
         self._buf = ""
         self._inside = False
-        self._issues = issues
+        self.issues = issues if issues is not None else []
 
     def feed(self, chunk: str) -> str:
         self._buf += chunk
@@ -154,18 +158,18 @@ class _ThinkStripper:
             if i_close >= 0 and (i_open < 0 or i_close < i_open):
                 out.append(self._buf[:i_close])
                 self._buf = self._buf[i_close + len(self.CLOSE):]
-                self._issues.append(Issue(STRAY_THINK_CLOSE))
+                self.issues.append(Issue(STRAY_THINK_CLOSE))
                 continue
             out.append(self._buf[:i_open])
             self._buf = self._buf[i_open + len(self.OPEN):]
             self._inside = True
-            self._issues.append(Issue(THINK_BLOCK))
+            self.issues.append(Issue(THINK_BLOCK))
         return "".join(out)
 
     def close(self) -> str:
         rest, self._buf = self._buf, ""
         if self._inside:
-            self._issues.append(Issue(UNCLOSED_THINK))
+            self.issues.append(Issue(UNCLOSED_THINK))
             return ""
         return rest
 
@@ -193,7 +197,7 @@ class ReplyParser:
         self.segments: list[Segment] = []
         self.remember: list[str] = []
         self.tools: list[str] = []
-        self._think = _ThinkStripper(self.issues)
+        self._think = ThinkStripper(self.issues)
         self._state = _LINE_START
         self._buf = ""                 # loose text, tag text, quote text or meta line
         self._loose_emotion: str | None = None   # tag that applies to unquoted loose text

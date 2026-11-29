@@ -1,0 +1,397 @@
+"""Turn manager: turn rules 1-7 from docs/CONTRACTS.md section 4.
+
+Sits between the WebSocket (B5) and the engines. It owns the conversation history, starts and
+cancels generations, and turns the LLM stream into ``reply.segment`` events:
+
+    turns = TurnManager(llm, system_prompt, grammar=grammar, emit=send_json)
+    await turns.user_text("Hola Umi", turn_id)        # client message user.text
+    await turns.speech_started()                      # VAD speech start
+    await turns.voice_turn("¿qué tal?", lang="es")    # STT final (or a speculative start)
+    await turns.playback_started(turn_id, 0)          # protects the turn (rule 2)
+    await turns.playback_stopped(turn_id, 1, "y luego fuimos")   # barge-in (rule 5)
+
+``emit`` receives contract messages (``turn.begin``, ``reply.segment``, ``turn.end``, ``error``).
+``on_segment`` is the hook for TTS (B3/B5): it gets each segment and the turn, whose ``cancel`` event
+is set when the turn is cancelled. ``on_metadata`` gets ``#remember`` / ``#tool`` lines, only once a
+turn is protected (rule 6).
+
+The design follows OpenAmika's brain/PROTOCOL.md (protect on first audio, new input prunes
+unprotected turns, interruption noted in the next user message); no code was copied.
+
+Interpretations of the rules that the contract doesn't spell out are logged in docs/DECISIONS.md
+(2026-11-29, "Turn manager"):
+
+- A cancelled *typed* turn keeps the user's words in history (they did write them; only her reply
+  goes). A cancelled *voice* turn goes completely, because the committed transcript repeats it.
+- Consecutive user messages in history are joined with a newline.
+- The rule-5 prefix is stored in history with the user's words; the rule-7 hint never is.
+- Barge-in history keeps the segments before the stopped one, plus the stopped one cut after
+  ``last_words`` (with "..."), or without it when the words can't be found in it.
+- New input while a *protected* turn is still generating waits for it to finish (rule 1).
+- ``turn.end`` is sent when generation ends, and again if a finished turn is later cancelled
+  (still unprotected) or interrupted, so the client drops or trims its queued audio.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable
+
+from umi.engines.llm import LLMError
+from umi.language import LanguageTracker
+from umi.reply_parser import Segment, ReplyParser
+
+LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
+
+QUEUED, GENERATING, DONE = "queued", "generating", "done"
+CANCELLED, INTERRUPTED, ERROR = "cancelled", "interrupted", "error"
+ENDED = (DONE, CANCELLED, INTERRUPTED, ERROR)
+
+Emit = Callable[[dict], Awaitable[None]]
+OnSegment = Callable[["Turn", Segment], Awaitable[None]]
+OnMetadata = Callable[["Turn", list[str], list[str]], Awaitable[None]]
+
+
+# --------------------------------------------------------------------------- prompt building
+# Pure functions, shared with tools/stage_a/persona_test.py so the harness tests exactly what the
+# core sends.
+
+
+def interruption_prefix(last_words: str) -> str:
+    """Rule 5."""
+    return f'(You were interrupted while saying: "{last_words}") '
+
+
+def user_content(text: str, interrupted_words: str | None = None) -> str:
+    """The user message as stored in history: rule-5 prefix (if any) + the user's words."""
+    return (interruption_prefix(interrupted_words) if interrupted_words else "") + text
+
+
+def with_lang_hint(content: str, lang: str | None) -> str:
+    """Rule 7: the hint goes last, after any rule-5 prefix and the user's words."""
+    hint = LANG_HINTS.get(lang or "")
+    return f"{content}\n\n{hint}" if hint else content
+
+
+def build_request(system_prompt: str, history: list[dict], content: str,
+                  lang: str | None) -> list[dict]:
+    """Messages for one LLM request: system prompt, history, then the new user message with the
+    language hint. ``history`` is never modified, so the hint never lands in it."""
+    messages = [{"role": "system", "content": system_prompt}]
+    messages += [dict(m) for m in history]
+    if messages[-1]["role"] == "user":  # e.g. a cancelled typed turn: one user message, not two
+        messages[-1]["content"] = f"{messages[-1]['content']}\n{content}"
+        messages[-1]["content"] = with_lang_hint(messages[-1]["content"], lang)
+    else:
+        messages.append({"role": "user", "content": with_lang_hint(content, lang)})
+    return messages
+
+
+def append_history(history: list[dict], role: str, content: str) -> None:
+    """Add a message, joining consecutive user messages with a newline."""
+    if not content:
+        return
+    if history and role == "user" and history[-1]["role"] == "user":
+        history[-1] = {"role": "user", "content": f"{history[-1]['content']}\n{content}"}
+    else:
+        history.append({"role": role, "content": content})
+
+
+_WORDS = re.compile(r"\w+(?:'\w+)?")
+
+
+def cut_after(text: str, last_words: str) -> str | None:
+    """The part of ``text`` up to and including ``last_words`` (rule 5), or None if not found.
+
+    ``last_words`` may start in an earlier segment, so the longest tail of it that appears in
+    ``text`` is used. Matching ignores case, accents are kept, punctuation is ignored."""
+    said = [w.lower() for w in _WORDS.findall(last_words)]
+    spans = [(m.group().lower(), m.end()) for m in _WORDS.finditer(text)]
+    words = [w for w, _ in spans]
+    for k in range(len(said), 0, -1):
+        tail = said[-k:]
+        for i in range(len(words) - k + 1):
+            if words[i:i + k] == tail:
+                end = spans[i + k - 1][1]
+                if i + k == len(words):
+                    return text  # she got to the end of the sentence
+                return text[:end].rstrip(" ,;:") + "..."
+    return None
+
+
+# --------------------------------------------------------------------------- turns
+
+
+@dataclass
+class Turn:
+    turn_id: str
+    source: str                         # "voice" | "text" | "proactive"
+    content: str                        # user message as stored in history ("" for proactive)
+    lang: str | None                    # language asked for with the rule-7 hint
+    interrupted_words: str | None = None
+    status: str = QUEUED
+    protected: bool = False
+    segments: list[Segment] = field(default_factory=list)
+    started: set[int] = field(default_factory=set)
+    finished: set[int] = field(default_factory=set)
+    stopped_seq: int | None = None
+    last_words: str | None = None
+    remember: list[str] = field(default_factory=list)
+    tools: list[str] = field(default_factory=list)
+    generation_done: bool = False
+    metadata_handled: bool = False
+    cancel: asyncio.Event = field(default_factory=asyncio.Event)
+    task: asyncio.Task | None = None
+    end_sent: str | None = None         # last status sent in turn.end
+
+    @property
+    def generating(self) -> bool:
+        return self.task is not None and not self.task.done()
+
+    def spoken_segments(self) -> list[str]:
+        """Tagged segments for history (contract section 2: only what was actually spoken)."""
+        if self.status in (QUEUED, CANCELLED, ERROR):
+            return []
+        if self.status != INTERRUPTED:
+            return [s.tagged for s in self.segments]
+        out = []
+        for seg in self.segments:
+            if self.stopped_seq is None:  # stop button without playback.stopped
+                if seg.seq in self.started:
+                    out.append(seg.tagged)
+            elif seg.seq < self.stopped_seq:
+                out.append(seg.tagged)
+            elif seg.seq == self.stopped_seq and self.last_words:
+                cut = cut_after(seg.text, self.last_words)
+                if cut:
+                    out.append(f'[{seg.emotion}]"{cut}"')
+        return out
+
+    def assistant_text(self) -> str:
+        return " ".join(self.spoken_segments())
+
+
+class TurnManager:
+    def __init__(self, llm, system_prompt: str, *, grammar: str | None = None, max_tokens: int = 256,
+                 emit: Emit, on_segment: OnSegment | None = None,
+                 on_metadata: OnMetadata | None = None, lang_hint: bool = True):
+        self.llm = llm
+        self.system_prompt = system_prompt
+        self.grammar = grammar
+        self.max_tokens = max_tokens
+        self._emit = emit
+        self._on_segment = on_segment
+        self._on_metadata = on_metadata
+        self.lang_hint = lang_hint
+        self.languages = LanguageTracker()
+        self.turns: list[Turn] = []        # in order; cancelled voice turns are removed
+        self._pending_interruption: str | None = None
+        self._tasks: set[asyncio.Task] = set()  # every generation still running, even removed turns
+
+    # ------------------------------------------------------------------ history
+
+    def history(self, before: Turn | None = None) -> list[dict]:
+        """Conversation history as chat messages (no system prompt, no hints)."""
+        messages: list[dict] = []
+        for turn in self.turns:
+            if turn is before:
+                break
+            append_history(messages, "user", turn.content)
+            append_history(messages, "assistant", turn.assistant_text())
+        return messages
+
+    def find(self, turn_id: str) -> Turn | None:
+        return next((t for t in reversed(self.turns) if t.turn_id == turn_id), None)
+
+    # ------------------------------------------------------------------ user input
+
+    async def user_text(self, text: str, turn_id: str | None = None) -> Turn:
+        """A typed message (client ``user.text``). Rule 3: cancels every unprotected turn."""
+        lang = self.languages.resolve(text)
+        return await self._start("text", text, lang, turn_id)
+
+    async def voice_turn(self, text: str, lang: str | None, turn_id: str | None = None) -> Turn:
+        """A transcript from speech-to-text, final or speculative (rule 4). ``lang`` is the STT
+        language. If the user keeps talking, ``speech_started`` cancels a speculative turn.
+        Committing with the same ``turn_id`` and text as a speculative turn that is still alive
+        keeps that turn instead of starting over."""
+        if turn_id is not None:
+            same = self.find(turn_id)
+            if (same is not None and same.source == "voice" and same.status in (QUEUED, GENERATING, DONE)
+                    and same.content == user_content(text, same.interrupted_words)):
+                return same
+        lang = self.languages.resolve(text, lang, voice=True)
+        return await self._start("voice", text, lang, turn_id)
+
+    async def speech_started(self) -> None:
+        """VAD speech start. Rule 3: cancels every unprotected turn."""
+        await self._send_ends(self._cancel_unprotected())
+
+    async def _start(self, source: str, text: str, lang: str | None, turn_id: str | None) -> Turn:
+        # No await until the new turn is in the list, so concurrent calls can't interleave here.
+        ended = self._cancel_unprotected()
+        words, self._pending_interruption = self._pending_interruption, None
+        turn = Turn(turn_id=turn_id or str(uuid.uuid4()), source=source,
+                    content=user_content(text, words), lang=lang if self.lang_hint else None,
+                    interrupted_words=words)
+        self.turns.append(turn)
+        await self._send_ends(ended)
+        # Rule 1: one generating turn at a time. Only a protected turn (or one being wound down)
+        # can still be generating here; wait for it.
+        while self._tasks:
+            await asyncio.wait(set(self._tasks))
+            if turn.status != QUEUED:  # cancelled while waiting
+                return turn
+        if turn.status != QUEUED:
+            return turn
+        turn.status = GENERATING
+        turn.task = asyncio.create_task(self._generate(turn), name=f"turn-{turn.turn_id}")
+        self._tasks.add(turn.task)
+        turn.task.add_done_callback(self._tasks.discard)
+        return turn
+
+    # ------------------------------------------------------------------ client playback events
+
+    async def playback_started(self, turn_id: str, seq: int) -> None:
+        turn = self.find(turn_id)
+        if turn is None or turn.status in (CANCELLED, ERROR):
+            return
+        turn.started.add(seq)
+        if seq == 0 and not turn.protected:
+            turn.protected = True  # rule 2
+            await self._handle_metadata(turn)
+
+    async def playback_finished(self, turn_id: str, seq: int) -> None:
+        turn = self.find(turn_id)
+        if turn is not None:
+            turn.finished.add(seq)
+
+    async def playback_stopped(self, turn_id: str, seq: int, last_words: str) -> None:
+        """Rule 5: the user talked over her. Keep only what she said; note it for next time."""
+        turn = self.find(turn_id)
+        if turn is None or turn.status in (CANCELLED, ERROR, QUEUED):
+            return
+        turn.stopped_seq = seq
+        turn.last_words = (last_words or "").strip() or None
+        if turn.last_words:
+            self._pending_interruption = turn.last_words
+        await self._interrupt(turn)
+
+    async def interrupt(self) -> None:
+        """The stop button. Stops the latest turn: cancelled if unprotected, else interrupted."""
+        for turn in reversed(self.turns):
+            if turn.status in (QUEUED, GENERATING) or (turn.status == DONE and not turn.protected):
+                if turn.protected:
+                    await self._interrupt(turn)
+                else:
+                    await self._send_ends([self._cancel(turn)])
+                return
+            if turn.status == DONE and turn.protected:
+                if len(turn.finished) < len(turn.segments):  # audio may still be playing
+                    await self._interrupt(turn)
+                return
+
+    async def close(self) -> None:
+        """Disconnect: stop everything still running."""
+        for turn in self.turns:
+            turn.cancel.set()
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def wait_idle(self) -> None:
+        """Wait until no turn is generating (tests, scripts)."""
+        while self._tasks:
+            await asyncio.wait(set(self._tasks))
+
+    # ------------------------------------------------------------------ internals
+
+    def _cancel_unprotected(self) -> list[Turn]:
+        """Rule 3, without awaiting: returns the turns whose turn.end still has to be sent."""
+        return [self._cancel(t) for t in list(self.turns)
+                if not t.protected and t.status in (QUEUED, GENERATING, DONE)]
+
+    def _cancel(self, turn: Turn) -> Turn:
+        """Rule 3: stop the work and take the turn out of history. Send its turn.end after."""
+        turn.status = CANCELLED
+        turn.cancel.set()
+        if turn.source != "text":
+            # Voice: the committed transcript repeats these words. Keep any rule-5 note for it.
+            if turn in self.turns:
+                self.turns.remove(turn)
+            if turn.interrupted_words and self._pending_interruption is None:
+                self._pending_interruption = turn.interrupted_words
+        return turn
+
+    async def _send_ends(self, turns: list[Turn]) -> None:
+        for turn in turns:
+            await self._send_end(turn, turn.status)
+
+    async def _interrupt(self, turn: Turn) -> None:
+        turn.status = INTERRUPTED
+        turn.cancel.set()
+        await self._send_end(turn, INTERRUPTED)
+
+    async def _send_end(self, turn: Turn, status: str) -> None:
+        if turn.end_sent == status:
+            return
+        turn.end_sent = status
+        await self._emit({"type": "turn.end", "turn_id": turn.turn_id, "status": status})
+
+    async def _handle_metadata(self, turn: Turn) -> None:
+        """Rule 6: act on #remember / #tool once, only when protected and fully generated."""
+        if not (turn.protected and turn.generation_done) or turn.metadata_handled:
+            return
+        if turn.status in (CANCELLED, ERROR):
+            return
+        turn.metadata_handled = True
+        if self._on_metadata and (turn.remember or turn.tools):
+            await self._on_metadata(turn, list(turn.remember), list(turn.tools))
+
+    async def _generate(self, turn: Turn) -> None:
+        if turn.cancel.is_set():  # cancelled before the task got to run
+            return
+        messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang)
+        parser = ReplyParser()
+        await self._emit({"type": "turn.begin", "turn_id": turn.turn_id, "source": turn.source})
+        try:
+            async for chunk in self.llm.stream_chat(messages, grammar=self.grammar,
+                                                    max_tokens=self.max_tokens, cancel=turn.cancel):
+                for seg in parser.feed(chunk):
+                    if turn.cancel.is_set():
+                        break
+                    await self._segment(turn, seg)
+                if turn.cancel.is_set():
+                    break
+            if turn.cancel.is_set():
+                return  # whoever cancelled it already sent turn.end
+            end = parser.close()
+            for seg in end.segments:
+                if turn.cancel.is_set():
+                    return
+                await self._segment(turn, seg)
+            if turn.cancel.is_set():
+                return
+            turn.remember, turn.tools = end.remember, end.tools
+            turn.generation_done = True
+            turn.status = DONE
+            await self._send_end(turn, DONE)
+            await self._handle_metadata(turn)
+        except LLMError as err:
+            if turn.cancel.is_set():
+                return
+            turn.status = ERROR
+            turn.cancel.set()
+            if turn.source != "text" and turn in self.turns:
+                self.turns.remove(turn)
+            await self._emit({"type": "error", "code": "llm_error", "message": str(err),
+                              "turn_id": turn.turn_id})
+            await self._send_end(turn, ERROR)
+
+    async def _segment(self, turn: Turn, seg: Segment) -> None:
+        turn.segments.append(seg)
+        await self._emit({"type": "reply.segment", "turn_id": turn.turn_id, "seq": seg.seq,
+                          "emotion": seg.emotion, "text": seg.text})
+        if self._on_segment:
+            await self._on_segment(turn, seg)

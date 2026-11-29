@@ -44,11 +44,17 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx
   prompts/               Character card, system prompt template, reply grammar
   umi/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
-  umi/                Modules (reply parser, turn manager, engines...) as stages need them
+  umi/reply_parser.py Streaming parser for the reply format
+  umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
+  umi/engines/        Model engines (llm.py: llama-server client); TTS, STT, VAD as Stage B adds them
+  umi/language.py     Spanish/English word-list detector (turn rule 7)
+  umi/prompt.py       Card + template -> system prompt
+  umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
 frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
+tools/stage_b/           Stage B check scripts (stream_reply.py)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 ```
@@ -76,6 +82,9 @@ python tools\stage_a\persona_test.py --server http://127.0.0.1:8099 --scenarios 
 # Backend core (from the repo root, venv active)
 python -m uvicorn umi.app:app --app-dir backend --port 8765
 # check: http://127.0.0.1:8765/health
+
+# Stream one reply through the LLM engine and parser (B1 check; works with the mock server too)
+python tools\stage_b\stream_reply.py "Hola Umi, ¿cómo estás?"
 
 # Tests
 python -m pytest backend\tests -q

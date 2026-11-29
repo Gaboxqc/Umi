@@ -1,0 +1,542 @@
+"""Tests for backend/umi/turns.py: turn rules 1-7 (docs/CONTRACTS.md section 4, task B2)."""
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from umi.engines.llm import LLMError
+from umi.turns import (
+    CANCELLED, DONE, INTERRUPTED, TurnManager, append_history, build_request, cut_after,
+    interruption_prefix, user_content, with_lang_hint,
+)
+
+SYSTEM = "You are Umi."
+HOLD = object()  # in a FakeLLM script: wait here until released or cancelled
+
+R_EN = '[happy]"Hey, good to see you!" [teasing]"Did you miss me?"'
+R_ES = '[happy]"¡Hola!" [teasing]"¿Me extrañaste?"'
+R_3 = '[happy]"First one here." [excited]"Then we went to the park and saw a dog." [sad]"It left."'
+
+
+def run(coro, timeout: float = 10):
+    """Run a test coroutine; a turn that hangs fails the test instead of the whole run."""
+    return asyncio.run(asyncio.wait_for(coro, timeout))
+
+
+class FakeLLM:
+    """Plays scripted replies. A script is a string (streamed in 4-character chunks) or a list of
+    chunks that may contain HOLD."""
+
+    def __init__(self, *scripts, error_on: int | None = None):
+        self.scripts = list(scripts)
+        self.requests: list[list[dict]] = []
+        self.release = asyncio.Event()
+        self.holding = asyncio.Event()
+        self.active = 0
+        self.max_active = 0
+        self.error_on = error_on
+
+    async def stream_chat(self, messages, *, grammar, max_tokens, cancel):
+        self.requests.append([dict(m) for m in messages])
+        index = len(self.requests) - 1
+        script = self.scripts.pop(0) if self.scripts else R_EN
+        chunks = [script[i:i + 4] for i in range(0, len(script), 4)] if isinstance(script, str) else script
+        self.active += 1
+        self.max_active = max(self.max_active, self.active)
+        try:
+            for chunk in chunks:
+                if cancel.is_set():
+                    return
+                if chunk is HOLD:
+                    self.holding.set()
+                    waiter = asyncio.ensure_future(self.release.wait())
+                    stop = asyncio.ensure_future(cancel.wait())
+                    await asyncio.wait({waiter, stop}, return_when=asyncio.FIRST_COMPLETED)
+                    waiter.cancel(), stop.cancel()
+                    self.holding.clear()
+                    continue
+                await asyncio.sleep(0)
+                yield chunk
+            if self.error_on == index:
+                raise LLMError("llama-server returned HTTP 500: boom")
+        finally:
+            self.active -= 1
+
+
+class Harness:
+    def __init__(self, *scripts, **kw):
+        self.llm = FakeLLM(*scripts, error_on=kw.pop("error_on", None))
+        self.events: list[dict] = []
+        self.metadata: list[tuple] = []
+        self.spoken: list[str] = []
+
+        async def emit(msg):
+            self.events.append(msg)
+
+        async def on_metadata(turn, remember, tools):
+            self.metadata.append((turn.turn_id, remember, tools))
+
+        async def on_segment(turn, seg):
+            self.spoken.append(seg.text)
+
+        self.tm = TurnManager(self.llm, SYSTEM, grammar="g", emit=emit, on_metadata=on_metadata,
+                              on_segment=on_segment, **kw)
+
+    def of(self, kind, turn_id=None):
+        return [e for e in self.events if e["type"] == kind and (turn_id is None or e.get("turn_id") == turn_id)]
+
+    def ends(self, turn_id):
+        return [e["status"] for e in self.of("turn.end", turn_id)]
+
+    async def protect(self, turn):
+        await self.tm.playback_started(turn.turn_id, 0)
+
+    async def finish_playback(self, turn):
+        for seg in turn.segments:
+            await self.tm.playback_started(turn.turn_id, seg.seq)
+            await self.tm.playback_finished(turn.turn_id, seg.seq)
+
+
+# --------------------------------------------------------------------------- prompt building
+
+
+def test_build_request_appends_hint_without_touching_history():
+    history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": R_EN}]
+    msgs = build_request(SYSTEM, history, "¿Qué haces?", "es")
+    assert msgs[0] == {"role": "system", "content": SYSTEM}
+    assert msgs[-1] == {"role": "user", "content": "¿Qué haces?\n\n(Reply in Spanish.)"}
+    assert history[-1]["role"] == "assistant" and len(history) == 2
+
+
+def test_hint_goes_after_the_interruption_prefix():
+    content = user_content("wait, what?", "saw a dog")
+    assert content == '(You were interrupted while saying: "saw a dog") wait, what?'
+    assert with_lang_hint(content, "en").endswith('wait, what?\n\n(Reply in English.)')
+    assert with_lang_hint(content, None) == content
+
+
+def test_consecutive_user_messages_are_joined():
+    history: list[dict] = []
+    append_history(history, "user", "one")
+    append_history(history, "user", "two")
+    append_history(history, "assistant", "")
+    assert history == [{"role": "user", "content": "one\ntwo"}]
+    msgs = build_request(SYSTEM, history, "three", "en")
+    assert msgs[-1] == {"role": "user", "content": "one\ntwo\nthree\n\n(Reply in English.)"}
+    assert history == [{"role": "user", "content": "one\ntwo"}]
+
+
+@pytest.mark.parametrize("text,last_words,expected", [
+    ("Then we went to the park and saw a dog.", "went to the park", "Then we went to the park..."),
+    ("Then we went to the park and saw a dog.", "the park and saw a dog", "Then we went to the park and saw a dog."),
+    ("Then we went to the park.", "First one here. Then we", "Then we..."),   # starts in the segment before
+    ("Luego fuimos al parque, ¿sabes?", "FUIMOS AL PARQUE", "Luego fuimos al parque..."),
+    ("Nothing in common.", "zebra crossing", None),
+])
+def test_cut_after(text, last_words, expected):
+    assert cut_after(text, last_words) == expected
+
+
+# --------------------------------------------------------------------------- a normal turn
+
+
+def test_typed_turn_streams_segments_and_ends_done():
+    h = Harness(R_EN)
+
+    async def go():
+        turn = await h.tm.user_text("Hey Umi, how are you?", "t1")
+        await h.tm.wait_idle()
+        return turn
+
+    turn = run(go())
+    kinds = [e["type"] for e in h.events]
+    assert kinds == ["turn.begin", "reply.segment", "reply.segment", "turn.end"]
+    assert h.of("turn.begin")[0] == {"type": "turn.begin", "turn_id": "t1", "source": "text"}
+    assert h.of("reply.segment")[1] == {"type": "reply.segment", "turn_id": "t1", "seq": 1,
+                                         "emotion": "teasing", "text": "Did you miss me?"}
+    assert h.ends("t1") == [DONE] and turn.status == DONE
+    assert h.spoken == ["Hey, good to see you!", "Did you miss me?"]
+    req = h.llm.requests[0]
+    assert req[0] == {"role": "system", "content": SYSTEM}
+    assert req[-1]["content"] == "Hey Umi, how are you?\n\n(Reply in English.)"
+    assert h.tm.history() == [{"role": "user", "content": "Hey Umi, how are you?"},
+                              {"role": "assistant", "content": R_EN}]
+
+
+def test_first_segment_is_emitted_before_the_reply_ends():
+    h = Harness(['[happy]"Hi', ' there!" ', HOLD, '[sad]"Bye."'])
+
+    async def go():
+        await h.tm.user_text("hello there, how are you", "t1")
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        segs_while_holding = len(h.of("reply.segment"))
+        h.llm.release.set()
+        await h.tm.wait_idle()
+        return segs_while_holding
+
+    assert run(go()) == 1
+    assert len(h.of("reply.segment")) == 2
+
+
+# --------------------------------------------------------------------------- rule 7: language hint
+
+
+def test_language_hint_per_message_and_reuse_when_unknown():
+    h = Harness(R_EN, R_ES, R_ES, R_EN)
+
+    async def go():
+        for text in ("Hola Umi", "¿Qué tal tu día? Yo estoy bien", "Hola Umi", "What are you doing?"):
+            await h.tm.user_text(text)
+            await h.tm.wait_idle()
+            await h.finish_playback(h.tm.turns[-1])
+
+    run(go())
+    last = [r[-1]["content"] for r in h.llm.requests]
+    assert last[0] == "Hola Umi"                                   # unknown, nothing seen yet: no hint
+    assert last[1].endswith("\n\n(Reply in Spanish.)")
+    assert last[2] == "Hola Umi\n\n(Reply in Spanish.)"            # unknown: reuses the last language
+    assert last[3].endswith("\n\n(Reply in English.)")
+    assert all("Reply in" not in m["content"] for m in h.tm.history())
+
+
+def test_voice_turn_uses_the_stt_language():
+    h = Harness(R_ES, R_ES)
+
+    async def go():
+        await h.tm.voice_turn("okay", lang="es")      # the detector would say English
+        await h.tm.wait_idle()
+        await h.finish_playback(h.tm.turns[-1])
+        await h.tm.voice_turn("the weather", lang=None)  # STT unsure: last language
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.llm.requests[0][-1]["content"] == "okay\n\n(Reply in Spanish.)"
+    assert h.llm.requests[1][-1]["content"] == "the weather\n\n(Reply in Spanish.)"
+
+
+def test_lang_hint_can_be_turned_off():
+    h = Harness(R_ES, lang_hint=False)
+
+    async def go():
+        await h.tm.user_text("¿Qué tal tu día?")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.llm.requests[0][-1]["content"] == "¿Qué tal tu día?"
+
+
+# --------------------------------------------------------------------------- rules 1-3: cancelling
+
+
+def test_new_text_cancels_an_unprotected_turn_and_keeps_the_typed_words():
+    h = Harness(['[happy]"First', HOLD, ' part."'], R_EN)
+
+    async def go():
+        first = await h.tm.user_text("Tell me a story about a cat", "t1")
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        await h.tm.user_text("Actually, about a dog", "t2")
+        await h.tm.wait_idle()
+        return first
+
+    first = run(go())
+    assert first.status == CANCELLED
+    assert h.ends("t1") == [CANCELLED]
+    assert h.of("reply.segment", "t1") == []        # cancelled inside the first segment: nothing said
+    assert h.ends("t2") == [DONE]
+    assert h.llm.requests[1][1:] == [{"role": "user", "content":
+                                      "Tell me a story about a cat\nActually, about a dog\n\n(Reply in English.)"}]
+    assert h.tm.history() == [{"role": "user", "content": "Tell me a story about a cat\nActually, about a dog"},
+                              {"role": "assistant", "content": R_EN}]
+    assert h.llm.max_active == 1
+
+
+def test_speech_start_cancels_during_the_first_segment():
+    h = Harness(['[happy]"Oh, ', HOLD, 'hi!"'])
+
+    async def go():
+        turn = await h.tm.voice_turn("Hey", lang="en", turn_id="v1")
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        await h.tm.speech_started()
+        await h.tm.wait_idle()
+        return turn
+
+    turn = run(go())
+    assert turn.status == CANCELLED
+    assert h.ends("v1") == [CANCELLED]
+    assert h.of("reply.segment") == [] and h.spoken == []
+    assert h.tm.history() == []                     # a cancelled voice turn leaves no trace
+
+
+def test_speculative_voice_turn_is_replaced_by_the_committed_transcript():
+    h = Harness([HOLD, R_EN], R_EN)
+
+    async def go():
+        await h.tm.voice_turn("So I was", lang="en", turn_id="v1")       # 500 ms pause: speculative
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        await h.tm.speech_started()                                       # user keeps talking
+        await h.tm.voice_turn("So I was thinking about dinner", lang="en", turn_id="v2")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.ends("v1") == [CANCELLED]
+    assert h.llm.requests[-1][1:] == [{"role": "user", "content":
+                                       "So I was thinking about dinner\n\n(Reply in English.)"}]
+    assert [m["content"] for m in h.tm.history()] == ["So I was thinking about dinner", R_EN]
+
+
+def test_turn_cancelled_before_it_runs_never_calls_the_llm():
+    h = Harness(R_EN)
+
+    async def go():
+        await h.tm.voice_turn("So", lang="en", turn_id="v1")
+        await h.tm.speech_started()          # same tick: the task hasn't started yet
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.llm.requests == [] and h.of("turn.begin") == [] and h.ends("v1") == [CANCELLED]
+
+
+def test_committing_the_same_speculative_turn_keeps_it():
+    h = Harness(R_EN)
+
+    async def go():
+        a = await h.tm.voice_turn("What's up?", lang="en", turn_id="v1")
+        b = await h.tm.voice_turn("What's up?", lang="en", turn_id="v1")  # 900 ms: commit, same words
+        await h.tm.wait_idle()
+        return a, b
+
+    a, b = run(go())
+    assert a is b and len(h.llm.requests) == 1 and h.ends("v1") == [DONE]
+
+
+def test_finished_but_unprotected_turn_is_cancelled_by_new_speech():
+    h = Harness(R_EN, R_EN)
+
+    async def go():
+        await h.tm.voice_turn("Hello there, how are you", lang="en", turn_id="v1")
+        await h.tm.wait_idle()                     # generated, audio not playing yet
+        await h.tm.speech_started()
+
+    run(go())
+    assert h.ends("v1") == [DONE, CANCELLED]       # client drops the queued audio
+    assert h.tm.history() == []
+
+
+def test_protected_turn_survives_new_input():
+    h = Harness(R_EN, R_EN)
+
+    async def go():
+        t1 = await h.tm.user_text("Hello there, how are you", "t1")
+        await h.tm.wait_idle()
+        await h.protect(t1)
+        await h.tm.speech_started()
+        await h.tm.user_text("Cool, and you?", "t2")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.ends("t1") == [DONE]
+    assert [m["role"] for m in h.llm.requests[1]] == ["system", "user", "assistant", "user"]
+
+
+def test_rule_1_new_input_waits_for_a_protected_turn_still_generating():
+    h = Harness(['[happy]"One." ', HOLD, '[sad]"Two."'], R_EN)
+    order: list[str] = []
+
+    async def go():
+        t1 = await h.tm.user_text("Tell me two things, please", "t1")
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        await h.protect(t1)                          # her first sentence is playing
+        second = asyncio.create_task(h.tm.user_text("And then what?", "t2"))
+        await asyncio.sleep(0.01)
+        order.append(f"requests={len(h.llm.requests)}")
+        h.llm.release.set()
+        await second
+        await h.tm.wait_idle()
+
+    run(go())
+    assert order == ["requests=1"]                  # t2 didn't start while t1 was generating
+    assert h.llm.max_active == 1
+    assert h.ends("t1") == [DONE] and h.ends("t2") == [DONE]
+    assert h.llm.requests[1][2]["content"] == '[happy]"One." [sad]"Two."'
+
+
+# --------------------------------------------------------------------------- rule 5: barge-in
+
+
+def test_barge_in_keeps_only_what_she_said():
+    h = Harness(R_3, R_EN)
+
+    async def go():
+        t1 = await h.tm.user_text("How was your day today?", "t1")
+        await h.tm.wait_idle()
+        await h.tm.playback_started("t1", 0)
+        await h.tm.playback_finished("t1", 0)
+        await h.tm.playback_started("t1", 1)
+        await h.tm.speech_started()
+        await h.tm.playback_stopped("t1", 1, "went to the park")
+        await h.tm.voice_turn("Wait, which park?", lang="en", turn_id="v2")
+        await h.tm.wait_idle()
+        return t1
+
+    t1 = run(go())
+    assert t1.status == INTERRUPTED
+    assert h.ends("t1") == [DONE, INTERRUPTED]
+    said = '[happy]"First one here." [excited]"Then we went to the park..."'
+    assert h.llm.requests[1][2] == {"role": "assistant", "content": said}
+    assert h.llm.requests[1][3]["content"] == (
+        '(You were interrupted while saying: "went to the park") Wait, which park?\n\n(Reply in English.)')
+    history = h.tm.history()
+    assert history[1]["content"] == said
+    assert history[2]["content"] == '(You were interrupted while saying: "went to the park") Wait, which park?'
+
+
+def test_barge_in_while_generating_stops_the_llm():
+    h = Harness(['[happy]"One." ', '[happy]"Two." ', HOLD, '[sad]"Three."'])
+
+    async def go():
+        t1 = await h.tm.user_text("Count for me please", "t1")
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        await h.protect(t1)
+        await h.tm.playback_stopped("t1", 0, "One")
+        await h.tm.wait_idle()
+        return t1
+
+    t1 = run(go())
+    assert h.ends("t1") == [INTERRUPTED]
+    assert [s.text for s in t1.segments] == ["One.", "Two."]
+    assert t1.assistant_text() == '[happy]"One."'
+
+
+def test_interruption_note_survives_a_cancelled_speculative_turn():
+    h = Harness(R_3, [HOLD], R_EN)
+
+    async def go():
+        t1 = await h.tm.user_text("How was your day today?", "t1")
+        await h.tm.wait_idle()
+        await h.protect(t1)
+        await h.tm.playback_stopped("t1", 0, "First one")
+        await h.tm.voice_turn("Hold", lang="en", turn_id="v2")       # speculative
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        await h.tm.speech_started()
+        await h.tm.voice_turn("Hold on a second", lang="en", turn_id="v3")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.llm.requests[-1][-1]["content"].startswith(
+        '(You were interrupted while saying: "First one") Hold on a second')
+
+
+# --------------------------------------------------------------------------- rule 6: metadata
+
+
+def test_metadata_waits_for_protection():
+    reply = R_EN + "\n#remember: User has a dog named Toby"
+    h = Harness(reply)
+
+    async def go():
+        t1 = await h.tm.user_text("I have a dog named Toby, you know", "t1")
+        await h.tm.wait_idle()
+        before = list(h.metadata)
+        await h.protect(t1)
+        await h.protect(t1)
+        return before
+
+    assert run(go()) == []
+    assert h.metadata == [("t1", ["User has a dog named Toby"], [])]
+    assert "#remember" not in h.tm.history()[1]["content"]
+
+
+def test_cancelled_turn_never_writes_memory():
+    h = Harness(R_EN + "\n#remember: User has a dog named Toby", R_EN)
+
+    async def go():
+        await h.tm.user_text("I have a dog named Toby, you know", "t1")
+        await h.tm.wait_idle()
+        await h.tm.user_text("never mind", "t2")      # cancels t1 before any audio played
+        await h.tm.playback_started("t1", 0)          # late event for a cancelled turn
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.metadata == []
+
+
+def test_metadata_when_protected_before_generation_ends():
+    h = Harness(['[happy]"Nice!" ', HOLD, '\n#remember: User likes tea'])
+
+    async def go():
+        t1 = await h.tm.user_text("I love tea so much, you know", "t1")
+        while not h.llm.holding.is_set():
+            await asyncio.sleep(0)
+        await h.protect(t1)
+        assert h.metadata == []
+        h.llm.release.set()
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.metadata == [("t1", ["User likes tea"], [])]
+
+
+# --------------------------------------------------------------------------- stop button, errors, close
+
+
+def test_stop_button_cancels_an_unprotected_turn():
+    h = Harness([HOLD, R_EN])
+
+    async def go():
+        await h.tm.user_text("Tell me something about you", "t1")
+        await h.tm.interrupt()
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.ends("t1") == [CANCELLED]
+
+
+def test_stop_button_interrupts_a_protected_turn():
+    h = Harness(R_3)
+
+    async def go():
+        t1 = await h.tm.user_text("How was your day today?", "t1")
+        await h.tm.wait_idle()
+        await h.protect(t1)
+        await h.tm.interrupt()
+        return t1
+
+    t1 = run(go())
+    assert h.ends("t1") == [DONE, INTERRUPTED]
+    assert t1.assistant_text() == '[happy]"First one here."'   # only segment 0 started playing
+
+
+def test_llm_error_ends_the_turn_and_keeps_typed_words():
+    h = Harness(R_EN, error_on=0)
+
+    async def go():
+        await h.tm.user_text("Are you there, Umi?", "t1")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.of("error")[0]["code"] == "llm_error" and h.of("error")[0]["turn_id"] == "t1"
+    assert h.ends("t1") == ["error"]
+    assert h.tm.history() == [{"role": "user", "content": "Are you there, Umi?"}]
+
+
+def test_close_stops_everything():
+    h = Harness([HOLD, R_EN])
+
+    async def go():
+        await h.tm.user_text("Tell me a long story", "t1")
+        await h.tm.close()
+
+    run(go())
+    assert h.llm.active == 0
+
+
+def test_interruption_prefix_text():
+    assert interruption_prefix("saw a dog") == '(You were interrupted while saying: "saw a dog") '

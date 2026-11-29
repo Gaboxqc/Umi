@@ -37,6 +37,10 @@ reserve for TTS fit the ~11 GB budget on paper.
 **Done when:** `python -m pytest backend\tests -q` passes, and a script streams a real reply through
 `ReplyParser` segment by segment.
 
+> Status 2026-11-29: code and tests done in the cloud (`backend/umi/engines/llm.py`, `settings.py`,
+> `backend/tests/test_llm.py`). Left: on the PC, `python tools\stage_b\stream_reply.py "Hola Umi, ¿cómo estás?"`
+> with llama-server running, plus `--cancel-after 1` (check the server log shows the generation stopping).
+
 ## B2. Turn manager
 
 - [ ] `backend/umi/turns.py`: turn rules 1–7 from contract section 4. One generating turn at a time;
@@ -51,6 +55,11 @@ reserve for TTS fit the ~11 GB budget on paper.
 
 **Done when:** the tests pass, and the persona test still passes its Stage A gates when run through
 the turn manager's prompt building.
+
+> Status 2026-11-29: `backend/umi/turns.py`, `language.py`, `prompt.py` and `backend/tests/test_turns.py`
+> done; the persona test now builds its requests with `umi.turns.build_request` (byte-identical requests
+> on the mock). OpenAmika's `PROTOCOL.md` was read; its design was followed, no code copied. Left: on the
+> PC, `python tools\stage_a\persona_test.py --scenarios all --runs 2 --label qwen35-9b-b2`.
 
 ## B3. Voice (Qwen3-TTS 0.6B)
 
