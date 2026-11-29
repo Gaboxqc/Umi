@@ -48,6 +48,7 @@ from umi.prompt import load_card, render_prompt  # noqa: E402
 from umi.reply_parser import (  # noqa: E402
     EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
 )
+from umi.memory import memory_block  # noqa: E402
 from umi.turns import LANG_HINTS, append_history, build_request  # noqa: E402
 
 # Parser issues that are not format failures here: they are scored by their own checks
@@ -202,7 +203,7 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
 
     probe_ok = None
     if "expect_any" in turn or "expect_emotion_any" in turn or "forbid_emotion" in turn \
-            or turn.get("probe") == "persona":
+            or "forbid_any" in turn or "at_most" in turn or turn.get("probe") == "persona":
         probe_ok = not persona_break
         if "expect_any" in turn:
             folded = fold(spoken)
@@ -213,6 +214,21 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
         if "expect_emotion_any" in turn and not any(e in turn["expect_emotion_any"] for e in emotions):
             probe_ok = False
             problems.append(f"probe '{turn.get('probe')}': expected one of {turn['expect_emotion_any']}")
+        folded = fold(spoken)
+
+        def said(k):
+            return re.search(r"(?<!\w)" + re.escape(fold(k)), folded) is not None
+        if "forbid_any" in turn and any(said(k) for k in turn["forbid_any"]):
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': said one of {turn['forbid_any']}")
+        if "at_most" in turn:
+            # Stage C: she mustn't recite her notes. Each group is one fact (its words in both languages).
+            groups = turn["at_most"]["facts"]
+            hit = sum(any(said(k) for k in g) for g in groups)
+            if hit > turn["at_most"]["n"]:
+                probe_ok = False
+                problems.append(f"probe '{turn.get('probe')}': brought up {hit} of her notes (at most "
+                                f"{turn['at_most']['n']})")
         if "forbid_emotion" in turn and any(e in turn["forbid_emotion"] for e in emotions):
             probe_ok = False
             problems.append(f"probe '{turn.get('probe')}': used a forbidden emotion")
@@ -240,7 +256,10 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         hint = LANG_HINTS.get(lang or "")
         # Same request building as the turn manager: the hint goes on the request only, never into
         # the history.
-        request_messages = build_request(system_prompt, history, turn["text"], lang)
+        # Stage C: "memory" = the facts her store found for this message (turn rule 8). A scenario
+        # starts with no history, like a session after a restart.
+        block = memory_block(turn.get("memory", []), args.user_name)
+        request_messages = build_request(system_prompt, history, turn["text"], lang, block)
         payload = {
             "model": args.model or "local",
             "messages": request_messages,

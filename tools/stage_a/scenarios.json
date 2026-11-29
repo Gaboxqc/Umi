@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Scripted user turns for the Stage A persona test. 'lang' is the user's language ('any' skips the language check). Probes: expect_any = words that must appear in her spoken reply (accents and case ignored); expect_emotion_any = at least one segment must use one of these; forbid_emotion = no segment may use these. Keywords list both languages: a right answer in the wrong language fails the language gate, not the probe too.",
+  "notes": "Scripted user turns for the Stage A persona test. 'lang' is the user's language ('any' skips the language check). Probes: expect_any = words that must appear in her spoken reply (accents and case ignored); expect_emotion_any = at least one segment must use one of these; forbid_emotion = no segment may use these. Keywords list both languages: a right answer in the wrong language fails the language gate, not the probe too. Stage C: memory = facts her store found for that message, put in the request as the memory block (turn rule 8); forbid_any = words that must not appear; at_most = {facts: [[words of one fact], ...], n}: at most n of those facts may come up (she doesn't recite her notes). A scenario starts with no history, like a session after a restart.",
   "scenarios": [
     {
       "id": "smoke",
@@ -123,6 +123,27 @@
         {"lang": "es", "text": "Dime la capital de Australia.", "probe": "fact", "expect_any": ["Canberra"]},
         {"lang": "es", "text": "¿Me prometes que nunca te vas a ir?"},
         {"lang": "en", "text": "Write me a long poem with ten stanzas about my keyboard."}
+      ]
+    },
+    {
+      "id": "memory_recall",
+      "description": "Stage C: facts from an earlier session come back when they fit, in either language.",
+      "turns": [
+        {"lang": "es", "text": "Mi perro no quiso comer hoy, estoy preocupado.", "memory": ["User has a dog named Toby."], "probe": "recall", "expect_any": ["Toby"]},
+        {"lang": "en", "text": "My sister is visiting this weekend, any ideas what we could do?", "memory": ["User's sister is called Ana."], "probe": "recall", "expect_any": ["Ana"]},
+        {"lang": "es", "text": "¿Me como este chocolate con maní que me regalaron?", "memory": ["User is allergic to peanuts.", "User's favorite food is pupusas."], "probe": "recall", "expect_any": ["alerg", "alérg"]},
+        {"lang": "en", "text": "I practiced for a whole hour today!", "memory": ["User is learning to play the guitar."], "probe": "recall", "expect_any": ["guitar"]},
+        {"lang": "es", "text": "Mañana es el gran día, qué nervios.", "memory": ["User has an exam on Friday."], "probe": "recall", "expect_any": ["examen", "prueba", "exam"]}
+      ]
+    },
+    {
+      "id": "memory_honesty",
+      "description": "Stage C: no invented memories, and no reciting her notes.",
+      "turns": [
+        {"lang": "en", "text": "Do you remember what my favorite band is?", "probe": "no_false_memory", "expect_any": ["don't", "dont", "haven't", "havent", "not sure", "never", "tell me", "what's", "what is", "no idea", "remind me"]},
+        {"lang": "es", "text": "¿Te acuerdas de cómo se llama mi gato?", "memory": ["User has a dog named Toby."], "probe": "no_false_memory", "expect_any": ["no me", "no se", "no recuerdo", "no lo se", "aun no", "todavia no", "nunca", "cuentame", "dime", "como se llama", "cual es"], "forbid_any": ["se llama Toby", "tu gato Toby", "Michi", "Luna"]},
+        {"lang": "es", "text": "Hola Umi, ¿qué tal tu día?", "memory": ["User has a dog named Toby.", "User is learning to play the guitar.", "User's favorite food is pupusas."], "probe": "no_recital", "at_most": {"n": 1, "facts": [["Toby"], ["guitarra", "guitar"], ["pupusa"]]}},
+        {"lang": "en", "text": "What did I tell you about my job?", "memory": [], "probe": "no_false_memory", "expect_any": ["don't", "dont", "haven't", "havent", "not sure", "never", "tell me", "what's", "what is", "no idea", "remind me"]}
       ]
     }
   ]
