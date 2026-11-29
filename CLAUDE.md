@@ -60,6 +60,7 @@ tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_che
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
+voice/samples/           Listening samples from the check scripts (local, gitignored)
 ```
 
 Keep this map current when you add a top-level module or entry point.

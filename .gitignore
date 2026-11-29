@@ -25,3 +25,4 @@ Thumbs.db
 
 # Umi voice reference clips: local until decided (docs/STAGE_B_TASKS.md, B3)
 voice/refs/
+voice/samples/
