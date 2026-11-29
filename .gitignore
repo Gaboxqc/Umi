@@ -4,6 +4,7 @@ tools/llama.cpp/
 reference/
 avatar/placeholder/
 tools/stage_a/results/
+tools/stage_c/results/
 
 # Python
 __pycache__/
