@@ -33,6 +33,7 @@ import logging
 import threading
 import time
 import uuid
+from datetime import datetime
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -42,6 +43,7 @@ from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
 from umi.language import detect_lang
 from umi.memory import check_fact
+from umi.tools import ToolError, forget_not_found_note, parse_timer, parse_tool, timer_note
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
 from umi.turns import CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager
@@ -99,6 +101,7 @@ class VoiceSession:
                                  lang_hint=settings.turns.lang_hint,
                                  split_sentences=settings.turns.split_sentences,
                                  recall=self._recall, user_name=settings.user_name, past=past,
+                                 clock=datetime.now if settings.turns.time_note else None,
                                  pause_for_voice_ms=settings.turns.pause_for_voice_ms if engines.tts else 0)
         self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None
         self.mic_on = False
@@ -117,6 +120,7 @@ class VoiceSession:
         self._times: dict[str, dict[str, float]] = {}   # turn_id → stage times, for the timing log
         self._speech_end_at: float | None = None
         self._closed = False
+        self._timers: dict[str, tuple[asyncio.Task, str, datetime]] = {}   # id → task, label, due
         self._handlers = {
             "hello": self._on_hello, "ping": self._on_ping, "mic.set": self._on_mic_set,
             "user.text": self._on_user_text, "playback.started": self._on_playback_started,
@@ -449,6 +453,81 @@ class VoiceSession:
         """Turn rule 6: called once, only for a protected, fully generated turn."""
         if remember and self.engines.memory is not None:
             self._spawn(self._remember(turn.turn_id, remember))
+        for line in tools[:1]:                       # contract section 8: zero or one per reply
+            await self._run_tool(turn.turn_id, line)
+
+    # ------------------------------------------------------------------ tools (contract section 8)
+
+    async def _run_tool(self, turn_id: str, line: str) -> None:
+        try:
+            call = parse_tool(line)
+        except ToolError as err:
+            log.warning("turn %s: tool line ignored (%s): %r", turn_id[:8], err, line)
+            return
+        if call is None:
+            return
+        log.info("turn %s: tool %s %r", turn_id[:8], call.name, call.argument)
+        if call.name == "timer":
+            await self._set_timer(turn_id, call.argument)
+        elif call.name == "forget":
+            self._spawn(self._forget(turn_id, call.argument))
+
+    async def _set_timer(self, turn_id: str, argument: str) -> None:
+        try:
+            timer = parse_timer(argument, datetime.now().astimezone())
+        except ToolError as err:
+            log.warning("turn %s: timer ignored (%s): %r", turn_id[:8], err, argument)
+            return
+        if len(self._timers) >= self.settings.turns.max_timers:
+            log.warning("turn %s: timer ignored: already %d timers", turn_id[:8], len(self._timers))
+            return
+        timer_id = str(uuid.uuid4())
+        task = asyncio.create_task(self._timer(timer_id, timer.label, timer.seconds), name=f"timer-{timer.label}")
+        self._timers[timer_id] = (task, timer.label, timer.due)
+        await self._send({"type": "timer.set", "id": timer_id, "label": timer.label,
+                          "due_at": timer.due.isoformat(timespec="seconds")})
+
+    async def _timer(self, timer_id: str, label: str, seconds: float) -> None:
+        try:
+            await asyncio.sleep(seconds)
+            self._timers.pop(timer_id, None)
+            log.info("timer %r went off", label)
+            await self._send({"type": "timer.fired", "id": timer_id, "label": label})
+            await self._say_proactively(timer_note(label, self.settings.user_name))
+        except asyncio.CancelledError:
+            self._timers.pop(timer_id, None)
+            raise
+
+    async def _forget(self, turn_id: str, argument: str) -> None:
+        store = self.engines.memory
+        if store is None:
+            return
+        fact, sim = await asyncio.to_thread(store.closest, argument)
+        if fact is None or sim < self.settings.memory.forget_threshold:
+            log.info("turn %s: nothing to forget for %r (closest %.2f: %r)", turn_id[:8], argument, sim,
+                     fact.text if fact else None)
+            await self._say_proactively(forget_not_found_note(argument))
+            return
+        await asyncio.to_thread(store.forget, fact.id)
+        log.info("turn %s: memory %d forgotten by voice (%.2f): %r", turn_id[:8], fact.id, sim, fact.text)
+        await self._send({"type": "memory.forgotten", "id": fact.id, "fact": fact.text})
+
+    def _idle(self) -> bool:
+        """Nobody is talking and nothing is being said or waiting to be heard."""
+        if self._listening() or self._busy() or self._speaking_turn() is not None:
+            return False
+        return not any(t.status == DONE and not t.protected for t in self.turns.turns)
+
+    async def _say_proactively(self, note: str, wait_s: float = 120.0) -> None:
+        """Start a proactive turn once the conversation is idle (gives up after ``wait_s``)."""
+        deadline = time.monotonic() + wait_s
+        while not self._idle():
+            if self._closed or time.monotonic() > deadline:
+                log.warning("proactive turn dropped (never idle): %r", note)
+                return
+            await asyncio.sleep(0.25)
+        if not self._closed:
+            await self.turns.proactive(note)
 
     async def _remember(self, turn_id: str, facts: list[str]) -> None:
         for fact in facts:
@@ -543,6 +622,8 @@ class VoiceSession:
     async def close(self) -> None:
         self._save_history()
         self._closed = True
+        for task, _, _ in list(self._timers.values()):
+            task.cancel()
         self._version += 1
         await self.turns.close()
         for task in list(self._tasks):

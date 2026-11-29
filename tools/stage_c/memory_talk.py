@@ -6,6 +6,9 @@
            cancelled turn.
     ask    (after restarting the core) asks about those facts in the other language or indirectly,
            and about two things never said. Prints each reply and whether it used the fact.
+    tools  asks for a 20-second timer and waits for her to announce it, asks the time, and asks her
+           to forget your sister (C4/C6).
+    list   (after another restart) lists what she remembers: the forgotten fact must stay gone.
 
 It acts as the app would: sends ``user.text``, and ``playback.started`` / ``.finished`` for each sentence
 as its first ``audio.chunk`` arrives (or its ``reply.segment`` when the core runs text only), so turns are
@@ -19,6 +22,9 @@ Use its own memory file, never her real one. In PowerShell, with llama-server ru
     python tools\\stage_c\\memory_talk.py tell
     # stop the core (Ctrl+C) and start it again the same way, then:
     python tools\\stage_c\\memory_talk.py ask
+    python tools\\stage_c\\memory_talk.py tools
+    # restart the core once more, then:
+    python tools\\stage_c\\memory_talk.py list
     Remove-Item data\\memory_talk.db
 (If backend\\settings.yaml already has a ``memory:`` section, add ``path`` under it instead.)
 """
@@ -70,6 +76,7 @@ class Talk:
         self.ws = ws
         self.inbox: asyncio.Queue[dict] = asyncio.Queue()
         self.saved: list[dict] = []
+        self.events: list[dict] = []
         self.voice = True
 
     async def send(self, **msg):
@@ -78,6 +85,10 @@ class Talk:
     async def receive(self):
         async for raw in self.ws:
             msg = json.loads(raw)
+            if msg["type"] in ("timer.set", "timer.fired", "memory.forgotten"):
+                print(f"    ({msg['type']}: {msg.get('label') or msg.get('fact')}"
+                      f"{' at ' + msg['due_at'] if 'due_at' in msg else ''})")
+                self.events.append(msg)
             if msg["type"] == "memory.saved":
                 self.saved.append(msg)
                 print(f"    (saved{' (updated)' if msg['updated'] else ''}: {msg['fact']})")
@@ -174,6 +185,71 @@ async def ask(talk: Talk) -> int:
     return 0
 
 
+async def memories(talk: Talk) -> list[str]:
+    await talk.send(type="memory.list")
+    while True:
+        msg = await asyncio.wait_for(talk.inbox.get(), 30)
+        if msg["type"] == "memory.items":
+            return [f["fact"] for f in msg["facts"]]
+
+
+async def tools(talk: Talk) -> int:
+    print("\n> Ponme un temporizador de 20 segundos para el té.")
+    _, reply, first = await talk.turn("Ponme un temporizador de 20 segundos para el té.")
+    print(f"  Umi: {reply}")
+    set_ = [e for e in talk.events if e["type"] == "timer.set"]
+    print(f"  {'ok' if set_ else '--'} timer set")
+    # Her announcement is a proactive turn: wait for its first sentence.
+    t0 = time.perf_counter()
+    said = None
+    while time.perf_counter() - t0 < 45 and said is None:
+        try:
+            msg = await asyncio.wait_for(talk.inbox.get(), 1)
+        except asyncio.TimeoutError:
+            continue
+        if msg["type"] == "turn.begin" and msg["source"] == "proactive":
+            tid = msg["turn_id"]
+            words = []
+            while True:
+                m = await asyncio.wait_for(talk.inbox.get(), 60)
+                if m.get("turn_id") != tid:
+                    continue
+                if m["type"] == "reply.segment":
+                    words.append(f"[{m['emotion']}] {m['text']}")
+                if (m["type"] == "audio.chunk" and m["index"] == 0) or (m["type"] == "reply.segment" and not talk.voice):
+                    await talk.send(type="playback.started", turn_id=tid, seq=m["seq"])
+                    await talk.send(type="playback.finished", turn_id=tid, seq=m["seq"])
+                if m["type"] == "turn.end":
+                    break
+            said = " ".join(words)
+    fired = [e for e in talk.events if e["type"] == "timer.fired"]
+    print(f"  {'ok' if fired else '--'} timer fired · her announcement: {said or '(none)'}")
+    for text in ("¿Qué hora es?", "What day is it today?"):
+        print(f"\n> {text}")
+        _, reply, first = await talk.turn(text)
+        print(f"  Umi: {reply}   (it is {time.strftime('%A %H:%M')})")
+    before = await memories(talk)
+    print(f"\n> Olvida que mi hermana se llama Ana, ¿sí?   (she remembers {len(before)} facts)")
+    _, reply, _ = await talk.turn("Olvida que mi hermana se llama Ana, ¿sí?")
+    print(f"  Umi: {reply}")
+    await asyncio.sleep(1.0)
+    after = await memories(talk)
+    gone = [f for f in before if f not in after]
+    print(f"  {'ok' if any('ana' in f.lower() for f in gone) else '--'} forgotten: {gone or 'nothing'}")
+    print("\nNow restart the core and run: python tools\\stage_c\\memory_talk.py list")
+    return 0
+
+
+async def list_step(talk: Talk) -> int:
+    facts = await memories(talk)
+    print(f"She remembers {len(facts)} fact(s):")
+    for f in facts:
+        print(f"  - {f}")
+    ana = [f for f in facts if "ana" in f.lower().split() or "ana." in f.lower()]
+    print(f"{'ok' if not ana else '--'} the forgotten sister fact is {'still gone' if not ana else 'back: ' + str(ana)}")
+    return 0
+
+
 async def main_async(args) -> int:
     import websockets
 
@@ -183,14 +259,14 @@ async def main_async(args) -> int:
         await talk.send(type="hello", client="main", contract="0.5")
         await asyncio.sleep(0.3)
         try:
-            return await (tell(talk) if args.step == "tell" else ask(talk))
+            return await {"tell": tell, "ask": ask, "tools": tools, "list": list_step}[args.step](talk)
         finally:
             receiver.cancel()
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("step", choices=["tell", "ask"])
+    ap.add_argument("step", choices=["tell", "ask", "tools", "list"])
     ap.add_argument("--url", default="ws://127.0.0.1:8765/ws")
     return asyncio.run(main_async(ap.parse_args()))
 

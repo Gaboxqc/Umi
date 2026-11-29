@@ -58,6 +58,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
   umi/memory.py       Her memory: SQLite facts + vectors, near-duplicate rewrite, centered search (contract section 7)
   umi/history.py      Her recent conversation on disk (data/history.json), picked up after a restart (C5)
+  umi/tools.py        Her local tools: #tool: timer / forget (contract section 8)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
@@ -71,7 +72,7 @@ tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
                          voice_client)
 tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
-                         facts across a restart; memory_talk: typed conversation with the core, tell then ask)
+                         facts across a restart; memory_talk: typed conversation with the core: tell, ask, tools, list)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files

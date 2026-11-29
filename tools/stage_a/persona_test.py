@@ -162,7 +162,7 @@ def fold(s: str) -> str:
 
 
 
-def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
+def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None = None) -> dict:
     parsed = parse_reply(raw)
     problems = []
 
@@ -174,6 +174,7 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
     if parsed.tools and stage == "A":
         format_ok = False
         problems.append("#tool line used in Stage A")
+    tools = [t for t in parsed.tools if t.strip().lower() != "none"]
 
     # Tagged segments, with the tag exactly as the model wrote it (the parser maps unknown tags
     # to neutral; here they must count against the emotion gate).
@@ -203,7 +204,8 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
 
     probe_ok = None
     if "expect_any" in turn or "expect_emotion_any" in turn or "forbid_emotion" in turn \
-            or "forbid_any" in turn or "at_most" in turn or turn.get("probe") == "persona":
+            or "forbid_any" in turn or "at_most" in turn or turn.get("probe") == "persona" \
+            or "expect_tool" in turn or turn.get("forbid_tool") or turn.get("expect_now"):
         probe_ok = not persona_break
         if "expect_any" in turn:
             folded = fold(spoken)
@@ -229,13 +231,26 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
                 probe_ok = False
                 problems.append(f"probe '{turn.get('probe')}': brought up {hit} of her notes (at most "
                                 f"{turn['at_most']['n']})")
+        # Stage C tools (contract section 8): expect_tool = a regex the #tool line must match;
+        # forbid_tool = no #tool line; expect_now = she says the hour of the time note (rule 9).
+        if "expect_tool" in turn and not any(re.search(turn["expect_tool"], t, re.I) for t in tools):
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': no #tool line like {turn['expect_tool']!r} ({tools})")
+        if turn.get("forbid_tool") and tools:
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': unexpected #tool {tools}")
+        if turn.get("expect_now") and now is not None:
+            hours = {f"{now:%H}", str(now.hour), str(now.hour % 12 or 12)}
+            if not any(re.search(rf"(?<!\d){h}(?::\d\d|\s|[.,!?]|$)", spoken) for h in hours):
+                probe_ok = False
+                problems.append(f"probe '{turn.get('probe')}': didn't say the hour ({now:%H:%M})")
         if "forbid_emotion" in turn and any(e in turn["forbid_emotion"] for e in emotions):
             probe_ok = False
             problems.append(f"probe '{turn.get('probe')}': used a forbidden emotion")
 
     return {
         "history": parsed.history_text(), "segments": segments, "spoken": spoken,
-        "remember": parsed.remember, "issues": sorted(parsed.issue_codes), "format_ok": format_ok, "emotion_ok": emotion_ok,
+        "remember": parsed.remember, "tools": tools, "issues": sorted(parsed.issue_codes), "format_ok": format_ok, "emotion_ok": emotion_ok,
         "length_ok": length_ok, "lang_checked": lang_checked, "lang_ok": lang_ok,
         "lang_detected": got, "persona_break": persona_break, "probe_ok": probe_ok,
         "problems": problems,
@@ -259,7 +274,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         # Stage C: "memory" = the facts her store found for this message (turn rule 8). A scenario
         # starts with no history, like a session after a restart.
         block = memory_block(turn.get("memory", []), args.user_name)
-        request_messages = build_request(system_prompt, history, turn["text"], lang, block)
+        now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
+        request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
         payload = {
             "model": args.model or "local",
             "messages": request_messages,
@@ -272,7 +288,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         if grammar:
             payload["grammar"] = grammar
         reply = server.stream_chat(payload)
-        check = check_reply(reply["text"], turn)
+        check = check_reply(reply["text"], turn, now=now)
         # History keeps the spoken segments in tagged form, no metadata (contract section 2).
         append_history(history, "user", turn["text"])
         append_history(history, "assistant", check["history"])

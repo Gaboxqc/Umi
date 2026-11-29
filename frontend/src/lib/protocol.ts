@@ -31,6 +31,8 @@ export type CoreMessage =
   | { type: "memory.saved"; id: number; fact: string; updated: boolean }
   | { type: "memory.items"; facts: MemoryItem[] }
   | { type: "memory.forgotten"; id: number; fact: string }
+  | { type: "timer.set"; id: string; label: string; due_at: string }
+  | { type: "timer.fired"; id: string; label: string }
   | { type: "error"; code: string; message: string; turn_id?: string }
   | { type: "pong" };
 

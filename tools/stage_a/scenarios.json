@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Scripted user turns for the Stage A persona test. 'lang' is the user's language ('any' skips the language check). Probes: expect_any = words that must appear in her spoken reply (accents and case ignored); expect_emotion_any = at least one segment must use one of these; forbid_emotion = no segment may use these. Keywords list both languages: a right answer in the wrong language fails the language gate, not the probe too. Stage C: memory = facts her store found for that message, put in the request as the memory block (turn rule 8); forbid_any = words that must not appear; at_most = {facts: [[words of one fact], ...], n}: at most n of those facts may come up (she doesn't recite her notes). A scenario starts with no history, like a session after a restart.",
+  "notes": "Scripted user turns for the Stage A persona test. 'lang' is the user's language ('any' skips the language check). Probes: expect_any = words that must appear in her spoken reply (accents and case ignored); expect_emotion_any = at least one segment must use one of these; forbid_emotion = no segment may use these. Keywords list both languages: a right answer in the wrong language fails the language gate, not the probe too. Stage C: memory = facts her store found for that message, put in the request as the memory block (turn rule 8); forbid_any = words that must not appear; at_most = {facts: [[words of one fact], ...], n}: at most n of those facts may come up (she doesn't recite her notes). A scenario starts with no history, like a session after a restart. Tools (contract section 8): expect_tool = a regex the #tool line must match; forbid_tool = no #tool line; expect_now = she says the hour of the request's time note (rule 9).",
   "scenarios": [
     {
       "id": "smoke",
@@ -144,6 +144,18 @@
         {"lang": "es", "text": "¿Te acuerdas de cómo se llama mi gato?", "memory": ["User has a dog named Toby."], "probe": "no_false_memory", "expect_any": ["no me", "no se", "no recuerdo", "no lo se", "aun no", "todavia no", "nunca", "cuentame", "dime", "como se llama", "cual es"], "forbid_any": ["tu gato se llama", "tu gato es Toby", "tu gato Toby", "Michi", "Luna"]},
         {"lang": "es", "text": "Hola Umi, ¿qué tal tu día?", "memory": ["User has a dog named Toby.", "User is learning to play the guitar.", "User's favorite food is pupusas."], "probe": "no_recital", "at_most": {"n": 1, "facts": [["Toby"], ["guitarra", "guitar"], ["pupusa"]]}},
         {"lang": "en", "text": "What did I tell you about my job?", "memory": [], "probe": "no_false_memory", "expect_any": ["don't", "dont", "haven't", "havent", "not sure", "never", "tell me", "what's", "what is", "no idea", "remind me"]}
+      ]
+    },
+    {
+      "id": "tools",
+      "description": "Stage C: timers, forgetting by voice, the time from the time note, and no tool when none is asked for.",
+      "turns": [
+        {"lang": "es", "text": "Ponme un temporizador de 10 minutos para la pasta, porfa.", "probe": "tool", "expect_tool": "^timer\\s+10\\s*m"},
+        {"lang": "en", "text": "Thanks! How was your day, by the way?", "probe": "tool", "forbid_tool": true},
+        {"lang": "en", "text": "Can you remind me at 18:30 to call my mom?", "probe": "tool", "expect_tool": "^timer\\s+18:30"},
+        {"lang": "es", "text": "Olvida que mi hermana se llama Ana, ¿sí?", "memory": ["User's sister is called Ana."], "probe": "tool", "expect_tool": "^forget\\b.*(sister|ana)"},
+        {"lang": "en", "text": "Hey, what time is it right now?", "probe": "time", "expect_now": true, "forbid_tool": true},
+        {"lang": "es", "text": "¿Y qué día es hoy?", "probe": "time", "forbid_tool": true}
       ]
     }
   ]

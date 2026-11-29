@@ -279,6 +279,14 @@ class MemoryStore:
         k = int(sims.argmax())
         return self._ids[k], float(sims[k])
 
+    def closest(self, text: str) -> tuple[Fact | None, float]:
+        """The stored fact nearest to ``text`` by raw cosine (for ``#tool: forget``), and the score."""
+        with self._lock:
+            if not self._ids or not text.strip():
+                return None, 0.0
+            fact_id, sim = self._nearest(self._embed([text])[0])
+            return self.get(fact_id), sim
+
     def scores(self, text: str) -> list[tuple[int, float]]:
         """Centered cosine of ``text`` against every fact, best first (for checks and tuning)."""
         with self._lock:

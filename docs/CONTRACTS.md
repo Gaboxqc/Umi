@@ -10,6 +10,7 @@ in the same commit, and bump the version at the top when you do.
 5. Character card
 6. Engine interfaces (Python)
 7. Memory (since v0.5)
+8. Tools (since v0.5)
 
 ---
 
@@ -58,7 +59,7 @@ Nothing else: no markdown, no text outside tags.
 ```text
 [happy]"¡Por fin volviste!" [teasing]"¿Me trajiste algo de comer?"
 #remember: User has a dog named Toby
-#tool: none
+#tool: timer 10m pasta
 ```
 
 Rules:
@@ -72,7 +73,8 @@ Rules:
   quote is dropped (and not stored), a literal `\n` becomes a space, and stray openers are removed.
 - **Metadata lines** come after the spoken line, each starting on a new line:
   - `#remember: <fact>`: a new fact about the user worth keeping, written in English. Zero or more.
-  - `#tool: <request>`: a tool request (Stage C). In Stage A it must be absent.
+  - `#tool: <name> <argument>`: a tool request (section 8, since v0.5). Zero or one. `#tool: none` is
+    ignored.
 - The grammar in `backend/prompts/reply_format.gbnf` enforces this at generation time.
 - The parser must stream: emit each segment as soon as its closing `"` arrives, so TTS can start on
   the first sentence while the rest is still being generated.
@@ -141,6 +143,8 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 | `memory.saved` | `id`, `fact`, `updated`: bool | A fact was stored (section 7). `updated`: it rewrote a near-duplicate with the same `id` |
 | `memory.items` | `facts`: list of `{id, fact, saved_at, last_used_at}` | Answer to `memory.list`, newest first. Times are ISO 8601, `last_used_at` may be null |
 | `memory.forgotten` | `id`, `fact` | A fact was deleted (from the app or by voice) |
+| `timer.set` | `id`, `label`, `due_at` | She set a timer (section 8). `due_at` is ISO 8601 |
+| `timer.fired` | `id`, `label` | A timer went off; her announcement follows as a `proactive` turn |
 | `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error`, `memory_unavailable` (the embedder didn't load: she talks without memory), `memory_not_found` |
 | `pong` | none | Reply to `ping` |
 
@@ -176,6 +180,11 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
    any rule-5 prefix, so the order is: memory block, interruption prefix, the user's words, language
    hint. Like the hint, the block is never stored in history, and the system prompt doesn't change
    between turns, so llama-server's prompt cache keeps working. No fitting facts, no block.
+9. **Time note (since v0.5):** the user message sent to the LLM also gets
+   `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
+   the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,
+   language hint. Never stored in history. (Until v0.4 the time was in the system prompt, fixed when
+   the core started, so it went stale while the core ran.)
 
 ---
 
@@ -306,9 +315,28 @@ session starts with them as its history, so after a restart she picks up the thr
 are already gone from history, so they never reach the file.
 
 **Settings** (`memory:` in `backend/settings.yaml`): `enabled` (true), `path`, `embed_model`,
-`embed_path` (model files under `models/`), `history_path`, `history_turns`, `device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`.
+`embed_path` (model files under `models/`), `history_path`, `history_turns`, `device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`, `forget_threshold` (section 8).
 The defaults come from the C0 measurement in `docs/DECISIONS.md` and are tuned in C3.
 
 **App messages** (section 3): `memory.list` → `memory.items`; `memory.forget` → `memory.forgotten`,
 or `error` `memory_not_found`. Forgetting by voice comes with the Stage C tools (C4/C6) and sends
 `memory.forgotten` the same way.
+
+---
+
+## 8. Tools (since v0.5)
+
+A reply asks for a tool with one metadata line, `#tool: <name> <argument>` (section 2). Like
+`#remember`, it runs only once the turn is protected and fully generated (rule 6), so a cancelled turn
+never runs a tool. Everything runs in the core, offline (hard rule 1). Her spoken line already says what
+she is doing ("¡Listo, diez minutos!"), so a tool that works needs no second reply; when a tool has
+something to say later, the core starts a `proactive` turn whose user message is a note in brackets
+(stored in history like a user message), and she says it in her own words.
+
+| Tool | Argument | What the core does |
+| --- | --- | --- |
+| `timer` | a duration (`10m`, `90s`, `1h30m`, a bare number = minutes) or a clock time (`18:30`, the next one), then an optional label | Sends `timer.set`. When it is due: `timer.fired`, then a proactive turn with `(Your timer for "<label>" just went off. Tell {{user_name}}.)`. Timers live in the session; at most 10; a restart drops them |
+| `forget` | the fact to forget, in English, as she would have noted it | Finds the stored fact closest to it (raw cosine at least `memory.forget_threshold`, default 0.6) and deletes it: `memory.forgotten`. If none is that close: a proactive turn with `(You looked for "<argument>" to forget, but you have no such memory.)` |
+
+Time and date need no tool: rule 9 puts them in every request. A malformed or unknown `#tool` line is
+logged and ignored. Weather and web search stay off (hard rule 1).

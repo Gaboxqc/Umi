@@ -47,6 +47,8 @@ class TurnSettings:
     split_sentences: bool = False      # speak a segment sentence by sentence (contract section 2, B7)
     pause_for_voice_ms: int = 4000     # stop the LLM after the first segment, at most this long (B7; 0 = off)
     pause_until: str = "sentence"      # ...until the voice has made: "first_chunk" or the whole "sentence"
+    time_note: bool = True             # rule 9: the local time in every request
+    max_timers: int = 10               # contract section 8
 
 
 @dataclass
@@ -99,6 +101,7 @@ class MemorySettings:
     top_k: int = 3                     # facts in the block, at most
     floor: float = 0.28                # centered cosine a fact needs to go into the block
     duplicate_threshold: float = 0.75  # raw cosine at which a new fact rewrites the old one
+    forget_threshold: float = 0.6      # raw cosine a stored fact needs to match "#tool: forget ..."
     history_path: str = "data/history.json"   # her recent conversation (C5)
     history_turns: int = 10            # exchanges kept across restarts; 0 = start fresh each time
 
