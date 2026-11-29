@@ -76,6 +76,22 @@ def parse_timer(argument: str, now: dt.datetime) -> Timer:
     return Timer(now + dt.timedelta(seconds=seconds), label, seconds)
 
 
+# C6: a tool runs only when the user's own words ask for it (the model set timers nobody asked for,
+# and once "forgot" a band the user had only asked about).
+_ASKS = {
+    "timer": re.compile(
+        r"\d|timer|temporizador|alarm|recu[eé]rd(a|ame)|av[ií]s(a|ame)|remind|wake me|despi[eé]rta|"
+        r"minut|segund|second|hora|hour|cron[oó]metro|countdown|cuenta regresiva", re.I),
+    "forget": re.compile(r"olvid|borr|elimin|forget|delete|erase|remove|no recuerdes|don'?t remember that", re.I),
+}
+
+
+def asked_for(name: str, user_words: str) -> bool:
+    """Do the user's words in this turn ask for tool ``name``? (contract section 8)"""
+    pattern = _ASKS.get(name)
+    return bool(pattern and pattern.search(user_words or ""))
+
+
 def timer_note(label: str, user_name: str) -> str:
     """The proactive turn's message when a timer goes off (contract section 8)."""
     return f'(Your timer for "{label}" just went off. Tell {user_name}.)'

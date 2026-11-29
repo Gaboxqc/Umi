@@ -286,7 +286,8 @@ the system prompt):
 1. Embed it and find the nearest stored fact by raw cosine.
 2. If that is `memory.duplicate_threshold` (default 0.75) or more, the old fact takes the new text,
    vector, `updated_at` and `turn_id`, keeping its `id`: the newer wording wins. Otherwise a new row.
-3. Send `memory.saved`.
+   If the old text is the same as the new one (ignoring case and spaces), nothing is written.
+3. Send `memory.saved` (not for a fact that was already stored word for word).
 
 **Finding** (each turn, before the request). The user's words (without the rule-5 prefix or the hint)
 are embedded and scored against every fact by *centered* cosine: each vector has a fixed centre
@@ -337,6 +338,12 @@ something to say later, the core starts a `proactive` turn whose user message is
 | --- | --- | --- |
 | `timer` | a duration (`10m`, `90s`, `1h30m`, a bare number = minutes) or a clock time (`18:30`, the next one), then an optional label | Sends `timer.set`. When it is due: `timer.fired`, then a proactive turn with `(Your timer for "<label>" just went off. Tell {{user_name}}.)`. Timers live in the session; at most 10; a restart drops them |
 | `forget` | the fact to forget, in English, as she would have noted it | Finds the stored fact closest to it (raw cosine at least `memory.forget_threshold`, default 0.6) and deletes it: `memory.forgotten`. If none is that close: a proactive turn with `(You looked for "<argument>" to forget, but you have no such memory.)` |
+
+A tool runs only when the user's own words in that turn ask for it (since v0.5, C6): `timer` needs a
+timer word or a time or number in them (`timer`, `temporizador`, `alarma`, `recuérdame`, `avísame`,
+`remind`, minutes, a digit, ...), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
+...). A proactive turn never runs a tool, and a timer with the same label as one already set is
+ignored. A tool line that fails this check is logged and ignored.
 
 Time and date need no tool: rule 9 puts them in every request. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).

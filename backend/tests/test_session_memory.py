@@ -43,6 +43,20 @@ def test_a_protected_turn_saves_only_real_facts(tmp_path):
     run(main())
 
 
+def test_a_fact_she_already_has_word_for_word_sends_nothing(tmp_path):
+    async def main():
+        c = Client(SISTER, SISTER, voice=False, hearing=False)
+        store = with_memory(c, tmp_path)
+        await c.start()
+        for tid in ("t1", "t2"):
+            await c.say(type="user.text", turn_id=tid, text="My sister Ana is visiting this weekend")
+            await c.session.drain()
+        assert [m["fact"] for m in c.of("memory.saved")] == ["User's sister is called Ana."]
+        assert [(f.text, f.turn_id) for f in store.list()] == [("User's sister is called Ana.", "t1")]
+        await c.session.close()
+    run(main())
+
+
 def test_a_cancelled_turn_saves_nothing(tmp_path):
     async def main():
         c = Client(REMEMBERING, SISTER)

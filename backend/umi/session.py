@@ -43,7 +43,7 @@ from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
 from umi.language import detect_lang
 from umi.memory import check_fact
-from umi.tools import ToolError, forget_not_found_note, parse_timer, parse_tool, timer_note
+from umi.tools import ToolError, asked_for, forget_not_found_note, parse_timer, parse_tool, timer_note
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
 from umi.turns import CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager
@@ -454,17 +454,22 @@ class VoiceSession:
         if remember and self.engines.memory is not None:
             self._spawn(self._remember(turn.turn_id, remember))
         for line in tools[:1]:                       # contract section 8: zero or one per reply
-            await self._run_tool(turn.turn_id, line)
+            await self._run_tool(turn, line)
 
     # ------------------------------------------------------------------ tools (contract section 8)
 
-    async def _run_tool(self, turn_id: str, line: str) -> None:
+    async def _run_tool(self, turn: Turn, line: str) -> None:
+        turn_id = turn.turn_id
         try:
             call = parse_tool(line)
         except ToolError as err:
             log.warning("turn %s: tool line ignored (%s): %r", turn_id[:8], err, line)
             return
         if call is None:
+            return
+        if turn.source == "proactive" or not asked_for(call.name, turn.text):
+            log.info("turn %s: tool %s %r ignored: not asked for in %r", turn_id[:8], call.name,
+                     call.argument, turn.text)
             return
         log.info("turn %s: tool %s %r", turn_id[:8], call.name, call.argument)
         if call.name == "timer":
@@ -477,6 +482,9 @@ class VoiceSession:
             timer = parse_timer(argument, datetime.now().astimezone())
         except ToolError as err:
             log.warning("turn %s: timer ignored (%s): %r", turn_id[:8], err, argument)
+            return
+        if any(label.casefold() == timer.label.casefold() for _, label, _ in self._timers.values()):
+            log.info("turn %s: timer ignored: %r is already set", turn_id[:8], timer.label)
             return
         if len(self._timers) >= self.settings.turns.max_timers:
             log.warning("turn %s: timer ignored: already %d timers", turn_id[:8], len(self._timers))
@@ -512,22 +520,41 @@ class VoiceSession:
         log.info("turn %s: memory %d forgotten by voice (%.2f): %r", turn_id[:8], fact.id, sim, fact.text)
         await self._send({"type": "memory.forgotten", "id": fact.id, "fact": fact.text})
 
+    def _not_idle(self) -> str | None:
+        """Why she can't speak up now (None: nobody is talking, nothing is being said or waiting to be heard)."""
+        if self._listening():
+            return "the user is talking"
+        if self._busy():
+            return "a reply is being written"
+        speaking = self._speaking_turn()
+        if speaking is not None:
+            return f"turn {speaking.turn_id[:8]} is still being played ({len(speaking.finished)} of " \
+                   f"{max(self._audio_sent.get(speaking.turn_id, 0), len(speaking.segments))} sentences finished)"
+        unheard = next((t for t in self.turns.turns if t.status == DONE and not t.protected), None)
+        if unheard is not None:
+            return f"turn {unheard.turn_id[:8]} hasn't been heard yet"
+        return None
+
     def _idle(self) -> bool:
-        """Nobody is talking and nothing is being said or waiting to be heard."""
-        if self._listening() or self._busy() or self._speaking_turn() is not None:
-            return False
-        return not any(t.status == DONE and not t.protected for t in self.turns.turns)
+        return self._not_idle() is None
 
     async def _say_proactively(self, note: str, wait_s: float = 120.0) -> None:
         """Start a proactive turn once the conversation is idle (gives up after ``wait_s``)."""
         deadline = time.monotonic() + wait_s
-        while not self._idle():
-            if self._closed or time.monotonic() > deadline:
-                log.warning("proactive turn dropped (never idle): %r", note)
+        why = self._not_idle()
+        if why:
+            log.info("proactive turn waits: %s", why)
+        while why:
+            if self._closed:
+                return
+            if time.monotonic() > deadline:
+                log.warning("proactive turn dropped after %.0f s (%s): %r", wait_s, why, note)
                 return
             await asyncio.sleep(0.25)
+            why = self._not_idle()
         if not self._closed:
-            await self.turns.proactive(note)
+            turn = await self.turns.proactive(note)
+            log.info("turn %s: proactive turn: %r", turn.turn_id[:8], note)
 
     async def _remember(self, turn_id: str, facts: list[str]) -> None:
         for fact in facts:
@@ -541,6 +568,9 @@ class VoiceSession:
                 saved = await asyncio.to_thread(self.engines.memory.add, fact, turn_id)
             except Exception:  # noqa: BLE001 - a failed save must not end the conversation
                 log.exception("turn %s: couldn't save %r", turn_id[:8], fact)
+                continue
+            if saved.unchanged:
+                log.info("turn %s: memory %d already says %r", turn_id[:8], saved.fact.id, saved.fact.text)
                 continue
             if saved.updated:
                 log.info("turn %s: memory %d rewritten: %r → %r", turn_id[:8], saved.fact.id,

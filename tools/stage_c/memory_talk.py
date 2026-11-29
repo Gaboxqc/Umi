@@ -80,6 +80,8 @@ class Talk:
         self.saved: list[dict] = []
         self.events: list[dict] = []
         self.voice = True
+        self.unheard: set[str] = set()          # turns the "app" never plays (rule 3 cancels them)
+        self.acked: set[tuple[str, int]] = set()
 
     async def send(self, **msg):
         await self.ws.send(json.dumps(msg))
@@ -98,15 +100,29 @@ class Talk:
                 print(f"    ERROR {msg['code']}: {msg['message']}")
                 if msg["code"] == "voice_unavailable":
                     self.voice = False
+            await self.ack(msg)
             await self.inbox.put(msg)
+
+    async def ack(self, msg: dict) -> None:
+        """Like the app's player: every sentence is played as its first audio arrives, even after turn.end
+        (the voice runs behind the text), so the core knows when she is done speaking."""
+        kind, tid = msg["type"], msg.get("turn_id")
+        heard = (kind == "audio.chunk" and msg["index"] == 0) or (kind == "reply.segment" and not self.voice)
+        if not heard or tid in self.unheard or (tid, msg["seq"]) in self.acked:
+            return
+        self.acked.add((tid, msg["seq"]))
+        await self.send(type="playback.started", turn_id=tid, seq=msg["seq"])
+        await self.send(type="playback.finished", turn_id=tid, seq=msg["seq"])
 
     async def turn(self, text: str, *, protect: bool = True, wait: bool = True) -> tuple[str, str, float | None]:
         tid = str(uuid.uuid4())
         t0 = time.perf_counter()
+        if not protect:
+            self.unheard.add(tid)
         await self.send(type="user.text", turn_id=tid, text=text)
         if not wait:
             return tid, "", None
-        words, first, started = [], None, set()
+        words, first = [], None
         while True:
             msg = await asyncio.wait_for(self.inbox.get(), 120)
             if msg.get("turn_id") != tid:
@@ -115,12 +131,6 @@ class Talk:
             if kind == "reply.segment":
                 words.append(f"[{msg['emotion']}] {msg['text']}")
                 first = first or time.perf_counter() - t0
-            seq = msg.get("seq")
-            heard = (kind == "audio.chunk" and msg["index"] == 0) or (kind == "reply.segment" and not self.voice)
-            if protect and heard and seq not in started:
-                started.add(seq)
-                await self.send(type="playback.started", turn_id=tid, seq=seq)
-                await self.send(type="playback.finished", turn_id=tid, seq=seq)
             if kind == "turn.end":
                 await asyncio.sleep(0.5)          # memory.saved comes after the turn ends
                 return tid, " ".join(words), first
@@ -218,9 +228,6 @@ async def tools(talk: Talk) -> int:
                     continue
                 if m["type"] == "reply.segment":
                     words.append(f"[{m['emotion']}] {m['text']}")
-                if (m["type"] == "audio.chunk" and m["index"] == 0) or (m["type"] == "reply.segment" and not talk.voice):
-                    await talk.send(type="playback.started", turn_id=tid, seq=m["seq"])
-                    await talk.send(type="playback.finished", turn_id=tid, seq=m["seq"])
                 if m["type"] == "turn.end":
                     break
             said = " ".join(words)

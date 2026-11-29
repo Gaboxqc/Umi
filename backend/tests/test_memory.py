@@ -98,6 +98,15 @@ def test_a_near_duplicate_rewrites_the_old_fact(tmp_path):
     assert fact.turn_id == "t2" and fact.saved_at == old.saved_at and fact.updated_at > old.updated_at
 
 
+def test_the_same_fact_again_writes_nothing(tmp_path):
+    s = store(tmp_path)
+    old = s.add("User has a dog named Toby.", "t1").fact
+    saved = s.add("  user has a dog named  Toby. ", "t2")
+    assert saved.unchanged and not saved.updated and saved.fact.id == old.id
+    fact = s.get(old.id)
+    assert fact.text == "User has a dog named Toby." and fact.turn_id == "t1" and fact.updated_at == old.updated_at
+
+
 def test_different_facts_stay_separate(tmp_path):
     s = store(tmp_path)
     s.add("User has a dog named Toby.")

@@ -84,6 +84,7 @@ class Saved:
     updated: bool               # it rewrote a near-duplicate (same id)
     replaced: str | None = None # the old text, when updated
     similarity: float = 0.0     # raw cosine to the nearest fact before saving (0 with none)
+    unchanged: bool = False     # the same text was already stored: nothing was written
 
 
 @dataclass(frozen=True)
@@ -228,6 +229,8 @@ class MemoryStore:
             db = self._conn()
             if nearest is not None and sim >= self.settings.duplicate_threshold:
                 old = self.get(nearest)
+                if old is not None and old.text.casefold() == text.casefold():
+                    return Saved(old, updated=False, similarity=sim, unchanged=True)
                 db.execute("UPDATE facts SET text = ?, vector = ?, model = ?, updated_at = ?, turn_id = ? "
                            "WHERE id = ?", (text, vec.tobytes(), self.model, now, turn_id, nearest))
                 db.commit()
