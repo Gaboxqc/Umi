@@ -382,9 +382,10 @@ def test_feed_after_close_raises():
 
 
 def test_stray_lead_characters_are_fixed():  # seen on the PC in B5
-    r = parse_reply('[excited]"!Eso es increíble, Gabox!" [affectionate]">¡Estaba segura!" [happy]">¿Y tú?"')
-    assert [t for _, t in pairs(r)] == ["¡Eso es increíble, Gabox!", "¡Estaba segura!", "¿Y tú?"]
-    assert [i.code for i in r.issues].count("stray_lead") == 3
-    clean = parse_reply('[happy]"Wow! 3 > 2, right?" [teasing]"...okay?"')
-    assert [t for _, t in pairs(clean)] == ["Wow! 3 > 2, right?", "...okay?"]
+    r = parse_reply('[excited]"!Eso es increíble, Gabox!" [affectionate]">¡Estaba segura!" [happy]">¿Y tú?" '
+                    '[affectionate]".Te vi brillar."')
+    assert [t for _, t in pairs(r)] == ["¡Eso es increíble, Gabox!", "¡Estaba segura!", "¿Y tú?", "Te vi brillar."]
+    assert [i.code for i in r.issues].count("stray_lead") == 4
+    clean = parse_reply('[happy]"Wow! 3 > 2, right?" [teasing]"...okay?" [neutral]".5 points, really."')
+    assert [t for _, t in pairs(clean)] == ["Wow! 3 > 2, right?", "...okay?", ".5 points, really."]
     assert all(i.code != "stray_lead" for i in clean.issues)

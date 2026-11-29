@@ -51,6 +51,8 @@ class Client:
         self.buffered: dict[tuple[str, int], list] = {}     # (turn, seq) → [ms in, last seen]
         self.pcm: dict[tuple[str, int], bytearray] = {}
         self.gaps: list[float] = []
+        self.sentences: dict[str, int] = {}                 # turn id → reply.segments
+        self.played: dict[str, int] = {}                    # turn id → sentences played to the end
         self.speech_end_at: float | None = None             # when the current clip's words ended
         self.reply_to: str | None = None                    # turn id of the current clip's final transcript
         self.at: dict[str, dict[str, float]] = {}           # turn id → first segment / audio / final times
@@ -88,6 +90,7 @@ class Client:
                     await self.queue.put(msg)
             elif kind == "reply.segment":
                 self._mark(msg["turn_id"], "segment")
+                self.sentences[msg["turn_id"]] = self.sentences.get(msg["turn_id"], 0) + 1
                 self.texts[(msg["turn_id"], msg["seq"])] = msg["text"]
                 print(f"  Umi [{msg['emotion']}] {msg['text']}")
             elif kind == "transcript.partial":
@@ -137,6 +140,7 @@ class Client:
                 waiting_since = time.perf_counter()
                 continue
             await self.send(type="playback.finished", turn_id=tid, seq=seq)
+            self.played[tid] = self.played.get(tid, 0) + 1
             self.playing = None
             await asyncio.sleep(msg["pause_after_ms"] / 1000)
 
@@ -174,8 +178,9 @@ class Client:
                     break
                 if status in ("cancelled", "interrupted", "error"):
                     break
-                if status == "done" and self.queue.empty() and self.playing is None \
-                        and ("audio" in self.at.get(tid, {}) or "segment" not in self.at.get(tid, {})):
+                # every sentence played to the end (the queue can be empty between two sentences
+                # while the TTS is still making the next one)
+                if status == "done" and self.played.get(tid, 0) >= self.sentences.get(tid, 0):
                     break
             await asyncio.sleep(0.05)
         tid, end = self.reply_to, self.speech_end_at
