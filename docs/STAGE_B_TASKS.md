@@ -121,9 +121,10 @@ events fire on the right frames.
       `reply.segment`, audio playback from `audio.chunk` (contract v0.4) with `playback.*` events, a stop button.
       Placeholder avatar optional.
 - [x] Mic capture in the webview with `echoCancellation`, `noiseSuppression`, `autoGainControl`.
-      (Checked in Chromium with a fake mic against a fake core; the Tauri build on the PC is next.)
-- [ ] **Spike:** does the webview keep capturing while the window is hidden? If not, move capture into
-      the core with echo cancellation and update contract section 3 first.
+      (Checked in Chromium with a fake mic against a fake core, then on the PC in the Tauri window, 2026-11-29.)
+- [x] **Spike:** does the webview keep capturing while the window is hidden? If not, move capture into
+      the core with echo cancellation and update contract section 3 first. **Yes:** 502 of 500 frames
+      while hidden for 10 s (2026-11-29); capture stays in the webview.
 - [x] Add the Tauri command to "Commands" in `CLAUDE.md` and the folder to the repo map.
 
 **Done when:** you can talk to her from the app, and the spike's answer is in `docs/DECISIONS.md`.
