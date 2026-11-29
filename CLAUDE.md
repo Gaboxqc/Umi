@@ -44,7 +44,8 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy
   requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   prompts/               Character card, system prompt template, reply grammar
-  umi/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
+  umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
+  umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
   umi/reply_parser.py Streaming parser for the reply format
   umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
   umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice),
@@ -58,7 +59,8 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
 frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
-tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check)
+tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
+                         voice_client)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
@@ -86,9 +88,12 @@ python tools\stage_a\persona_test.py --scenarios all
 python tools\stage_a\mock_llama_server.py --port 8099
 python tools\stage_a\persona_test.py --server http://127.0.0.1:8099 --scenarios smoke
 
-# Backend core (from the repo root, venv active)
+# Backend core (from the repo root, venv active; loads her voice and hearing, ~35 s)
 python -m uvicorn umi.app:app --app-dir backend --port 8765
-# check: http://127.0.0.1:8765/health
+# check: http://127.0.0.1:8765/health   (voice: false in backend\settings.yaml = text only)
+
+# Spoken exchange with the running core (clips from hearing_check make)
+python tools\stage_b\voice_client.py voice\samples\hearing\es_single.wav voice\samples\hearing\en_single.wav
 
 # Stream one reply through the LLM engine and parser (B1 check; works with the mock server too)
 python tools\stage_b\stream_reply.py "Hola Umi, ¿cómo estás?"

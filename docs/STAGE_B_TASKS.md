@@ -104,11 +104,13 @@ events fire on the right frames.
 
 ## B5. WebSocket voice flow
 
-- [ ] Implement contract section 3 in `backend/umi/app.py`: binary mic frames in; `state`,
+- [x] Implement contract section 3 in `backend/umi/app.py`: binary mic frames in; `state`,
       `transcript.partial` / `.final`, `turn.begin`, `reply.segment`, `audio.segment`, `turn.end` out;
       `playback.started` / `.finished` / `.stopped`, `interrupt`, `mic.set` handled.
-- [ ] Client is checked against `hello` with contract `"0.3"`.
-- [ ] Tests with a fake client for a full turn, a cancelled turn and a barge-in.
+      (The flow lives in `backend/umi/session.py`; `app.py` loads the engines and runs one session per socket.)
+- [x] Client is checked against `hello` with contract `"0.3"`.
+- [x] Tests with a fake client for a full turn, a cancelled turn and a barge-in (`backend/tests/test_session.py`).
+- [ ] Scripted spoken exchange on the PC: `tools/stage_b/voice_client.py`.
 
 **Done when:** the tests pass, and a scripted client can hold a short spoken exchange.
 

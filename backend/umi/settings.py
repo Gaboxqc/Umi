@@ -87,6 +87,7 @@ class STTSettings:
 class Settings:
     user_name: str = "Gabox"
     card: str = "umi"
+    voice: bool = True                 # False: the core loads no TTS / STT and runs text only
     llm: LLMSettings = field(default_factory=LLMSettings)
     turns: TurnSettings = field(default_factory=TurnSettings)
     tts: TTSSettings = field(default_factory=TTSSettings)

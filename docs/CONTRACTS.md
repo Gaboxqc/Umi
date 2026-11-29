@@ -43,6 +43,9 @@ avatar's expression and motion and the voice's tone.
   play Umi's emotions until Umi's own `banks.json` exists.
 
 **Avatar states** (not emotions, set by the core): `idle`, `listening`, `thinking`, `speaking`, `sleeping`.
+The core sends `listening` at speech start, `thinking` when a turn begins, `speaking` (with the
+segment's emotion) on each `playback.started`, `idle` when the last segment finished or a turn
+ended without audio, and `sleeping` in sleep mode (which also turns the mic off).
 
 ---
 
@@ -109,14 +112,14 @@ Binary frames carry microphone audio.
 | type | Fields | Meaning |
 | --- | --- | --- |
 | `state` | `state` (avatar state), `emotion` | Avatar should show this |
-| `transcript.partial` | `turn_id`, `text` | Live speech-to-text while the user talks |
+| `transcript.partial` | `turn_id`, `text` | Live speech-to-text while the user talks (sent at each short pause, with the speculative turn's id) |
 | `transcript.final` | `turn_id`, `text`, `lang` | Final user text for the turn |
 | `turn.begin` | `turn_id`, `source`: `"voice"` \| `"text"` \| `"proactive"` | Generation started |
 | `reply.segment` | `turn_id`, `seq`, `emotion`, `text` | A parsed segment (subtitles) |
-| `audio.segment` | `turn_id`, `seq`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `pause_after_ms` | One sentence of voice. Face and voice change together from this message |
+| `audio.segment` | `turn_id`, `seq`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `pause_after_ms` | One sentence of voice (`audio/wav`, mono PCM16). Face and voice change together from this message. A sentence with nothing to say aloud comes with `duration_ms` 0 and empty `audio_b64`; the client still sends `playback.started` / `.finished` for it |
 | `turn.end` | `turn_id`, `status`: `"done"` \| `"cancelled"` \| `"interrupted"` \| `"error"` | Turn finished |
 | `memory.saved` | `fact` | A fact was stored (Stage C) |
-| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it |
+| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error` |
 | `pong` | none | Reply to `ping` |
 
 ---
@@ -126,7 +129,8 @@ Binary frames carry microphone audio.
 1. Only one turn generates at a time. Each turn has a `turn_id`. The core creates it for voice turns,
    the client for typed turns.
 2. A turn is **unprotected** until the client sends `playback.started` for its `seq` 0. From then on
-   it is **protected**.
+   it is **protected**. (When the core has no voice because TTS didn't load, a turn is protected
+   when its first `reply.segment` is sent, since no audio will ever play.)
 3. When the user starts speaking (VAD speech start) or sends `user.text`, the core **cancels every
    unprotected turn**: it stops LLM and TTS work, sends `turn.end` with `cancelled`, and removes the
    turn from history.
