@@ -147,8 +147,14 @@ class QwenTTS:
             from faster_qwen3_tts import FasterQwen3TTS
 
             self._backend = FasterQwen3TTS.from_pretrained(self.settings.model)
-        if self.settings.warmup and hasattr(self._backend, "warmup"):
-            self._backend.warmup(prefill_len=100)
+        if self.settings.warmup:
+            if hasattr(self._backend, "warmup"):
+                self._backend.warmup(prefill_len=100)
+            # The graph warm-up doesn't cover the first real call (PC: 1.1 s to first audio vs
+            # 0.4 s after), so speak one throwaway word per language now.
+            for lang, word in (("es", "Hola."), ("en", "Hi.")):
+                for _ in self.stream(word, DEFAULT_EMOTION, lang):
+                    pass
 
     def synthesize(self, text: str, emotion: str, language: str) -> AudioClip:
         return AudioClip.join(list(self.stream(text, emotion, language)))

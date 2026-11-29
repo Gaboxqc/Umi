@@ -68,13 +68,13 @@ the turn manager's prompt building.
 
 ## B3. Voice (Qwen3-TTS 0.6B)
 
-- [ ] `backend/umi/engines/tts.py`: the `TTS` interface. `emotion` maps to the voice instruction in
+- [x] `backend/umi/engines/tts.py`: the `TTS` interface. `emotion` maps to the voice instruction in
       contract section 1; `language` is `es` or `en`.
 - [ ] Design Umi's voice from `voice.design_prompt_en` in the card and save the reference clip to
       `voice/umi_ref.wav` *(to decide: commit it or keep it local)*.
-- [ ] Study `reference/OpenAmika/speech/tts_emotion.py`, `tts_pause.py` and `tts_text.py`; port what
+- [x] Study `reference/OpenAmika/speech/tts_emotion.py`, `tts_pause.py` and `tts_text.py`; port what
       helps, with the OpenAmika header and their tests.
-- [ ] Measure time to first audio per sentence and VRAM, in Spanish and English.
+- [x] Measure time to first audio per sentence and VRAM, in Spanish and English.
 
 **Done when:** a script speaks a Stage A transcript sentence by sentence with the right emotion, and
 the numbers are in `docs/DECISIONS.md`.
@@ -84,8 +84,8 @@ the numbers are in `docs/DECISIONS.md`.
 > `voice/refs/`). Engine `backend/umi/engines/tts.py` on faster-qwen3-tts (1.9x real time, first audio
 > 0.42 s next to the 9B + Whisper), `tts_text.py` ported with its tests. `tts_emotion.py` and
 > `tts_pause.py` were studied but not ported: they map OpenAmika's 69 emotion keys; Umi keeps a small
-> pause table in `tts.py`. Left: run `tools\stage_b\speak_transcript.py` on the PC and Gabox's listening
-> verdict (one girl? emotions audible?).
+> pause table in `tts.py`. `speak_transcript.py` passed on the PC (numbers in `docs/DECISIONS.md`).
+> Left: Gabox's listening verdict (one girl? emotions audible?) and whether to commit `voice/refs/`.
 
 ## B4. Hearing (VAD + STT)
 

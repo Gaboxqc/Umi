@@ -128,25 +128,27 @@ def test_refs_need_a_neutral_clip_per_language(tmp_path):
 def test_synthesize_passes_language_ref_and_caps(refs_dir):
     tts, backend = make(refs_dir)
     clip = tts.synthesize("¡Qué bueno verte!", "happy", "es")
-    call = backend.calls[0]
+    assert [c["text"] for c in backend.calls[:2]] == ["Hola.", "Hi."]   # warm-up words
+    call = backend.calls[2]
     assert call["language"] == "Spanish"
     assert call["ref_audio"].endswith("es_happy.wav") and call["ref_text"] == "es happy line"
     assert call["max_new_tokens"] == max_new_tokens_for("¡Qué bueno verte!")
     assert call["chunk_size"] == 8
     assert clip.sample_rate == SR and 1900 < clip.duration_ms < 2000
-    assert backend.warmed and backend.closed == 1
+    assert backend.warmed and backend.closed == 3          # 2 warm-up words + this sentence
 
 
 def test_text_is_cleaned_before_speaking(refs_dir):
     tts, backend = make(refs_dir)
     tts.synthesize("Wait—WHAT... really?", "surprised", "en")
-    assert backend.calls[0]["text"] == "Wait, what. really?"
+    assert backend.calls[-1]["text"] == "Wait, what. really?"
 
 
 def test_empty_text_makes_no_call(refs_dir):
     tts, backend = make(refs_dir)
+    before = len(backend.calls)
     assert tts.synthesize("...", "neutral", "en").duration_ms == 0
-    assert backend.calls == []
+    assert len(backend.calls) == before
 
 
 def test_trailing_silence_stops_generation_and_is_trimmed(refs_dir):
@@ -155,7 +157,7 @@ def test_trailing_silence_stops_generation_and_is_trimmed(refs_dir):
     tts, backend = make(refs_dir, chunks)
     clip = tts.synthesize("Have you eaten anything today?", "worried", "en")
     assert clip.duration_ms == 2 * 640
-    assert backend.closed == 1
+    assert backend.closed == 3
 
 
 def test_short_pause_between_words_is_kept(refs_dir):
@@ -172,7 +174,7 @@ def test_cancel_stops_the_stream(refs_dir):
     for chunk in tts.stream("A long sentence here.", "happy", "en", cancel=cancel):
         got.append(chunk)
         cancel.set()
-    assert len(got) == 1 and backend.closed == 1
+    assert len(got) == 1 and backend.closed == 3
 
 
 def test_stream_before_load_is_an_error(refs_dir):
