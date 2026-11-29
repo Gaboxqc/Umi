@@ -84,6 +84,9 @@ def test_grammar_loads():
     ("I'm so tired, my boss is annoying", "en"),
     ("Hola Umi", "?"),
     ("ok", "?"),
+    # C2 PC run: these got no hint and a reply in the other language
+    ("Estoy aprendiendo a tocar la guitarra, llevo dos semanas.", "es"),
+    ("Good night Umi!", "en"),
 ])
 def test_detect_lang(text, lang):
     assert detect_lang(text) == lang

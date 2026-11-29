@@ -43,6 +43,7 @@ def plain_settings() -> Settings:
     test_the_llm_waits_until_the_first_sentence_is_voiced covers the pause."""
     settings = Settings()
     settings.turns.pause_for_voice_ms = 0
+    settings.memory.enabled = False         # never open the real data/memory.db from a test
     return settings
 
 

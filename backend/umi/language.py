@@ -13,10 +13,15 @@ UNKNOWN = "?"
 
 ES_WORDS = frozenset("""el la los las un una que de y en es por para con no te me mi tu yo lo se
 qué cómo pero muy sí está estás eres soy al del más ya también porque cuando hoy bueno vamos
-aquí eso esto esa ese algo nada mucho poco tienes tengo hay ser estar hacer puedo quieres""".split())
-EN_WORDS = frozenset("""the and you to is it of a in that i my your are what how but so really just
+aquí eso esto esa ese algo nada mucho poco tienes tengo hay ser estar hacer puedo quieres
+estoy estamos están voy vas va llevo gracias buenas buenos noches días mañana tarde ahora
+siempre nunca dónde donde quién cuál sus nos les como""".split())
+EN_WORDS = frozenset("""the and you to is it of in that i my your are what how but so really just
 do be was with for not me we this have can it's i'm you're don't that's if or at on all
-about they there here would will like know get got one""".split())
+about they there here would will like know get got one good night morning thanks thank
+today tonight has had been did does an as from by he she his her our im dont want going""".split())
+# "a" is left out of both lists: it is a word in both languages (C2 run: "Estoy aprendiendo a tocar
+# la guitarra" tied 1-1 and got no hint).
 
 _WORD = re.compile(r"[a-záéíóúñü']+")
 _SPANISH_CHARS = re.compile(r"[ñ¿¡áéíóú]")

@@ -365,8 +365,11 @@ def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt:
         return "the user's name"                 # it's in the prompt already
     names_user = re.search(rf"\b(?:user|{re.escape(user)})\b", low) is not None
     about_her = re.match(rf"(?:{re.escape(umi)}\b|she\b|i\b|i'm\b|the (?:ai|assistant)\b)", low)
-    if about_her or (re.search(rf"\b{re.escape(umi)}\b", low) and not names_user):
+    if about_her or (re.search(rf"\b{re.escape(umi)}\b", low) and not names_user) \
+            or re.search(r"\bthe (?:ai|assistant|bot)\b|\bassistant\b", low):
         return f"about {assistant_name}"
+    if re.search(r"\b(?:forgot|forgotten|forget|remember|remembered|recall)\b", low):
+        return "about her memory"                # C2 run: "User's cat name was forgotten by the AI"
     if system_prompt:
         mine = _content_words(fact, {user, umi})
         if mine:

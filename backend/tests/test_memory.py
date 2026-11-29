@@ -305,6 +305,9 @@ def test_facts_about_the_user_are_kept(fact):
     ("Umi likes strawberry snacks.", "about Umi"),
     ("She is an AI who lives on the desktop.", "about Umi"),
     ("I love anime openings.", "about Umi"),
+    ("User's cat name was forgotten by the AI", "about Umi"),          # C2 PC run
+    ("User wants Umi to remember the cat's name.", "about her memory"),
+    ("User told the assistant about work.", "about Umi"),
     ("User likes rainy nights.", "copied from the system prompt"),   # her likes, from the card
     ("Hi", "too short"),
     ("User " + "really " * 40 + "likes tea.", "too long"),
