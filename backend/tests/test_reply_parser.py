@@ -483,6 +483,12 @@ def test_grammar_bans_hash_backslash_and_stray_openers():
     g = load_grammar()
     text_rule = next(line for line in g.splitlines() if line.startswith("text "))
     first_rule = next(line for line in g.splitlines() if line.startswith("first "))
-    assert "\\\\#]" in text_rule
+    assert "\\\\#{}]" in text_rule
     for ch in ":'>!?#":
         assert ch in first_rule.split("[^", 1)[1]
+
+
+def test_curly_braces_are_dropped():
+    r = parse_reply('[happy]"{Hola, Gabox! ¿Qué tal estás hoy?}"')
+    assert [s.text for s in r.all_segments] == ["Hola, Gabox! ¿Qué tal estás hoy?"]
+    assert FORBIDDEN_CHAR in r.issue_codes

@@ -72,6 +72,7 @@ _SENTENCE_END = re.compile(r"[.!?]+[\"'”»)]*$")  # . ! ? runs, maybe a closin
 _ELLIPSIS_END = re.compile(r"(\.\.\.|…)[\"'”»)]*$")
 _ABBREVIATIONS = {"sr.", "sra.", "srta.", "dr.", "dra.", "mr.", "mrs.", "ms.", "st.", "ud.", "uds."}
 _FORBIDDEN = re.compile(r'["\[\]\n]')
+_BRACES = re.compile(r"[{}]")     # B7: "{Hola, Gabox! ¿Qué tal estás hoy?}"
 # Seen on the PC (B5) with the grammar on: [affectionate]">¡Estaba segura...", [excited]"!Eso es..."
 # and [affectionate]".Te vi brillar...". A lone "." or "," before a word goes; "..." stays.
 # B7 in the core: ":¡Wow...", "'¡Eso es..." and a reply that was only ":".
@@ -449,6 +450,9 @@ class ReplyParser:
         # Loose fallback text can hold characters a segment may not ('"', '[', ']'). Drop them so
         # every segment can be written back into history in valid reply format.
         text = _FORBIDDEN.sub("", text).strip()
+        if _BRACES.search(text):
+            self._issue(FORBIDDEN_CHAR, "{}")
+            text = _BRACES.sub("", text).strip()
         if _LITERAL_ESCAPE.search(text):
             self._issue(FORBIDDEN_CHAR, "literal \\n")
             text = re.sub(r"\s+", " ", _LITERAL_ESCAPE.sub(" ", text)).strip()
