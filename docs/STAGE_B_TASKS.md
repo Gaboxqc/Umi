@@ -1,0 +1,127 @@
+# Stage B: Give her a voice
+
+> **DRAFT: written without docs/BUILD_SPEC.md; review against it once exported.** Everything here comes
+> from CLAUDE.md, docs/CONTRACTS.md (v0.2), docs/DECISIONS.md and the Stage A notes. Items marked
+> *(to decide)* are not settled by those documents; log the choice in `docs/DECISIONS.md`.
+
+**Goal:** talk to Umi out loud. She hears you (speech-to-text), answers with the Stage A brain
+(Qwen3.5-9B, grammar, language hint), and speaks each sentence as it's generated (Qwen3-TTS 0.6B),
+with her emotion in her voice. You can talk over her and she stops. All of it local, on the 12 GB card.
+
+**Gate:** see the table at the end. When it passes, log the result in `docs/DECISIONS.md` and change
+"Current stage" in `CLAUDE.md` to Stage C.
+
+Do the tasks in order. Tick a box only when its "Done when" check passes.
+
+---
+
+## B0. Choose the hearing models
+
+- [ ] Pick the speech-to-text model *(to decide)*: Spanish and English, gives a language code per
+      utterance (turn rule 7 uses it), runs on the GPU next to the 9B. Check its license.
+- [ ] Pick the voice-activity detector *(to decide)*: works on 20 ms PCM16 16 kHz frames (contract
+      section 3).
+- [ ] Measure the VRAM of each with the 9B loaded.
+
+**Done when:** both choices and their VRAM are in `docs/DECISIONS.md`, and the 9B, STT, VAD and a
+reserve for TTS fit the ~11 GB budget on paper.
+
+## B1. LLM engine (production code)
+
+- [ ] `backend/umi/engines/llm.py`: the `LLM` interface from contract section 6, as a streaming client
+      to llama-server. Sends `chat_template_kwargs: {"enable_thinking": false}` and the grammar per
+      request, strips `<think>` defensively, and stops when `cancel` is set.
+- [ ] Settings for the server URL, temperature (0.8), top_p (0.95) and max tokens.
+- [ ] Tests against `tools/stage_a/mock_llama_server.py` (streaming, cancel, server error).
+
+**Done when:** `python -m pytest backend\tests -q` passes, and a script streams a real reply through
+`ReplyParser` segment by segment.
+
+## B2. Turn manager
+
+- [ ] `backend/umi/turns.py`: turn rules 1–7 from contract section 4. One generating turn at a time;
+      unprotected turns are cancelled by new user speech or text; barge-in keeps only the spoken
+      segments; `#remember` / `#tool` are acted on only once the turn is protected.
+- [ ] Rule 7: language hint on every user message sent to the LLM (STT `lang` for voice, the word-list
+      detector for text, last language when unknown), after any interruption prefix, never stored in
+      history. Move the detector out of `tools/stage_a/persona_test.py` into `backend/umi/` and have
+      the harness import it.
+- [ ] Before writing it, read `reference/OpenAmika/brain/PROTOCOL.md`; port what helps, with the header.
+- [ ] Tests for every rule, including cancel during the first segment and barge-in history.
+
+**Done when:** the tests pass, and the persona test still passes its Stage A gates when run through
+the turn manager's prompt building.
+
+## B3. Voice (Qwen3-TTS 0.6B)
+
+- [ ] `backend/umi/engines/tts.py`: the `TTS` interface. `emotion` maps to the voice instruction in
+      contract section 1; `language` is `es` or `en`.
+- [ ] Design Umi's voice from `voice.design_prompt_en` in the card and save the reference clip to
+      `voice/umi_ref.wav` *(to decide: commit it or keep it local)*.
+- [ ] Study `reference/OpenAmika/speech/tts_emotion.py`, `tts_pause.py` and `tts_text.py`; port what
+      helps, with the OpenAmika header and their tests.
+- [ ] Measure time to first audio per sentence and VRAM, in Spanish and English.
+
+**Done when:** a script speaks a Stage A transcript sentence by sentence with the right emotion, and
+the numbers are in `docs/DECISIONS.md`.
+
+## B4. Hearing (VAD + STT)
+
+- [ ] `backend/umi/engines/vad.py` and `stt.py`: the `VAD` and `STT` interfaces with the B0 choices.
+- [ ] Speculative start and commit pauses from turn rule 4 (500 ms / 900 ms, in settings).
+- [ ] Study `reference/OpenAmika/speech/stt_carry.py`; port what helps.
+- [ ] Tests with recorded Spanish and English clips (keep the clips out of git if they contain your voice).
+
+**Done when:** recorded clips come back with the right text and language, and speech start/end
+events fire on the right frames.
+
+## B5. WebSocket voice flow
+
+- [ ] Implement contract section 3 in `backend/umi/app.py`: binary mic frames in; `state`,
+      `transcript.partial` / `.final`, `turn.begin`, `reply.segment`, `audio.segment`, `turn.end` out;
+      `playback.started` / `.finished` / `.stopped`, `interrupt`, `mic.set` handled.
+- [ ] Client is checked against `hello` with contract `"0.2"`.
+- [ ] Tests with a fake client for a full turn, a cancelled turn and a barge-in.
+
+**Done when:** the tests pass, and a scripted client can hold a short spoken exchange.
+
+## B6. Minimal desktop shell
+
+- [ ] Create `frontend/` (React + Tailwind, packaged with Tauri): mic on/off, subtitles from
+      `reply.segment`, audio playback from `audio.segment` with `playback.*` events, a stop button.
+      Placeholder avatar optional.
+- [ ] Mic capture in the webview with `echoCancellation`, `noiseSuppression`, `autoGainControl`.
+- [ ] **Spike:** does the webview keep capturing while the window is hidden? If not, move capture into
+      the core with echo cancellation and update contract section 3 first.
+- [ ] Add the Tauri command to "Commands" in `CLAUDE.md` and the folder to the repo map.
+
+**Done when:** you can talk to her from the app, and the spike's answer is in `docs/DECISIONS.md`.
+
+## B7. Measure and tune
+
+- [ ] Log voice-to-voice latency per turn: end of your speech → first audio playing. Report median and p90.
+- [ ] Check VRAM with every model loaded during a long conversation.
+- [ ] Rerun `python tools\stage_a\persona_test.py --scenarios all --runs 2` to confirm the brain still
+      passes after any prompt or settings change.
+- [ ] Talk with her for at least 15 minutes in each language, including talking over her.
+
+**Done when:** the numbers are in `docs/DECISIONS.md` and you've rated the voice.
+
+## B8. Gate review
+
+- [ ] Compare against the gate below and log the decision in `docs/DECISIONS.md`.
+- [ ] If it passed: set "Current stage" in `CLAUDE.md` to Stage C and ask for `docs/STAGE_C_TASKS.md`.
+- [ ] If it failed: write down which checks failed and what to try next. Don't start Stage C.
+
+---
+
+## Stage B gate (draft)
+
+| Check | Pass when |
+| --- | --- |
+| Voice-to-voice latency | median 1.5 s or less (end of your speech → first audio), from the Stage A notes |
+| VRAM, all models loaded | about 11 GB or less (CLAUDE.md hard rule 2); nothing moved to the CPU without asking |
+| Stage A brain gates | still pass with the turn manager (format, emotions, language, persona, probes) |
+| Barge-in | she stops within one sentence, and history keeps only what she actually said |
+| Cancelled turns | never write memory or run a tool |
+| Your rating | voice sounds like Umi, emotions are audible, Spanish and English both natural: each 4/5 or more *(to decide: exact questions)* |

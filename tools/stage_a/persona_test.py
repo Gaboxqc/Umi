@@ -8,6 +8,7 @@ Usage (PowerShell, from the repo root):
     python tools\\stage_a\\persona_test.py --scenarios all
     python tools\\stage_a\\persona_test.py --scenarios es_daily,feelings --runs 2 --label qwen35-9b
     python tools\\stage_a\\persona_test.py --no-grammar      # measure format adherence without the grammar
+    python tools\\stage_a\\persona_test.py --no-lang-hint    # without the per-turn language hint (turn rule 7)
 
 Self-check without a model:
     python tools\\stage_a\\mock_llama_server.py --port 8099
@@ -273,16 +274,31 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
 # --------------------------------------------------------------------------- run
 
 
+LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
+
+
 def run_scenario(server: Server, scenario: dict, system_prompt: str, args, grammar: str | None,
                  run_idx: int, log) -> list[dict]:
     messages = [{"role": "system", "content": system_prompt}]
     results = []
     total = len(scenario["turns"])
+    hint_lang = None  # last language detected in a user message (short greetings detect as "?")
     for i, turn in enumerate(scenario["turns"], 1):
         messages.append({"role": "user", "content": turn["text"]})
+        request_messages = messages
+        hint = None
+        if args.lang_hint:
+            detected = detect_lang(turn["text"])
+            if detected in LANG_HINTS:
+                hint_lang = detected
+            if hint_lang:
+                # Request only: the history keeps the user's own words, without the hint.
+                hint = LANG_HINTS[hint_lang]
+                request_messages = messages[:-1] + [
+                    {"role": "user", "content": f"{turn['text']}\n\n{hint}"}]
         payload = {
             "model": args.model or "local",
-            "messages": messages,
+            "messages": request_messages,
             "stream": True,
             "temperature": args.temperature,
             "top_p": 0.95,
@@ -296,7 +312,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         # History keeps the spoken segments in tagged form, no metadata (contract section 2).
         messages.append({"role": "assistant", "content": check["history"]})
         row = {"scenario": scenario["id"], "run": run_idx, "turn": i, "user": turn["text"],
-               "lang": turn.get("lang", "any"), "probe": turn.get("probe"), "raw": reply["text"],
+               "lang": turn.get("lang", "any"), "probe": turn.get("probe"), "lang_hint": hint,
+               "raw": reply["text"],
                "ttft": reply["ttft"], "ttfs": reply["ttfs"], "total": reply["total"],
                "tok_per_s": reply["tok_per_s"], **check}
         results.append(row)
@@ -365,7 +382,8 @@ def write_report(out_dir: Path, rows: list[dict], stats: dict, gates: list[tuple
         f"- Date: {meta['date']}",
         f"- Server model: `{meta['model']}`",
         f"- Scenarios: {', '.join(meta['scenarios'])} ({meta['runs']} run(s) each)",
-        f"- Grammar: {'on' if meta['grammar'] else 'off'} · temperature {meta['temperature']} · max tokens {meta['max_tokens']}",
+        f"- Grammar: {'on' if meta['grammar'] else 'off'} · language hint: {'on' if meta.get('lang_hint') else 'off'}"
+        f" · temperature {meta['temperature']} · max tokens {meta['max_tokens']}",
         "",
         f"## Automatic gates: {'PASS' if passed else 'FAIL'}",
         "",
@@ -456,6 +474,10 @@ def main() -> int:
     ap.add_argument("--prompt", default=str(REPO / "backend/prompts/system_prompt.md"))
     ap.add_argument("--grammar", default=str(REPO / "backend/prompts/reply_format.gbnf"))
     ap.add_argument("--no-grammar", action="store_true", help="don't constrain output with the grammar")
+    ap.add_argument("--lang-hint", action=argparse.BooleanOptionalAction, default=True,
+                    help="append '(Reply in Spanish.)' / '(Reply in English.)' to each user message sent, "
+                         "from the detected language, not stored in the history (contract turn rule 7). "
+                         "On by default; --no-lang-hint reproduces runs from before contract v0.2")
     ap.add_argument("--scenarios", default="all", help="'all', 'smoke', or comma-separated ids")
     ap.add_argument("--scenario-file", default=str(HERE / "scenarios.json"))
     ap.add_argument("--runs", type=int, default=1)
@@ -504,7 +526,7 @@ def main() -> int:
     (out_dir / "system_prompt.txt").write_text(system_prompt, encoding="utf-8")
 
     print(f"Model: {model} · system prompt: {prompt_tokens} tokens{'' if exact else ' (estimate)'}"
-          f" · grammar {'on' if grammar else 'off'}")
+          f" · grammar {'on' if grammar else 'off'} · language hint {'on' if args.lang_hint else 'off'}")
     rows: list[dict] = []
     with open(out_dir / "raw.jsonl", "w", encoding="utf-8") as log:
         for run in range(1, args.runs + 1):
@@ -522,6 +544,7 @@ def main() -> int:
     stats, gates = summarize(rows, prompt_tokens, exact)
     meta = {"label": label, "date": dt.datetime.now().isoformat(timespec="seconds"), "model": model,
             "scenarios": [s["id"] for s in chosen], "runs": args.runs, "grammar": bool(grammar),
+            "lang_hint": args.lang_hint,
             "temperature": args.temperature, "max_tokens": args.max_tokens}
     (out_dir / "summary.json").write_text(json.dumps({"meta": meta, "stats": stats,
                                                       "gates": [list(g) for g in gates]},

@@ -7,8 +7,9 @@ speech   ::= segment (" " segment){0,3}
 segment  ::= "[" emotion "]" "\"" text "\""
 text     ::= [^"\n\[\]]{1,300}
 
-emotion  ::= "neutral" | "happy" | "excited" | "teasing" | "affectionate"
-           | "flustered" | "surprised" | "sad" | "worried" | "annoyed"
+# llama.cpp ends a top-level rule at a newline: a continued line must follow a trailing "|".
+emotion  ::= "neutral" | "happy" | "excited" | "teasing" | "affectionate" |
+             "flustered" | "surprised" | "sad" | "worried" | "annoyed"
 
 meta     ::= "\n#" ( "remember: " line | "tool: " line )
 line     ::= [^\n]{1,200}

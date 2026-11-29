@@ -1,4 +1,4 @@
-# Umi contracts (v0.1)
+# Umi contracts (v0.2)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -86,7 +86,7 @@ Binary frames carry microphone audio.
 
 | type | Fields | When |
 | --- | --- | --- |
-| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.1"` | Right after connecting |
+| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.2"` | Right after connecting |
 | `mic.set` | `on`: bool | User turns the mic on or off |
 | `user.text` | `turn_id` (uuid), `text` | User sends a typed message |
 | `playback.started` | `turn_id`, `seq` | A segment's audio starts playing. For `seq` 0 this protects the turn |
@@ -131,6 +131,12 @@ Binary frames carry microphone audio.
    `(You were interrupted while saying: "<last_words>") <user text>`
 6. Metadata lines (`#remember`, `#tool`) are acted on only after the turn is protected, so a
    cancelled turn never writes memory or runs a tool.
+7. **Language hint (since v0.2):** the core works out the language of each user message: for voice
+   turns, `lang` from speech-to-text (`transcript.final`); for typed turns, a word-list detector. If it
+   can't tell (short messages like "Hola Umi"), it uses the last language it detected; with none yet, no
+   hint. The user message sent to the LLM gets `\n\n(Reply in Spanish.)` or `\n\n(Reply in English.)`
+   appended, after any rule-5 interruption prefix. History stores the user's own words without the
+   hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`.)
 
 ---
 

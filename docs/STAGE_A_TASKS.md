@@ -13,16 +13,16 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 ## A0. Set up the environment
 
-- [ ] Install Python 3.12 and create the backend venv: `py -3.12 -m venv backend\.venv`, then
+- [x] Install Python 3.12 and create the backend venv: `py -3.12 -m venv backend\.venv`, then
       `pip install -r backend\requirements.txt`.
 - [x] Add to `.gitignore`: `models/`, `tools/llama.cpp/`, `reference/`, `avatar/placeholder/`,
       `tools/stage_a/results/`.
-- [ ] Download llama.cpp's latest Windows CUDA release from github.com/ggml-org/llama.cpp/releases
+- [x] Download llama.cpp's latest Windows CUDA release from github.com/ggml-org/llama.cpp/releases
       (the `bin-win-cuda-...-x64` zip, plus the matching `cudart` zip) and unzip both into `tools/llama.cpp/`.
-- [ ] Download `Qwen3.5-9B-Q4_K_M.gguf` (about 5.7 GB) and `Qwen3.5-4B-Q4_K_M.gguf` (about 3 GB)
+- [x] Download `Qwen3.5-9B-Q4_K_M.gguf` (about 5.7 GB) and `Qwen3.5-4B-Q4_K_M.gguf` (about 3 GB)
       into `models/`, from a well-known GGUF publisher on Hugging Face (Unsloth or bartowski).
-- [ ] Clone OpenAmika for reference: `git clone https://github.com/zeekk0/OpenAmika reference/OpenAmika`
-- [ ] Start the server:
+- [x] Clone OpenAmika for reference: `git clone https://github.com/zeekk0/OpenAmika reference/OpenAmika`
+- [x] Start the server:
       `tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080`
 
 **Done when:** `http://127.0.0.1:8080/health` answers `{"status":"ok"}`, Task Manager shows the
@@ -49,9 +49,9 @@ model in GPU memory (about 6.5 GB), and the backend core starts under Python 3.1
 
 ## A3. Check the reply grammar
 
-- [ ] Run one scenario with the grammar:
+- [x] Run one scenario with the grammar:
       `python tools\stage_a\persona_test.py --scenarios smoke` against the real server.
-- [ ] If the server rejects the grammar in the request, fix `backend/prompts/reply_format.gbnf`, or
+- [x] If the server rejects the grammar in the request, fix `backend/prompts/reply_format.gbnf`, or
       load it at startup instead with `--grammar-file backend\prompts\reply_format.gbnf`, and note
       which way works in `docs/DECISIONS.md`.
 
@@ -60,18 +60,18 @@ works.
 
 ## A4. Run the persona test on Qwen3.5-9B
 
-- [ ] `python tools\stage_a\persona_test.py --scenarios all --runs 2 --label qwen35-9b`
-- [ ] Read every transcript in the results folder and fill in the rating table in `report.md`.
-- [ ] Also run once with `--no-grammar`, to see how well the model follows the format on its own.
+- [x] `python tools\stage_a\persona_test.py --scenarios all --runs 2 --label qwen35-9b`
+- [x] Read every transcript in the results folder and fill in the rating table in `report.md`.
+- [x] Also run once with `--no-grammar`, to see how well the model follows the format on its own.
 
 **Done when:** you have two full runs with a filled-in rating.
 
 ## A5. A/B other brains
 
-- [ ] Same command with Qwen3.5-4B (restart llama-server with that model), label `qwen35-4b`.
+- [x] Same command with Qwen3.5-4B (restart llama-server with that model), label `qwen35-4b`.
 - [ ] Same with one community roleplay fine-tune of a similar size, if one looks promising. Check
-      its license first.
-- [ ] Optionally try `--temperature 0.7` and `0.9` on the winner.
+      its license first. *(Skipped on 2026-11-28: the 9B passed the gate.)*
+- [ ] Optionally try `--temperature 0.7` and `0.9` on the winner. *(Not tried; the gate passed at 0.8.)*
 
 **Done when:** a short comparison (gates, speed, your ratings) is written in `docs/DECISIONS.md`.
 
@@ -91,9 +91,9 @@ with the new parser.
 
 ## A7. Gate review
 
-- [ ] Compare the best run against the gate below.
-- [ ] Log the decision in `docs/DECISIONS.md`: which model, which temperature, and the numbers.
-- [ ] If it passed: set "Current stage" in `CLAUDE.md` to Stage B and ask for `docs/STAGE_B_TASKS.md`.
+- [x] Compare the best run against the gate below.
+- [x] Log the decision in `docs/DECISIONS.md`: which model, which temperature, and the numbers.
+- [x] If it passed: set "Current stage" in `CLAUDE.md` to Stage B and ask for `docs/STAGE_B_TASKS.md`.
 - [ ] If it failed: write down which checks failed and what to try next (prompt changes, a fine-tune,
       or quality mode after a RAM upgrade). Don't start Stage B.
 

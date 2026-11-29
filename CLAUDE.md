@@ -11,7 +11,8 @@ OpenAmika (MIT). Lessons from the earlier companion attempt are kept under "Know
 
 ## Current stage
 
-**Stage A: Prove the brain.** Task list: `docs/STAGE_A_TASKS.md`.
+**Stage B: Give her a voice.** Task list: `docs/STAGE_B_TASKS.md` (draft, review against BUILD_SPEC). Stage A (prove the brain) passed on
+2026-11-28 with Qwen3.5-9B; see `docs/DECISIONS.md`.
 Update this line when a stage gate passes (A → B → C → D → E).
 
 Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; never mix the two.
