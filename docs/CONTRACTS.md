@@ -300,7 +300,7 @@ normalized again. This spreads out scores that raw cosine squashes together. Up 
 ```
 
 **Settings** (`memory:` in `backend/settings.yaml`): `enabled` (true), `path`, `embed_model`,
-`device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`.
+`embed_path` (model files under `models/`), `device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`.
 The defaults come from the C0 measurement in `docs/DECISIONS.md` and are tuned in C3.
 
 **App messages** (section 3): `memory.list` → `memory.items`; `memory.forget` → `memory.forgotten`,

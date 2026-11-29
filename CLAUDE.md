@@ -52,10 +52,11 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
   umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice; qwen_stream.py
                          streams it with a short first chunk),
-                         vad.py (Silero, CPU), stt.py (faster-whisper)
+                         vad.py (Silero, CPU), stt.py (faster-whisper), embed.py (MiniLM-L12 for memory)
   umi/stt_carry.py    Keeps the user's words across a cut utterance (ported from OpenAmika)
   umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
+  umi/memory.py       Her memory: SQLite facts + vectors, near-duplicate rewrite, centered search (contract section 7)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
@@ -68,7 +69,8 @@ docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
                          voice_client)
-tools/stage_c/           Stage C check scripts (embed_check: embedding models for her memory)
+tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
+                         facts across a restart)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
@@ -119,6 +121,10 @@ python tools\stage_b\hearing_check.py run --clips voice\samples\hearing
 
 # Embedding models for her memory (C0; llama-server running, downloads into models\embed\ once)
 python tools\stage_c\embed_check.py
+# Her memory across a restart (C1): two processes, then clean up the check's own file
+python tools\stage_c\memory_check.py save
+python tools\stage_c\memory_check.py find
+python tools\stage_c\memory_check.py clean
 
 # Tests
 python -m pytest backend\tests -q

@@ -88,6 +88,20 @@ class STTSettings:
 
 
 @dataclass
+class MemorySettings:
+    """Her memory (docs/CONTRACTS.md section 7; C0 decision: MiniLM-L12, centered cosine)."""
+
+    enabled: bool = True
+    path: str = "data/memory.db"       # relative to the repo root; data/ is gitignored
+    embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    embed_path: str = "models/embed/minilm"   # model files, downloaded here once (gitignored)
+    device: str = "cuda"               # the CPU only with Gabox's OK (hard rule 2)
+    top_k: int = 3                     # facts in the block, at most
+    floor: float = 0.28                # centered cosine a fact needs to go into the block
+    duplicate_threshold: float = 0.75  # raw cosine at which a new fact rewrites the old one
+
+
+@dataclass
 class Settings:
     user_name: str = "Gabox"
     card: str = "umi"
@@ -97,6 +111,7 @@ class Settings:
     tts: TTSSettings = field(default_factory=TTSSettings)
     vad: VADSettings = field(default_factory=VADSettings)
     stt: STTSettings = field(default_factory=STTSettings)
+    memory: MemorySettings = field(default_factory=MemorySettings)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Settings":
