@@ -31,6 +31,10 @@ faster-qwen3-tts (MIT; CUDA-graph decoding, streaming), which replaces qwen-tts 
     pip install faster-qwen3-tts
     python tools\\stage_b\\tts_check.py speak-fast --refs voice\\refs --out $env:TEMP\\umi_tts_fast --with-stt large-v3-turbo
 `--with-stt` also loads Whisper on the GPU in the same process, so VRAM covers all three models.
+
+One voice per language (round 3): remake a language's clips from one clip Gabox picked, with the
+1.7B Base model (offline, llama-server stopped). The old clips go to voice\\refs\\backup_<lang>_<time>\\:
+    python tools\\stage_b\\tts_check.py reclone --lang es --source voice\\samples\\transcript\\06_es_worried.wav --source-text "¿Ya comiste algo hoy?"
 """
 from __future__ import annotations
 
@@ -298,6 +302,68 @@ def speak_fast(args) -> int:
     return 0
 
 
+def reclone(args) -> int:
+    """Remake one language's reference clips in the voice of a single source clip (Gabox's pick),
+    so every emotion has the same timbre. Each emotion's line comes from REF_LINES, so its wording
+    still carries the emotion. The old clips are moved to a backup folder first."""
+    import shutil
+
+    import numpy as np
+    import soundfile as sf
+    import torch
+    from faster_qwen3_tts import FasterQwen3TTS
+    from umi.engines.tts import max_new_tokens_for
+
+    refs_dir = Path(args.refs)
+    manifest_path = refs_dir / "refs.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    source = Path(args.source)
+    if not source.exists():
+        print(f"No source clip {source}", file=sys.stderr)
+        return 1
+    lang = args.lang
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = refs_dir / f"backup_{lang}_{stamp}"
+    backup.mkdir(parents=True)
+    for key, clip in manifest["clips"].items():
+        if key.startswith(f"{lang}_") and (refs_dir / clip["wav"]).exists():
+            shutil.copy2(refs_dir / clip["wav"], backup / clip["wav"])
+    shutil.copy2(manifest_path, backup / "refs.json")
+    keep_source = refs_dir / f"{lang}_source.wav"
+    shutil.copy2(source, keep_source)
+    print(f"Backed up the old {lang} clips to {backup}; source kept as {keep_source.name}")
+
+    before = vram_used_mib()
+    t0 = time.perf_counter()
+    model = FasterQwen3TTS.from_pretrained(args.model)
+    print(f"{args.model}: loaded in {time.perf_counter() - t0:.1f} s · VRAM {before} → {vram_used_mib()} MiB")
+
+    for i, emotion in enumerate(EMOTIONS):
+        text = REF_LINES[lang][emotion]
+        expected = len(text) / 14.0  # seconds at a normal pace
+        for attempt in range(1, 4):
+            torch.manual_seed(args.seed + 100 * i + attempt)
+            t0 = time.perf_counter()
+            wavs, sr = model.generate_voice_clone(text=text, language=LANG_NAMES[lang],
+                                                  ref_audio=str(keep_source), ref_text=args.source_text,
+                                                  max_new_tokens=max_new_tokens_for(text))
+            audio = np.asarray(wavs[0], dtype="float32").reshape(-1)
+            seconds = len(audio) / sr
+            ok = 0.4 * expected <= seconds <= 2.5 * expected + 1.0
+            print(f"  {lang}_{emotion}.wav: {seconds:.1f} s in {time.perf_counter() - t0:.1f} s"
+                  f"{'' if ok else f' (expected ~{expected:.1f} s, retrying)'}")
+            if ok:
+                break
+        name = f"{lang}_{emotion}.wav"
+        sf.write(str(refs_dir / name), audio, sr)
+        manifest["clips"][f"{lang}_{emotion}"] = {
+            "wav": name, "text": text, "cloned_from": keep_source.name, "source_text": args.source_text,
+            "model": args.model}
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"\nUpdated {manifest_path}. To undo: copy the files in {backup} back.")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -316,8 +382,16 @@ def main() -> int:
     f.add_argument("--single-ref", default=None)
     f.add_argument("--chunk", type=int, default=8, help="codec steps per streamed chunk (8 ≈ 0.67 s)")
     f.add_argument("--with-stt", default=None, help="also load this Whisper model on the GPU")
+    r = sub.add_parser("reclone", help="remake one language's clips in the voice of one source clip")
+    r.add_argument("--source", required=True, help="the clip whose voice to keep")
+    r.add_argument("--source-text", required=True, help="exactly what the source clip says")
+    r.add_argument("--lang", default="es", choices=sorted(LANG_NAMES))
+    r.add_argument("--refs", default=str(REPO / "voice" / "refs"))
+    r.add_argument("--model", default="Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+                   help="clone model; the 1.7B Base is used offline, alone on the GPU")
+    r.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
-    return {"design": design, "speak": speak, "speak-fast": speak_fast}[args.cmd](args)
+    return {"design": design, "speak": speak, "speak-fast": speak_fast, "reclone": reclone}[args.cmd](args)
 
 
 if __name__ == "__main__":
