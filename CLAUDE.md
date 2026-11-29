@@ -63,7 +63,8 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
 frontend/                Desktop app: React + Tailwind (Vite), packaged with Tauri 2 (B6)
-  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, the hidden-capture spike
+  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, memories panel, timers,
+                         the hidden-capture spike
   src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust); window, icons, permissions

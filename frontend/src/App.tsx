@@ -1,9 +1,10 @@
-// Umi's first desktop window (task B6): talk to her, see subtitles, hear her, stop her.
+// Umi's desktop window (task B6): talk to her, see subtitles, hear her, stop her.
+// Stage C: her memories in a panel (list, delete) and her timers (contract sections 7 and 8).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CoreConnection, type ConnectionState } from "./lib/core";
 import { Mic } from "./lib/mic";
 import { VoicePlayer, WebAudioOut } from "./lib/player";
-import type { AvatarState, CoreMessage, Emotion } from "./lib/protocol";
+import type { AvatarState, CoreMessage, Emotion, MemoryItem } from "./lib/protocol";
 
 const CORE_URL = (import.meta.env.VITE_CORE_URL as string | undefined) ?? "ws://127.0.0.1:8765/ws";
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -35,6 +36,10 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [spike, setSpike] = useState<string | null>(null);
+  const [memOpen, setMemOpen] = useState(false);
+  const [memories, setMemories] = useState<MemoryItem[] | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [timers, setTimers] = useState<{ id: string; label: string; due: Date }[]>([]);
 
   const texts = useRef(new Map<string, string>());       // `${turn}:${seq}` → sentence text
   const audio = useMemo(() => new WebAudioOut(), []);
@@ -75,6 +80,29 @@ export default function App() {
             setLines((ls) => ls.map((l) => (l.turnId === m.turn_id ? { ...l, stopped: true } : l)));
           }
           break;
+        case "memory.items":
+          setMemories(m.facts);
+          break;
+        case "memory.saved":
+          setToast(`${m.updated ? "Updated" : "Remembered"}: ${m.fact}`);
+          setMemories((ms) => {
+            if (!ms) return ms;
+            const item = { id: m.id, fact: m.fact, saved_at: new Date().toISOString(), last_used_at: null };
+            const old = ms.find((x) => x.id === m.id);
+            return old ? ms.map((x) => (x.id === m.id ? { ...x, fact: m.fact } : x)) : [item, ...ms];
+          });
+          break;
+        case "memory.forgotten":
+          setToast(`Forgotten: ${m.fact}`);
+          setMemories((ms) => ms && ms.filter((x) => x.id !== m.id));
+          break;
+        case "timer.set":
+          setTimers((ts) => [...ts, { id: m.id, label: m.label, due: new Date(m.due_at) }]);
+          break;
+        case "timer.fired":
+          setTimers((ts) => ts.filter((t) => t.id !== m.id));
+          setToast(`⏰ ${m.label}`);
+          break;
         case "error":
           setNotice(`${m.code}: ${m.message}`);
           break;
@@ -93,6 +121,22 @@ export default function App() {
       player.stopAll();
     };
   }, [mic, player]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  function toggleMemories() {
+    const open = !memOpen;
+    setMemOpen(open);
+    if (open) core.current?.send({ type: "memory.list" });
+  }
+
+  function forget(id: number) {
+    core.current?.send({ type: "memory.forget", id });
+  }
 
   useEffect(() => {
     void bottom.current?.scrollIntoView({ behavior: "smooth" });   // may return a Promise: not a cleanup
@@ -159,8 +203,45 @@ export default function App() {
           <div className="font-semibold">Umi</div>
           <div className="text-sm text-slate-400">{STATE_LABEL[avatar.state]}</div>
         </div>
+        {timers.map((t) => (
+          <span key={t.id} className="rounded-full bg-slate-800 px-2 py-1 text-xs" title="timer">
+            ⏰ {t.label} {t.due.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          </span>
+        ))}
+        <button onClick={toggleMemories} className="rounded-full bg-slate-800 px-3 py-1 text-sm" aria-pressed={memOpen}>
+          Memories
+        </button>
         <span className={`h-2.5 w-2.5 rounded-full ${dot}`} title={`core: ${conn}`} />
       </header>
+
+      {memOpen ? (
+        <section className="max-h-64 overflow-y-auto border-b border-slate-800 bg-slate-900 px-4 py-3 text-sm">
+          <div className="mb-2 text-slate-400">What Umi remembers about you</div>
+          {memories === null ? (
+            <div className="text-slate-500">Loading…</div>
+          ) : memories.length === 0 ? (
+            <div className="text-slate-500">Nothing yet.</div>
+          ) : (
+            <ul className="space-y-1">
+              {memories.map((m) => (
+                <li key={m.id} className="flex items-start gap-2">
+                  <span className="flex-1">{m.fact}</span>
+                  <span className="shrink-0 text-xs text-slate-500" title={`saved ${m.saved_at}`}>
+                    {new Date(m.saved_at).toLocaleDateString()}
+                  </span>
+                  <button
+                    onClick={() => forget(m.id)}
+                    className="shrink-0 rounded bg-slate-800 px-2 text-xs text-rose-300 hover:bg-rose-900/60"
+                    title="Forget this"
+                  >
+                    Forget
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
 
       <main className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
         {lines.map((l) => (
@@ -183,6 +264,7 @@ export default function App() {
           {notice}
         </div>
       ) : null}
+      {toast ? <div className="mx-4 mb-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-300">{toast}</div> : null}
       {spike ? <div className="mx-4 mb-2 rounded bg-slate-800 px-3 py-2 text-sm">{spike}</div> : null}
 
       <footer className="flex items-center gap-2 border-t border-slate-800 px-4 py-3">
