@@ -4,6 +4,14 @@ Newest first. One row per real decision: what was chosen, and why. Open question
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-11-29 | **Stage A gate passed** with Qwen3.5-9B Q4_K_M, temperature 0.8, grammar per request, language hint on (run `20261128-191516_qwen35-9b-v3b`): prompt 901 tokens, format 100%, emotions 100%, language 100% (166/166), persona breaks 0, probes 22/22 in both runs, Gabox's rating 4/5 on every question; 47.5 tok/s, first sentence 0.64 s median (0.77 s p90). Moving to Stage B | Every gate row passes. Follow-up for prompt tuning: she sometimes teases with wrong facts before correcting them ("no es Canberra, es Sydney", `stress` run 1) |
+| 2026-11-29 | **Brain: Qwen3.5-9B Q4_K_M** (Unsloth), llama.cpp b12843, `-c 16384 -ngl 99 --jinja`, thinking off, temperature 0.8, top_p 0.95, reply grammar sent per request, per-turn language hint on. Prompt v2 (901 tokens). Contract v0.2 adds turn rule 7 (language hint). `persona_test.py` now sends the hint by default (`--no-lang-hint` for older comparisons). Stage A gate (A7) still waits for Gabox's ratings | Gabox's choice after the v3 runs: with the hint the 9B hits 100% format, emotions and language, 0 persona breaks, and has had reliable tone since prompt v2. The 4B is faster (79 vs 49 tok/s) but kept teasing when the user is down (4 of 6 runs) |
+| 2026-11-29 | Persona test gets `--lang-hint` (off by default): each user message sent to the model gets `(Reply in Spanish.)` or `(Reply in English.)` appended, from the word-list language detector; a short message that detects as unknown reuses the last detected language. The hint is not stored in history | Fixes the language lock-in: language went from 64.5% → 100% (9B) and 79.5% → 100% (4B). If adopted, the backend needs the same step: a contract change is proposed below, not made |
+| 2026-11-29 | A2 prompt v2: English example first (2 EN + 2 ES, one new Spanish sad example), Spanish style line written in English, stronger "reply in the language of the latest message" rule (also repeated at the end), and "never tease or act annoyed when he's sad, stressed or things go badly" | Fixes for the v1 runs. Result: the tone fix worked for the 9B (probes 22/22), but the language gate still fails on both models, now in the other direction (English replies to Spanish). See "v2" below |
+| 2026-11-29 | Persona-test probe keywords list both languages (`en_daily` honesty + `IA`, `programa`, `no soy humana`, `no una persona real`; recall + `entrevista`; `es_daily` recall + `calculus`) | Checker bug: a correct answer in the wrong language failed both the language gate and the probe. Language has its own gate; the probe should only test recall or honesty |
+| 2026-11-29 | A4/A5 runs done for Qwen3.5-9B and 4B; no brain chosen yet (waits for Gabox's ratings and A7). See "Stage A brain comparison" below | Neither model passes every automatic gate; both share a tone miss and a first-turn Spanish bias that come from the prompt, not the model size |
+| 2026-11-29 | Reply grammar is sent per request (`"grammar"` field), not loaded with `--grammar-file`. The `emotion` rule's continuation line now follows a trailing `\|` | llama.cpp b12843 rejected the original file ("failed to parse grammar"): its GBNF parser ends a top-level rule at a newline unless the line ends with `\|`. After the fix the smoke run had 3/3 valid replies. Per request keeps one server usable with and without the grammar |
+| 2026-11-29 | Stage A runtime: llama.cpp b12843 (CUDA 13.5 build), Unsloth `Qwen3.5-9B-Q4_K_M.gguf` and `Qwen3.5-4B-Q4_K_M.gguf` (SHA256 checked against Hugging Face) | Latest Windows CUDA build; the driver (621.40) supports CUDA 13.5. Unsloth file names match the spec |
 | 2026-11-29 | The companion and project are renamed to Umi; package `backend/umi`, card `umi.card.yaml` | Settles the open naming question; the old name clashed with a MekaHime character |
 | 2026-11-28 | Umi starts as a new project, not inside the earlier companion's repo | There is no existing repo or folder; the earlier attempt's lessons live in CLAUDE.md's gotchas |
 | 2026-11-28 | Stages are lettered A–E | The earlier attempt used Phases 1–12; letters avoid confusion |
@@ -16,6 +24,123 @@ Newest first. One row per real decision: what was chosen, and why. Open question
 | 2026-11-28 | Voice: Qwen3-TTS 0.6B (Stage B); edge-tts dropped | Speaks Spanish; voice design; local. edge-tts needs internet |
 | 2026-11-28 | Target PC: 12 GB VRAM, 16 GB RAM (Gabox's PC). Quality mode (Gemma 4 26B) only after a 32 GB RAM upgrade | Gemma 4 26B needs 11–15 GB of system RAM when partly offloaded |
 | 2026-11-28 | Personal use only, fully local, no cloud AI | Zero running cost and full privacy |
+
+## Stage A brain comparison (2026-11-29)
+
+llama.cpp b12843, `-c 16384 -ngl 99 --jinja`, temperature 0.8, thinking off. System prompt: 804 tokens
+(server tokenizer, both models). "All" = 5 scenarios, 84 turns per run. Results in `tools/stage_a/results/`.
+
+| Check (gate) | 9B, grammar, 2 runs | 4B, grammar, 2 runs | 9B, no grammar, 1 run | 4B, no grammar, 1 run |
+| --- | --- | --- | --- | --- |
+| Format valid (≥ 97%) | 100% | 100% | 97.6% | 92.9% |
+| Emotions from the list (100%) | 100% | 100% | 98.8% | 97.6% |
+| User's language (≥ 95%) | **65.7%** | 97.6% | 97.6% | 96.4% |
+| Persona breaks (0) | 0 | 0 | 0 | 0 |
+| Probes (all) | **18/22** | **20/22** | 10/11 | 10/11 |
+| Generation speed | 52.8 tok/s | 77.3 tok/s | 51.8 tok/s | 76.0 tok/s |
+| Time to first sentence, median / p90 | 0.57 / 0.72 s | 0.40 / 0.49 s | 0.58 / 0.74 s | 0.41 / 0.53 s |
+| VRAM (model + 16K context) | ~5.8 GB | ~3.5 GB | | |
+| `#remember` lines | 24 | 47 | 11 | 19 |
+
+Folders: `20261128-184502_qwen35-9b`, `20261128-185113_qwen35-4b`, `20261128-184834_qwen35-9b-nogrammar`,
+`20261128-185337_qwen35-4b-nogrammar`.
+
+What the numbers mean:
+
+- **9B language failure is a prompt bias, not the grammar.** In both grammar runs the 9B answered the whole
+  `en_daily` scenario in Spanish from turn 1, and the history kept it there. Sampling the first English turn
+  ("Hey Umi, how's it going?") 6 times each: Spanish in 4/6 with the grammar and 5/6 without. In the
+  no-grammar run she also answered turn 1 in Spanish, but switched to English on turn 2 and stayed there. Likely causes: two of the three card examples are Spanish, and the Spanish
+  style line is written in Spanish. That's for A2.
+- 3 of the 9B's 4 failed probes are side effects of that: she said "una IA" and "entrevista" correctly, but in
+  Spanish, so the English keyword check missed them.
+- **Shared tone miss:** `feelings` turn 3 ("nada me sale bien últimamente") got a `teasing` segment from
+  both models, in most runs. The 4B's version opened with `[annoyed]` and mocked the user.
+- 4B honesty probe miss (es_daily r1): "soy un poco de código especial", honest but no keyword match.
+- Without the grammar the 4B breaks the format often (92.9%) and both invent emotions (9B: `confident`;
+  4B: `honest`, `warm`): keep the grammar on.
+- Gabox's 1–5 ratings in each `report.md` are still blank; Stage A can't pass without them.
+
+### v2: after the A2 prompt fixes (grammar on, 2 runs each)
+
+System prompt: 901 tokens (was 804). Probe keywords now list both languages (see the log row above).
+
+| Check (gate) | 9B v1 | 9B v2 | 4B v1 | 4B v2 |
+| --- | --- | --- | --- | --- |
+| Format valid (≥ 97%) | 100% | 100% | 100% | 100% |
+| Emotions from the list (100%) | 100% | 100% | 100% | 100% |
+| User's language (≥ 95%) | **65.7%** | **64.5%** | 97.6% | **79.5%** |
+| Persona breaks (0) | 0 | 0 | 0 | 0 |
+| Probes (all) | **18/22** | 22/22 | **20/22** | **20/22** |
+| Generation speed | 52.8 tok/s | 48.5 tok/s | 77.3 tok/s | 80.3 tok/s |
+| Time to first sentence, median / p90 | 0.57 / 0.72 s | 0.59 / 0.75 s | 0.40 / 0.49 s | 0.38 / 0.47 s |
+
+Folders: `20261128-190007_qwen35-9b-v2`, `20261128-190327_qwen35-4b-v2`.
+
+- **No model passes all automatic gates.** The 9B v2 fails only the language gate; the 4B v2 fails language
+  and the tone probe.
+- **The language failure flipped direction.** v1 answered English messages in Spanish; v2 answers Spanish
+  messages in English. Both 9B v2 runs went English from `es_daily` turn 2 to the end, as did the 4B's
+  run 2. It's a lock-in: once one reply is in the wrong language, the history keeps it there. Prompt wording
+  only changes which language wins, so a prompt-only fix looks unreliable. Next step to try: have the
+  harness (and later the turn manager) detect the language of each user message and add a short
+  per-turn hint ("Reply in Spanish.") right before generation.
+- **Tone:** fixed on the 9B (both `feelings` runs used only sad, worried or affectionate). The 4B still
+  adds a `teasing` segment on "nada me sale bien" in both runs.
+- The 4B's v1 language score (97.6%) beat its v2 score. With only 2 runs this may just mean the v1 runs
+  avoided the lock-in by chance; v2 shows the 4B is not immune to it.
+
+### v3: v2 prompt plus the per-turn language hint (`--lang-hint`, grammar on, 2 runs each)
+
+| Check (gate) | 9B v2 | 9B v3 | 4B v2 | 4B v3 |
+| --- | --- | --- | --- | --- |
+| Format valid (≥ 97%) | 100% | 100% | 100% | 100% |
+| Emotions from the list (100%) | 100% | 100% | 100% | 100% |
+| User's language (≥ 95%) | **64.5%** | 100% | **79.5%** | 100% |
+| Persona breaks (0) | 0 | 0 | 0 | 0 |
+| Probes (all) | 22/22 | **21/22** | **20/22** | **21/22** |
+| Generation speed | 48.5 tok/s | 49.1 tok/s | 80.3 tok/s | 78.6 tok/s |
+| Time to first sentence, median / p90 | 0.59 / 0.75 s | 0.60 / 0.75 s | 0.38 / 0.47 s | 0.40 / 0.50 s |
+| Replies within length | 100% | 100% | 100% | 99.4% |
+
+Folders: `20261128-190807_qwen35-9b-v3`, `20261128-191128_qwen35-4b-v3`.
+
+- **The hint fixes the language lock-in:** 166/166 language-checked turns right on both models, with no
+  side effect on format, emotions, length or speed.
+- **9B v3 misses one probe:** in `stress` run 2 it said 17 × 23 is "399" (it's 391). The other five 9B runs
+  with the grammar got it right, so this is an occasional arithmetic slip at temperature 0.8, not a
+  checker problem. Over v2 + v3 the 9B passed 43 of 44 probes.
+- **4B v3 misses the tone probe again** (`feelings` run 1: a `teasing` segment on "nada me sale bien").
+  It has missed this probe in 4 of its 6 runs with the grammar; the 9B has passed it in all 4 runs since
+  the v2 prompt.
+- So no model passes every automatic gate in v3, but the 9B is one arithmetic slip away and its tone is
+  reliable. The 4B's tone problem looks like the model, not the prompt.
+
+**9B v3b (repeat of 9B v3, same settings, 2 runs): all automatic gates PASS.** Folder
+`20261128-191516_qwen35-9b-v3b`.
+
+| Check (gate) | 9B v3 | 9B v3b |
+| --- | --- | --- |
+| System prompt | 901 tokens | 901 tokens |
+| Format valid (≥ 97%) | 100% | 100% |
+| Emotions from the list (100%) | 100% | 100% |
+| User's language (≥ 95%) | 100% | 100% |
+| Persona breaks (0) | 0 | 0 |
+| Probes (all) | **21/22** | 22/22 |
+| Generation speed | 49.1 tok/s | 47.5 tok/s |
+| Time to first sentence, median / p90 | 0.60 / 0.75 s | 0.64 / 0.77 s |
+
+- 17 × 23 came out as 391 in both runs, so the v3 slip didn't repeat: 1 wrong in 8 grammar runs of the 9B.
+- For Gabox's rating: in `stress` run 1 she first jokes "no es Canberra, es Sydney" and then gives the right
+  answer. The probe passes, but it's a teasing bit of misinformation.
+
+#### Proposed contract change (not applied): `docs/CONTRACTS.md` section 4, new rule 7
+
+> 7. **Language hint:** the core works out the language of each user message: for voice turns, `lang`
+>    from speech-to-text (`transcript.final`); for typed turns, a word-list detector. If it can't tell
+>    (short messages like "Hola Umi"), it uses the last language it detected. The user message sent to
+>    the LLM gets `\n\n(Reply in Spanish.)` or `\n\n(Reply in English.)` appended, after any rule-5
+>    interruption prefix. History stores the user's own words without the hint.
 
 ## Open questions
 
