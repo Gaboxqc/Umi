@@ -6,6 +6,9 @@ avatar/placeholder/
 tools/stage_a/results/
 tools/stage_c/results/
 
+# Her memory and conversation (Stage C): personal, local only
+data/
+
 # Python
 __pycache__/
 *.py[cod]

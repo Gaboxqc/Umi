@@ -1,6 +1,6 @@
-// Messages of docs/CONTRACTS.md section 3 (contract v0.4). Keep in step with the contract.
+// Messages of docs/CONTRACTS.md section 3 (contract v0.5). Keep in step with the contract.
 
-export const CONTRACT = "0.4";
+export const CONTRACT = "0.5";
 export const MIC_RATE = 16000;            // mic frames: PCM16 mono 16 kHz
 export const FRAME_SAMPLES = 320;         // 20 ms = 640 bytes
 
@@ -9,6 +9,13 @@ export type Emotion =
   | "flustered" | "surprised" | "sad" | "worried" | "annoyed";
 export type AvatarState = "idle" | "listening" | "thinking" | "speaking" | "sleeping";
 export type TurnStatus = "done" | "cancelled" | "interrupted" | "error";
+
+export interface MemoryItem {
+  id: number;
+  fact: string;
+  saved_at: string;                     // ISO 8601
+  last_used_at: string | null;
+}
 
 export type CoreMessage =
   | { type: "state"; state: AvatarState; emotion: Emotion }
@@ -21,7 +28,9 @@ export type CoreMessage =
       audio_b64: string; duration_ms: number; last: boolean; pause_after_ms: number;
     }
   | { type: "turn.end"; turn_id: string; status: TurnStatus }
-  | { type: "memory.saved"; fact: string }
+  | { type: "memory.saved"; id: number; fact: string; updated: boolean }
+  | { type: "memory.items"; facts: MemoryItem[] }
+  | { type: "memory.forgotten"; id: number; fact: string }
   | { type: "error"; code: string; message: string; turn_id?: string }
   | { type: "pong" };
 
@@ -34,6 +43,8 @@ export type ClientMessage =
   | { type: "playback.stopped"; turn_id: string; seq: number; last_words: string }
   | { type: "interrupt" }
   | { type: "mode.set"; mode: "normal" | "gaming" | "sleep" }
+  | { type: "memory.list" }
+  | { type: "memory.forget"; id: number }
   | { type: "ping" };
 
 export type AudioChunk = Extract<CoreMessage, { type: "audio.chunk" }>;

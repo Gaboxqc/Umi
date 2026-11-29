@@ -37,7 +37,7 @@ Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; ne
 7. **Prompts use `{{placeholders}}` filled with `str.replace`**, never `str.format()`: prompts
    contain JSON-like braces.
 8. Models, binaries and results never go into git: `models/`, `tools/llama.cpp/`, `reference/`,
-   `avatar/placeholder/`, `tools/stage_a/results/`.
+   `avatar/placeholder/`, `tools/stage_a/results/`, `tools/stage_c/results/`. Her memory in `data/` stays local too.
 
 ## Repo map
 
@@ -68,6 +68,8 @@ docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
                          voice_client)
+tools/stage_c/           Stage C check scripts (embed_check: embedding models for her memory)
+data/                    Her memory (memory.db) and conversation, local only (gitignored)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
@@ -114,6 +116,9 @@ python tools\stage_b\speak_transcript.py --out $env:TEMP\umi_transcript
 # Hearing (VAD + speech-to-text) on clips in her voice with known words and gaps
 python tools\stage_b\hearing_check.py make --out voice\samples\hearing
 python tools\stage_b\hearing_check.py run --clips voice\samples\hearing
+
+# Embedding models for her memory (C0; llama-server running, downloads into models\embed\ once)
+python tools\stage_c\embed_check.py
 
 # Tests
 python -m pytest backend\tests -q

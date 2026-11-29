@@ -1,4 +1,4 @@
-# Umi contracts (v0.4)
+# Umi contracts (v0.5)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -9,6 +9,7 @@ in the same commit, and bump the version at the top when you do.
 4. Turn rules (interruptions, cancelling, history)
 5. Character card
 6. Engine interfaces (Python)
+7. Memory (since v0.5)
 
 ---
 
@@ -114,7 +115,7 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 
 | type | Fields | When |
 | --- | --- | --- |
-| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.4"` | Right after connecting |
+| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.5"` | Right after connecting |
 | `mic.set` | `on`: bool | User turns the mic on or off |
 | `user.text` | `turn_id` (uuid), `text` | User sends a typed message |
 | `playback.started` | `turn_id`, `seq` | A sentence's first chunk starts playing. For `seq` 0 this protects the turn |
@@ -122,6 +123,8 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 | `playback.stopped` | `turn_id`, `seq`, `last_words` | User talked over her; client stopped audio. `last_words` = the last 4–10 words she was saying |
 | `interrupt` | none | User pressed stop |
 | `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change |
+| `memory.list` | none | The app wants her memories (section 7; Stage C) |
+| `memory.forget` | `id` | The user deleted a memory in the app (section 7; Stage C) |
 | `ping` | none | Keep-alive |
 
 ### Core → client
@@ -135,8 +138,10 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 | `reply.segment` | `turn_id`, `seq`, `emotion`, `text` | A parsed segment (subtitles) |
 | `audio.chunk` | `turn_id`, `seq`, `index`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `last`, `pause_after_ms` | A piece of one sentence's voice (since v0.4), sent as soon as it is made: `index` 0, 1, … within the sentence `seq`; each is a complete `audio/wav` (mono PCM16, ~0.6 s). Play a sentence's chunks back to back, then wait `pause_after_ms`. The chunk with `last: true` ends the sentence; it may be empty (`audio_b64` "" and `duration_ms` 0). Face and voice change together from the first chunk. A sentence with nothing to say aloud is a single empty chunk with `last: true`; the client still sends `playback.started` / `.finished` for it |
 | `turn.end` | `turn_id`, `status`: `"done"` \| `"cancelled"` \| `"interrupted"` \| `"error"` | Turn finished |
-| `memory.saved` | `fact` | A fact was stored (Stage C) |
-| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error` |
+| `memory.saved` | `id`, `fact`, `updated`: bool | A fact was stored (section 7). `updated`: it rewrote a near-duplicate with the same `id` |
+| `memory.items` | `facts`: list of `{id, fact, saved_at, last_used_at}` | Answer to `memory.list`, newest first. Times are ISO 8601, `last_used_at` may be null |
+| `memory.forgotten` | `id`, `fact` | A fact was deleted (from the app or by voice) |
+| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error`, `memory_unavailable` (the embedder didn't load: she talks without memory), `memory_not_found` |
 | `pong` | none | Reply to `ping` |
 
 ---
@@ -166,6 +171,11 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
    hint. The user message sent to the LLM gets `\n\n(Reply in Spanish.)` or `\n\n(Reply in English.)`
    appended, after any rule-5 interruption prefix. History stores the user's own words without the
    hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`.)
+8. **Memory block (since v0.5):** before each turn's request the core looks up the facts that fit the
+   user's words (section 7) and puts them at the very start of the user message sent to the LLM, before
+   any rule-5 prefix, so the order is: memory block, interruption prefix, the user's words, language
+   hint. Like the hint, the block is never stored in history, and the system prompt doesn't change
+   between turns, so llama-server's prompt cache keeps working. No fitting facts, no block.
 
 ---
 
@@ -232,3 +242,67 @@ when they go on after a pause; `speech_pause` after the speculative pause (rule 
 utterance audio so far; `speech_end` after the commit pause or the longest utterance, with the whole
 utterance audio. The engine interfaces are internal to the core; changing them doesn't change the
 `hello` contract version.
+
+---
+
+## 7. Memory (since v0.5)
+
+What she remembers about the user lives on disk, in the core. Facts come only from `#remember`
+lines (section 2) of protected turns (rule 6), and from nothing else.
+
+**Store.** One SQLite file, `data/memory.db` (setting `memory.path`; `data/` is gitignored). Table `facts`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | int | Primary key; the `id` of the `memory.*` messages |
+| `text` | string | The fact, in English, as the `#remember` line wrote it |
+| `vector` | blob | float32 embedding of `text`, unit length (raw, not centered) |
+| `model` | string | Embedder that made `vector`; when the setting changes, vectors are recomputed at startup |
+| `saved_at` | ISO 8601 | When first saved |
+| `updated_at` | ISO 8601 | When last rewritten by a near-duplicate |
+| `last_used_at` | ISO 8601 or null | Last time it went into a request |
+| `turn_id` | string | Turn whose `#remember` wrote it (the latest one, after a rewrite) |
+
+Forgetting deletes the row. Search is brute-force cosine in numpy over every fact (0.15 ms for 5,000).
+
+**Embedder** (section 6 `Embedder`): `paraphrase-multilingual-MiniLM-L12-v2`, fp16 on the GPU inside the
+core process, mean pooling over at most 128 tokens, unit length, 384 dims. Spanish and English share one
+space, so a Spanish message finds an English fact. If it doesn't load, the core sends
+`memory_unavailable` and she talks without memory.
+
+**Writing** (rule 6, after the turn is protected and fully generated). For each `#remember` fact that
+passes the filter (Stage C task C2: nothing about the time or date, about Umi herself, or copied from
+the system prompt):
+
+1. Embed it and find the nearest stored fact by raw cosine.
+2. If that is `memory.duplicate_threshold` (default 0.75) or more, the old fact takes the new text,
+   vector, `updated_at` and `turn_id`, keeping its `id`: the newer wording wins. Otherwise a new row.
+3. Send `memory.saved`.
+
+**Finding** (each turn, before the request). The user's words (without the rule-5 prefix or the hint)
+are embedded and scored against every fact by *centered* cosine: each vector has a fixed centre
+subtracted (the mean embedding of a fixed list of everyday messages for the user's words, and of a fixed
+list of reference facts for stored facts; both lists live in `backend/umi/memory.py`) and is
+normalized again. This spreads out scores that raw cosine squashes together. Up to `memory.top_k`
+(default 3) facts scoring `memory.floor` (default 0.28) or more go into the block, best first, and get
+`last_used_at` set. Embedding and search together must stay under ~50 ms (measured ~5 ms).
+
+**The block** (rule 8), in the user message sent to the LLM:
+
+```
+(What you remember about {{user_name}}; bring it up only if it fits:
+- User has a dog named Toby.
+- User's sister is called Ana.)
+
+¿Cómo está Toby?
+
+(Reply in Spanish.)
+```
+
+**Settings** (`memory:` in `backend/settings.yaml`): `enabled` (true), `path`, `embed_model`,
+`device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`.
+The defaults come from the C0 measurement in `docs/DECISIONS.md` and are tuned in C3.
+
+**App messages** (section 3): `memory.list` → `memory.items`; `memory.forget` → `memory.forgotten`,
+or `error` `memory_not_found`. Forgetting by voice comes with the Stage C tools (C4/C6) and sends
+`memory.forgotten` the same way.

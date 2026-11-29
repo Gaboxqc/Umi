@@ -20,18 +20,18 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 ## C0. Memory design and the embedding model
 
-- [ ] Pick the embedding model *(to decide)*: Spanish and English in one space (a Spanish question
+- [x] Pick the embedding model *(decided: paraphrase-multilingual-MiniLM-L12-v2, centered cosine; DECISIONS.md)*: Spanish and English in one space (a Spanish question
       must find an English fact, since `#remember` facts are written in English), small enough for the
       VRAM left (~1 GB after Stage B's ~9.7 GB of models), permissive license. Candidates to measure:
       multilingual-e5-small, paraphrase-multilingual-MiniLM-L12-v2, bge-m3 (likely too big). GPU by
       default; the CPU only with Gabox's OK (hard rule 2).
-- [ ] Pick the store *(to decide)*: SQLite file under `data/` (gitignored) with the vectors in it;
+- [x] Pick the store *(decided: `data/memory.db`, contract section 7)*: SQLite file under `data/` (gitignored) with the vectors in it;
       brute-force cosine in numpy is enough for a few thousand facts.
-- [ ] Decide where retrieved facts go in the request *(to decide)*. Not in the system prompt: that
+- [x] Decide where retrieved facts go in the request *(decided: turn rule 8, a block at the start of the user message)*. Not in the system prompt: that
       changes every turn and would throw away llama-server's prompt cache (B7: ~24 prompt tokens per
       request today). Proposal: a short "What you remember" block just before the user message, not
       stored in history, like the language hint.
-- [ ] Write it into `docs/CONTRACTS.md` first (new section: memory store, fact fields, retrieval and
+- [x] Write it into `docs/CONTRACTS.md` first (new section: memory store, fact fields, retrieval and
       prompt placement, `memory.*` events) and bump the contract version.
 
 **Done when:** the choices and the embedder's VRAM and speed (Spanish and English queries) are in
@@ -42,7 +42,7 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 - [ ] `backend/umi/memory.py`: add, update, list, forget, search (top-k with a similarity floor). Each
       fact keeps its text, when it was saved and last used, and the turn it came from.
 - [ ] Near-duplicates update the old fact instead of adding a new one (threshold *(to decide)*, from
-      measured pairs like "User has a dog named Toby" / "Gabox's dog is called Toby").
+      measured pairs like "User has a dog named Toby" / "Gabox's dog is called Toby"; C0 measured 0.75 as the default: same fact ≥ 0.81, different ≤ 0.70).
 - [ ] Engine behind the `Embedder` interface (contract section 6) in `backend/umi/engines/embed.py`.
 - [ ] Tests with a fake embedder.
 
