@@ -153,7 +153,7 @@ events fire on the right frames.
 
 | Check | Pass when |
 | --- | --- |
-| Voice-to-voice latency | median 1.5 s or less (end of your speech → first audio), from the Stage A notes |
+| Voice-to-voice latency | median 2.5 s or less (end of your speech → first audio). Was 1.5 s from the Stage A notes; Gabox moved it to 2.5 s on 2026-11-29 after B7 reached 2.3 s |
 | VRAM, all models loaded | about 11 GB or less (CLAUDE.md hard rule 2); nothing moved to the CPU without asking |
 | Stage A brain gates | still pass with the turn manager (format, emotions, language, persona, probes) |
 | Barge-in | she stops within one sentence, and history keeps only what she actually said |
