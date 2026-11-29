@@ -70,7 +70,8 @@ backend\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
 
 # Local LLM server (llama.cpp, CUDA build)
-tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080
+# --load-mode none = no mmap (this build has no --no-mmap): saves ~3.5 GB of system RAM
+tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none
 
 # Stage A persona test
 python tools\stage_a\persona_test.py --scenarios all
@@ -111,6 +112,10 @@ The Tauri app command gets added here when the frontend is created.
 - Piper's `synthesize()` yields `AudioChunk` objects with float32 audio: convert to int16 yourself.
 - The Tauri tray icon fires on both mouse down and up: filter for `MouseButtonState::Up`.
 - kokoro-onnx hit Windows permission errors: keep model files inside the app folder.
+- faster-whisper 1.2.1 breaks with PyAV 19 (`metadata_errors`): keep `av==15.1.0`.
+- faster-qwen3-tts / qwen-tts-hf break with transformers 5.24 (`upsample` has no setter): keep
+  `transformers==5.15.1`. Don't install upstream `qwen-tts` next to it. torchaudio must be the cu128 build.
+- Qwen3-TTS samples, so a short line can occasionally run to `max_new_tokens`: always cap it by text length.
 - Qwen3.5 has a thinking mode: always send `chat_template_kwargs: {"enable_thinking": false}`
   for chat turns, and strip any `<think>...</think>` defensively.
 
