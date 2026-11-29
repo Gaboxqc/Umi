@@ -67,7 +67,7 @@ Rules:
 - A **segment** is `[emotion]"text"`. Segments are separated by one space, on a single line.
 - 1 to 4 segments per reply. Each segment is one sentence, ideally under 25 words.
 - `text` may not contain `"`, `[`, `]`, `{`, `}`, `#`, `\` or a newline, and can't start with a space or one of
-  `! ? . , : ; ' > * | ) / - — –` (Spanish openers `¡ ¿` are fine; the dashes since C3: "—¡Hola!"). Since B7: the model had written its
+  `! ? . , : ; ' > * | ) / - — – + ~ = _` (Spanish openers `¡ ¿` are fine; the dashes since C3: "—¡Hola!", `+ ~ = _` since C6: "+¡Hola!"). Since B7: the model had written its
   `#remember` notes and literal `\n` inside the quotes, and stray openers such as `:¡Wow`.
 - The parser never speaks such slips: text from an inline `#remember:` / `#tool:` to the end of the
   quote is dropped (and not stored), a literal `\n` becomes a space, and stray openers are removed.
@@ -281,7 +281,7 @@ space, so a Spanish message finds an English fact. If it doesn't load, the core 
 
 **Writing** (rule 6, after the turn is protected and fully generated). For each `#remember` fact that
 passes the filter (Stage C task C2: nothing about the time or date, about Umi herself, or copied from
-the system prompt):
+the system prompt, nor several facts summed up in one, C6):
 
 1. Embed it and find the nearest stored fact by raw cosine.
 2. If that is `memory.duplicate_threshold` (default 0.75) or more, the old fact takes the new text,

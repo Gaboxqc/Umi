@@ -76,7 +76,7 @@ _BRACES = re.compile(r"[{}]")     # B7: "{Hola, Gabox! ¿Qué tal estás hoy?}"
 # Seen on the PC (B5) with the grammar on: [affectionate]">¡Estaba segura...", [excited]"!Eso es..."
 # and [affectionate]".Te vi brillar...". A lone "." or "," before a word goes; "..." stays.
 # B7 in the core: ":¡Wow...", "'¡Eso es..." and a reply that was only ":".
-_STRAY_LEAD = re.compile(r"^(?:[>|*:;'`´/\\—–]+\s*|[.,](?=[^\W\d_]))")
+_STRAY_LEAD = re.compile(r"^(?:[>|*:;'`´/\\—–+~=_]+\s*|[.,](?=[^\W\d_]))")
 # B7: the model sometimes writes "\n" as two characters, or its #remember lines inside the quote.
 _LITERAL_ESCAPE = re.compile(r"\\[ntr]")
 _INLINE_META = re.compile(r"\s*#\s*(?:remember|tool)\s*:", re.IGNORECASE)

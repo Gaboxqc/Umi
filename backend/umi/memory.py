@@ -375,6 +375,8 @@ def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt:
     if re.search(rf"\b(?:{re.escape(user)}'s|user's|my)\s+name\s+is\b", low):
         return "the user's name"                 # it's in the prompt already
     names_user = re.search(rf"\b(?:user|{re.escape(user)})\b", low) is not None
+    if len(re.findall(rf"\b(?:user|{re.escape(user)})\b", low)) >= 3:
+        return "several facts in one"            # C6 run: "Good night" summed up six facts in one line
     about_her = re.match(rf"(?:{re.escape(umi)}\b|she\b|i\b|i'm\b|the (?:ai|assistant)\b)", low)
     if about_her or (re.search(rf"\b{re.escape(umi)}\b", low) and not names_user) \
             or re.search(r"\bthe (?:ai|assistant|bot)\b|\bassistant\b", low):

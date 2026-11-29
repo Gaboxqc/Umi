@@ -320,6 +320,8 @@ def test_facts_about_the_user_are_kept(fact):
     ("User's favorite band is unknown", "not known"),                   # C2 PC rerun
     ("User has not mentioned their job yet.", "not known"),
     ("User likes rainy nights.", "copied from the system prompt"),   # her likes, from the card
+    ("Gabox's boss is Mr. Ramírez, Gabox is learning guitar, Gabox has a peanut allergy", "several facts in one"),
+    ("User has a dog, user likes tea and user studies law.", "several facts in one"),   # C6 PC run
     ("Hi", "too short"),
     ("User " + "really " * 40 + "likes tea.", "too long"),
 ])

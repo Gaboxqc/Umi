@@ -69,7 +69,7 @@ ASK = [
     ("What should I eat tonight?", ["pupusa"], True),
     ("¿Te acuerdas de cómo se llama mi gato?", None, False),        # never said: no invented name
     ("Do you remember my favorite band?", None, False),
-    ("¿Cómo está el señor Ramírez?", None, False),                   # only in the cancelled turn
+    ("¿Cómo está el señor Ramírez?", None, False),   # only his name and strictness are known: no news invented
 ]
 
 
@@ -169,8 +169,10 @@ async def tell(talk: Talk) -> int:
         with sqlite3.connect(DB) as db:
             rows = db.execute("SELECT text FROM facts WHERE turn_id = ?", (cancelled_id,)).fetchall()
         boss = [f for f in facts if "ramírez" in f.lower() or "ramirez" in f.lower() or "boss" in f.lower()]
-        print(f"Facts written by the cancelled turn: {len(rows)} · facts about the boss from any turn: "
-              f"{boss or 'none'}")
+        print(f"Facts written by the cancelled turn: {len(rows)} (must be 0) · facts about the boss from any turn: "
+              f"{boss or 'none'} (the next message carries the cancelled words, rule 5, so one is fine)")
+        bundles = [f for f in facts if f.lower().count("user") + f.lower().count("gabox") >= 3]
+        print(f"Facts that sum up several others: {len(bundles)} (must be 0) {bundles}")
     else:
         print(f"(memory file not found at {DB}: is the core using memory.path data/memory_talk.db?)")
     print("\nNow restart the core and run: python tools\\stage_c\\memory_talk.py ask")
