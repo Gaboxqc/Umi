@@ -118,7 +118,7 @@ events fire on the right frames.
 ## B6. Minimal desktop shell
 
 - [ ] Create `frontend/` (React + Tailwind, packaged with Tauri): mic on/off, subtitles from
-      `reply.segment`, audio playback from `audio.segment` with `playback.*` events, a stop button.
+      `reply.segment`, audio playback from `audio.chunk` (contract v0.4) with `playback.*` events, a stop button.
       Placeholder avatar optional.
 - [ ] Mic capture in the webview with `echoCancellation`, `noiseSuppression`, `autoGainControl`.
 - [ ] **Spike:** does the webview keep capturing while the window is hidden? If not, move capture into

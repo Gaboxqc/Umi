@@ -1,6 +1,6 @@
 """One WebSocket connection's conversation: contract section 3 on top of the engines (task B5).
 
-    mic frames ─► VAD ─► speech-to-text ─► TurnManager ─► LLM ─► reply.segment ─► TTS ─► audio.segment
+    mic frames ─► VAD ─► speech-to-text ─► TurnManager ─► LLM ─► reply.segment ─► TTS ─► audio.chunk
 
 ``VoiceSession`` gets every client message (``handle_message``) and mic frame (``handle_audio``) and
 sends core messages through ``send``. It owns:
@@ -9,7 +9,8 @@ sends core messages through ``send``. It owns:
   ``speech_start`` cancels every unprotected turn; ``speech_pause`` transcribes the utterance so far
   and starts a speculative turn (``transcript.partial``); ``speech_end`` transcribes the whole
   utterance (``transcript.final``) and commits it, keeping the speculative turn when the words match.
-- the voice: one worker speaks the segments in order, one ``audio.segment`` per sentence, and drops
+- the voice: one worker speaks the segments in order, ``audio.chunk`` by ``audio.chunk`` as the TTS
+  makes them (contract v0.4), and drops
   the rest of a turn once it is cancelled or interrupted.
 - the avatar ``state``: listening while the user talks, thinking until her first audio, speaking
   until the client has played the last segment, then idle.
@@ -97,7 +98,7 @@ class VoiceSession:
         self._tasks: set[asyncio.Task] = set()
         self._speech: asyncio.Queue[tuple[Turn, Segment]] = asyncio.Queue()
         self._voice_task: asyncio.Task | None = None
-        self._audio_sent: dict[str, int] = {}   # turn_id → audio.segments sent
+        self._audio_sent: dict[str, int] = {}   # turn_id → sentences with audio sent
         self._times: dict[str, dict[str, float]] = {}   # turn_id → stage times, for the timing log
         self._speech_end_at: float | None = None
         self._closed = False
@@ -318,6 +319,7 @@ class VoiceSession:
                 self._speech.task_done()
 
     async def _speak(self, turn: Turn, seg: Segment) -> None:
+        """One sentence: audio.chunks as the TTS makes them, then the ``last`` one (contract v0.4)."""
         lang = detect_lang(seg.text)
         if lang not in ("es", "en"):
             lang = turn.lang or self.turns.languages.last or "en"
@@ -325,23 +327,47 @@ class VoiceSession:
             self._mark(turn.turn_id, "tts")
         stop = threading.Event()
         watcher = asyncio.create_task(_set_when(turn.cancel, stop))
+        loop = asyncio.get_running_loop()
+        made: asyncio.Queue = asyncio.Queue()
+
+        def produce() -> None:          # in a worker thread
+            try:
+                for clip in _clips(self.engines.tts, seg, lang, stop):
+                    loop.call_soon_threadsafe(made.put_nowait, clip)
+            except BaseException as err:  # noqa: BLE001 - handed to the event loop
+                loop.call_soon_threadsafe(made.put_nowait, err)
+            finally:
+                loop.call_soon_threadsafe(made.put_nowait, _END)
+
+        producer = asyncio.ensure_future(asyncio.to_thread(produce))
+        index = 0
         try:
-            clip = await asyncio.to_thread(_synthesize, self.engines.tts, seg, lang, stop)
+            while (item := await made.get()) is not _END:
+                if isinstance(item, BaseException):
+                    raise item
+                if turn.cancel.is_set() or not item.pcm16:
+                    continue                # cancelled: the thread stops at its next chunk
+                await self._send_chunk(turn, seg, index, item, last=False)
+                index += 1
         finally:
             watcher.cancel()
-        if turn.cancel.is_set():
-            return
-        # A sentence with nothing to say aloud still goes out (duration 0), so the client's
-        # playback.started for it can protect the turn.
-        self._audio_sent[turn.turn_id] = self._audio_sent.get(turn.turn_id, 0) + 1
-        if seg.seq == 0:
-            self._mark(turn.turn_id, "audio")
-            self._log_timing(turn.turn_id)
+            await asyncio.gather(producer, return_exceptions=True)
+        if not turn.cancel.is_set():
+            # Ends the sentence. A sentence with nothing to say aloud is just this empty chunk,
+            # so the client's playback.started for it can still protect the turn.
+            await self._send_chunk(turn, seg, index, AudioClip(b"", 24000), last=True)
+
+    async def _send_chunk(self, turn: Turn, seg: Segment, index: int, clip: AudioClip, *, last: bool) -> None:
+        if index == 0:
+            self._audio_sent[turn.turn_id] = self._audio_sent.get(turn.turn_id, 0) + 1
+            if seg.seq == 0:
+                self._mark(turn.turn_id, "audio")
+                self._log_timing(turn.turn_id)
         await self._send({
-            "type": "audio.segment", "turn_id": turn.turn_id, "seq": seg.seq, "emotion": seg.emotion,
-            "mime": "audio/wav", "audio_b64": base64.b64encode(clip.wav_bytes()).decode("ascii")
-            if clip.pcm16 else "", "duration_ms": clip.duration_ms,
-            "pause_after_ms": pause_after_ms(seg.emotion)})
+            "type": "audio.chunk", "turn_id": turn.turn_id, "seq": seg.seq, "index": index,
+            "emotion": seg.emotion, "mime": "audio/wav",
+            "audio_b64": base64.b64encode(clip.wav_bytes()).decode("ascii") if clip.pcm16 else "",
+            "duration_ms": clip.duration_ms, "last": last, "pause_after_ms": pause_after_ms(seg.emotion)})
 
     # ------------------------------------------------------------------ timing log
 
@@ -360,7 +386,7 @@ class VoiceSession:
         if "begin" in t and "segment" in t:
             parts.append(f"LLM first sentence {t['segment'] - t['begin']:.2f} s")
         if "tts" in t and "audio" in t:
-            parts.append(f"TTS first sentence {t['audio'] - t['tts']:.2f} s")
+            parts.append(f"TTS first chunk {t['audio'] - t['tts']:.2f} s")
         if "segment" in t and "tts" in t:
             parts.append(f"voice queue {t['tts'] - t['segment']:.2f} s")
         if end is not None and t["audio"] > end:
@@ -450,10 +476,15 @@ async def _set_when(event: asyncio.Event, flag: threading.Event) -> None:
     flag.set()
 
 
-def _synthesize(tts, seg: Segment, lang: str, stop: threading.Event) -> AudioClip:
+_END = object()
+
+
+def _clips(tts, seg: Segment, lang: str, stop: threading.Event):
+    """The sentence's audio as it is made: streamed chunks when the engine can, else one clip."""
     if hasattr(tts, "stream"):
-        return AudioClip.join(list(tts.stream(seg.text, seg.emotion, lang, cancel=stop)))
-    return tts.synthesize(seg.text, seg.emotion, lang)
+        yield from tts.stream(seg.text, seg.emotion, lang, cancel=stop)
+    else:
+        yield tts.synthesize(seg.text, seg.emotion, lang)
 
 
 def _log_failure(task: asyncio.Task) -> None:

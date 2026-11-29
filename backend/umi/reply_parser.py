@@ -1,4 +1,4 @@
-"""Streaming parser for Umi's reply format (docs/CONTRACTS.md v0.3, section 2).
+"""Streaming parser for Umi's reply format (docs/CONTRACTS.md v0.4, section 2).
 
 The LLM writes one spoken line of tagged segments, then optional metadata lines:
 

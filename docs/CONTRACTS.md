@@ -1,4 +1,4 @@
-# Umi contracts (v0.3)
+# Umi contracts (v0.4)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -93,15 +93,21 @@ Binary frames carry microphone audio.
 > wake word). If it doesn't, move capture into the core and add echo cancellation there, then update
 > this section.
 
+**Voice chunks (since v0.4).** Until v0.3 each sentence came as one `audio.segment`, so her first
+audio waited for the whole first sentence (2.5-4.6 s on the PC in B5). Chunks start playing ~0.4 s
+into it. If a chunk runs out before the next one arrives, the client waits for it (a short gap)
+rather than skipping; it may also hold a sentence's first chunk until it has about 1 s buffered or the
+`last` chunk, to avoid gaps while the GPU is busy.
+
 ### Client → core
 
 | type | Fields | When |
 | --- | --- | --- |
-| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.3"` | Right after connecting |
+| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.4"` | Right after connecting |
 | `mic.set` | `on`: bool | User turns the mic on or off |
 | `user.text` | `turn_id` (uuid), `text` | User sends a typed message |
-| `playback.started` | `turn_id`, `seq` | A segment's audio starts playing. For `seq` 0 this protects the turn |
-| `playback.finished` | `turn_id`, `seq` | A segment's audio finished |
+| `playback.started` | `turn_id`, `seq` | A sentence's first chunk starts playing. For `seq` 0 this protects the turn |
+| `playback.finished` | `turn_id`, `seq` | A sentence's last chunk finished |
 | `playback.stopped` | `turn_id`, `seq`, `last_words` | User talked over her; client stopped audio. `last_words` = the last 4–10 words she was saying |
 | `interrupt` | none | User pressed stop |
 | `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change |
@@ -116,7 +122,7 @@ Binary frames carry microphone audio.
 | `transcript.final` | `turn_id`, `text`, `lang` | Final user text for the turn |
 | `turn.begin` | `turn_id`, `source`: `"voice"` \| `"text"` \| `"proactive"` | Generation started |
 | `reply.segment` | `turn_id`, `seq`, `emotion`, `text` | A parsed segment (subtitles) |
-| `audio.segment` | `turn_id`, `seq`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `pause_after_ms` | One sentence of voice (`audio/wav`, mono PCM16). Face and voice change together from this message. A sentence with nothing to say aloud comes with `duration_ms` 0 and empty `audio_b64`; the client still sends `playback.started` / `.finished` for it |
+| `audio.chunk` | `turn_id`, `seq`, `index`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `last`, `pause_after_ms` | A piece of one sentence's voice (since v0.4), sent as soon as it is made: `index` 0, 1, … within the sentence `seq`; each is a complete `audio/wav` (mono PCM16, ~0.6 s). Play a sentence's chunks back to back, then wait `pause_after_ms`. The chunk with `last: true` ends the sentence; it may be empty (`audio_b64` "" and `duration_ms` 0). Face and voice change together from the first chunk. A sentence with nothing to say aloud is a single empty chunk with `last: true`; the client still sends `playback.started` / `.finished` for it |
 | `turn.end` | `turn_id`, `status`: `"done"` \| `"cancelled"` \| `"interrupted"` \| `"error"` | Turn finished |
 | `memory.saved` | `fact` | A fact was stored (Stage C) |
 | `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error` |

@@ -39,7 +39,7 @@ CODEC_HZ = 12.5                 # Qwen3-TTS-12Hz: codec steps per second of audi
 SILENCE_RMS = 0.01              # below this a chunk counts as silent (speech chunks measured 0.03-0.14)
 SILENCE_STOP_S = 1.5            # stop after this much silence once speech has started
 
-# Silence after each sentence, per emotion, sent as audio.segment `pause_after_ms`. Guesses to tune
+# Silence after each sentence, per emotion, sent as audio.chunk `pause_after_ms`. Guesses to tune
 # by ear in B7 (OpenAmika keeps the same kind of table, all at 200 ms).
 PAUSE_AFTER_MS = {
     "neutral": 250, "happy": 200, "excited": 150, "teasing": 200, "affectionate": 300,
@@ -80,7 +80,7 @@ def _rms(pcm16: bytes) -> float:
 
 @dataclass(frozen=True)
 class AudioClip:
-    """Mono PCM16 audio. ``wav_bytes()`` for audio.segment (`mime` audio/wav)."""
+    """Mono PCM16 audio. ``wav_bytes()`` for audio.chunk (`mime` audio/wav)."""
 
     pcm16: bytes
     sample_rate: int

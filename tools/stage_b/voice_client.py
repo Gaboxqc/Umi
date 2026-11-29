@@ -1,10 +1,13 @@
 """Stage B check (task B5): a scripted client holds a spoken exchange with the core over the WebSocket.
 
 It plays WAV files into the core as the microphone (20 ms frames, in real time), acts as the app
-would (plays her audio.segments by waiting their length, sends playback.started / .finished), and
-prints what she heard, what she said and how long she took:
+would (plays her audio.chunks back to back by waiting their length, sends playback.started /
+.finished), and prints what she heard, what she said and how long she took:
 
-    voice-to-voice = end of the user's words → her first audio.segment arrives
+    voice-to-voice = end of the user's words → her first audio.chunk arrives
+
+It also counts gaps: a chunk that ran out before the next one arrived (the TTS fell behind).
+``--buffer-ms`` holds each sentence until that much audio is in, as the app may do.
 
 Usage (PowerShell, venv active). Start llama-server and the core first:
     tools\\llama.cpp\\llama-server.exe -m models\\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none
@@ -25,6 +28,8 @@ import json
 import statistics
 import sys
 import time
+import wave
+from io import BytesIO
 from pathlib import Path
 
 
@@ -41,7 +46,11 @@ class Client:
     def __init__(self, ws, out: Path):
         self.ws = ws
         self.out = out
-        self.queue: asyncio.Queue[dict] = asyncio.Queue()   # audio.segments to play
+        self.queue: asyncio.Queue[dict] = asyncio.Queue()   # audio.chunks to play, in order
+        self.buffer_ms = 0
+        self.buffered: dict[tuple[str, int], list] = {}     # (turn, seq) → [ms in, last seen]
+        self.pcm: dict[tuple[str, int], bytearray] = {}
+        self.gaps: list[float] = []
         self.speech_end_at: float | None = None             # when the current clip's words ended
         self.reply_to: str | None = None                    # turn id of the current clip's final transcript
         self.at: dict[str, dict[str, float]] = {}           # turn id → first segment / audio / final times
@@ -61,14 +70,22 @@ class Client:
         async for raw in self.ws:
             msg = json.loads(raw)
             kind = msg["type"]
-            if kind == "audio.segment":
-                tid = msg["turn_id"]
-                self._mark(tid, "audio")
+            if kind == "audio.chunk":
+                tid, key = msg["turn_id"], (msg["turn_id"], msg["seq"])
+                if msg["audio_b64"]:
+                    self._mark(tid, "audio")
+                    with wave.open(BytesIO(base64.b64decode(msg["audio_b64"]))) as w:
+                        self.pcm.setdefault(key, bytearray()).extend(w.readframes(w.getnframes()))
+                        rate = w.getframerate()
+                b = self.buffered.setdefault(key, [0, False])
+                b[0] += msg["duration_ms"]
+                b[1] = b[1] or msg["last"]
+                if msg["last"] and key in self.pcm:
+                    with wave.open(str(self.out / f"{tid[:8]}_{msg['seq']}_{msg['emotion']}.wav"), "wb") as w:
+                        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate)
+                        w.writeframes(bytes(self.pcm.pop(key)))
                 if self.ended.get(tid) not in ("cancelled", "interrupted"):
                     await self.queue.put(msg)
-                if msg["audio_b64"]:
-                    name = self.out / f"{tid[:8]}_{msg['seq']}_{msg['emotion']}.wav"
-                    name.write_bytes(base64.b64decode(msg["audio_b64"]))
             elif kind == "reply.segment":
                 self._mark(msg["turn_id"], "segment")
                 self.texts[(msg["turn_id"], msg["seq"])] = msg["text"]
@@ -89,21 +106,36 @@ class Client:
                 print(f"  ERROR {msg['code']}: {msg['message']}")
 
     async def player(self):
-        """Plays segments in order: waits their length, then the pause after them."""
+        """Plays chunks back to back; a sentence's pause comes after its last chunk."""
+        waiting_since: float | None = None      # when the playing chunk ran out (gap timing)
         while True:
             msg = await self.queue.get()
-            tid, seq = msg["turn_id"], msg["seq"]
+            tid, seq, key = msg["turn_id"], msg["seq"], (msg["turn_id"], msg["seq"])
+            if waiting_since is not None and msg["index"] > 0:
+                gap = time.perf_counter() - waiting_since
+                if gap > 0.02:
+                    self.gaps.append(gap)
+            waiting_since = None
             if self.ended.get(tid) in ("cancelled", "interrupted"):
+                self.playing = None
                 continue
-            self.playing = (tid, seq, self.texts.get((tid, seq), ""))
-            self.stop_playback.clear()
-            await self.send(type="playback.started", turn_id=tid, seq=seq)
+            if msg["index"] == 0:
+                while self.buffer_ms and self.buffered[key][0] < self.buffer_ms and not self.buffered[key][1]:
+                    await asyncio.sleep(0.01)
+                self.playing = (tid, seq, self.texts.get(key, ""))
+                self.stop_playback.clear()
+                await self.send(type="playback.started", turn_id=tid, seq=seq)
+            if self.playing is None or self.playing[:2] != (tid, seq):
+                continue                                   # the rest of a stopped sentence
             try:
                 await asyncio.wait_for(self.stop_playback.wait(), msg["duration_ms"] / 1000)
                 self.playing = None                        # stopped: no playback.finished
                 continue
             except asyncio.TimeoutError:
                 pass
+            if not msg["last"]:
+                waiting_since = time.perf_counter()
+                continue
             await self.send(type="playback.finished", turn_id=tid, seq=seq)
             self.playing = None
             await asyncio.sleep(msg["pause_after_ms"] / 1000)
@@ -168,9 +200,10 @@ async def main_async(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     async with websockets.connect(args.url, max_size=None) as ws:
         c = Client(ws, out)
+        c.buffer_ms = args.buffer_ms
         receiver = asyncio.create_task(c.receive())
         player = asyncio.create_task(c.player())
-        await c.send(type="hello", client="main", contract="0.3")
+        await c.send(type="hello", client="main", contract="0.4")
         await c.send(type="mic.set", on=True)
         for n, wav in enumerate(args.wavs):
             print(f"\n> {Path(wav).name}")
@@ -188,6 +221,11 @@ async def main_async(args) -> int:
             vals = [t[key] for t in c.timings if key in t]
             if vals:
                 print(f"  {name}: {stats(vals)}")
+    if c.gaps:
+        print(f"Gaps in her voice (the TTS fell behind): {len(c.gaps)}, total {sum(c.gaps):.2f} s, "
+              f"longest {max(c.gaps):.2f} s")
+    else:
+        print("Gaps in her voice: none")
     print(f"Her audio is in {out}")
     return 0
 
@@ -199,6 +237,7 @@ def main() -> int:
     ap.add_argument("--out", default=str(REPO / "voice" / "samples" / "exchange"))
     ap.add_argument("--barge-in", action="store_true", help="talk over her with each next clip")
     ap.add_argument("--timeout", type=float, default=30.0, help="longest wait for her to finish")
+    ap.add_argument("--buffer-ms", type=int, default=0, help="audio to hold before a sentence starts")
     return asyncio.run(main_async(ap.parse_args()))
 
 

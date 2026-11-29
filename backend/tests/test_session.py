@@ -80,7 +80,7 @@ class Client:
             await self.session.handle_audio(frame)
 
     async def start(self):
-        await self.say(type="hello", client="main", contract="0.3")
+        await self.say(type="hello", client="main", contract="0.4")
         await self.say(type="mic.set", on=True)
 
     def of(self, kind, **match):
@@ -105,12 +105,13 @@ def test_a_spoken_turn_end_to_end():
                          "text": "Hello Umi, how are you?", "lang": "en"}
         assert begin["source"] == "voice"
         assert [m["seq"] for m in c.of("reply.segment")] == [0, 1]
-        audio = c.of("audio.segment")
-        assert [(a["seq"], a["emotion"], a["mime"]) for a in audio] == [(0, "happy", "audio/wav"),
-                                                                       (1, "teasing", "audio/wav")]
+        audio = c.of("audio.chunk")
+        assert [(a["seq"], a["index"], a["emotion"], a["last"]) for a in audio] == [
+            (0, 0, "happy", False), (0, 1, "happy", True), (1, 0, "teasing", False), (1, 1, "teasing", True)]
         with wave.open(io.BytesIO(base64.b64decode(audio[0]["audio_b64"]))) as w:
             assert w.getframerate() == 24000 and w.getnframes() == 2400
-        assert audio[0]["duration_ms"] == 100 and audio[0]["pause_after_ms"] > 0
+        assert audio[0]["duration_ms"] == 100 and audio[0]["pause_after_ms"] > 0 and audio[0]["mime"] == "audio/wav"
+        assert audio[1]["audio_b64"] == "" and audio[1]["duration_ms"] == 0       # the end of the sentence
         assert c.of("turn.end") == [{"type": "turn.end", "turn_id": begin["turn_id"], "status": "done"}]
         assert c.tts.calls == [("Hey, good to see you!", "happy", "en"), ("Did you miss me?", "teasing", "en")]
         assert len(c.stt.calls) == 2 and c.stt.calls[1] > c.stt.calls[0] - 1    # pause, then the end
@@ -231,8 +232,65 @@ def test_a_cancelled_turn_is_not_spoken_any_further():
         gate.set()
         await c.session.drain()
         assert c.of("turn.end", turn_id="t1")[-1]["status"] == "cancelled"
-        assert c.of("audio.segment", turn_id="t1") == []
-        assert [a["seq"] for a in c.of("audio.segment", turn_id="t2")] == [0, 1]
+        assert c.of("audio.chunk", turn_id="t1") == []
+        assert [(a["seq"], a["last"]) for a in c.of("audio.chunk", turn_id="t2")] == [
+            (0, False), (0, True), (1, False), (1, True)]
+        await c.session.close()
+    run(main())
+
+
+class StreamingTTS(FakeTTS):
+    """Makes each sentence as three 100 ms chunks, like faster-qwen3-tts's stream."""
+
+    def __init__(self, gate=None):
+        super().__init__(gate)
+        self.stopped = 0
+
+    def stream(self, text, emotion, language, cancel=None):
+        self.calls.append((text, emotion, language))
+        for k in range(3):
+            if cancel is not None and cancel.is_set():
+                self.stopped += 1
+                return
+            if k == 1 and self.gate is not None:
+                self.gate.wait(5)
+            yield AudioClip(bytes([k + 1, 0]) * 2400, 24000)
+
+
+def test_the_voice_streams_chunk_by_chunk():
+    async def main():
+        c = Client(R_EN)
+        c.session.engines.tts = c.tts = StreamingTTS()
+        await c.start()
+        await c.say(type="user.text", turn_id="t1", text="Hi")
+        await c.session.drain()
+        chunks = c.of("audio.chunk", turn_id="t1")
+        assert [(a["seq"], a["index"], a["last"]) for a in chunks] == [
+            (0, 0, False), (0, 1, False), (0, 2, False), (0, 3, True),
+            (1, 0, False), (1, 1, False), (1, 2, False), (1, 3, True)]
+        assert [base64.b64decode(a["audio_b64"])[44] for a in chunks[:3]] == [1, 2, 3]   # in order
+        await c.session.close()
+    run(main())
+
+
+def test_cancelling_stops_the_stream_mid_sentence():
+    async def main():
+        gate = threading.Event()
+        c = Client(R_EN, R_ES)
+        c.session.engines.tts = c.tts = StreamingTTS(gate)
+        await c.start()
+        await c.say(type="user.text", turn_id="t1", text="Tell me something")
+        for _ in range(200):                         # until the first chunk is out
+            if c.of("audio.chunk", turn_id="t1"):
+                break
+            await asyncio.sleep(0.01)
+        await c.say(type="user.text", turn_id="t2", text="Actually, hola")
+        await asyncio.sleep(0.05)
+        gate.set()
+        await c.session.drain()
+        assert [a["index"] for a in c.of("audio.chunk", turn_id="t1")] == [0]   # no more, no last
+        assert c.tts.stopped >= 1
+        assert c.of("audio.chunk", turn_id="t2")[-1]["last"] is True
         await c.session.close()
     run(main())
 
@@ -240,14 +298,14 @@ def test_a_cancelled_turn_is_not_spoken_any_further():
 def test_text_only_protects_on_the_first_segment():
     async def main():
         c = Client(R_EN, voice=False, hearing=False)
-        await c.say(type="hello", client="main", contract="0.3")
+        await c.say(type="hello", client="main", contract="0.4")
         assert c.of("error")[0]["code"] == "voice_unavailable"
         await c.say(type="mic.set", on=True)
         assert c.of("error")[-1]["code"] == "voice_unavailable" and not c.session.mic_on
         await c.say(type="user.text", turn_id="t1", text="Hi")
         await c.session.drain()
         assert c.session.turns.find("t1").protected
-        assert c.of("audio.segment") == [] and c.of("turn.end")[0]["status"] == "done"
+        assert c.of("audio.chunk") == [] and c.of("turn.end")[0]["status"] == "done"
         assert c.states()[-1] == "idle"
         await c.session.close()
     run(main())
@@ -319,20 +377,20 @@ def receive_until(ws, kind, limit=50):
 def test_app_typed_turn_over_the_websocket():
     box = {}
     with TestClient(create_app(Settings(), loader=fake_loader(box))) as client:
-        assert client.get("/health").json() == {"status": "ok", "contract": "0.3", "voice": True,
+        assert client.get("/health").json() == {"status": "ok", "contract": "0.4", "voice": True,
                                                 "hearing": True}
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.3"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.4"})
             assert ws.receive_json() == {"type": "state", "state": "idle", "emotion": "neutral"}
             ws.send_json({"type": "user.text", "turn_id": "t1", "text": "Hi Umi"})
             got = receive_until(ws, "turn.end")
             kinds = [m["type"] for m in got]
             assert kinds[0] == "turn.begin" and kinds.count("reply.segment") == 2
             assert got[-1] == {"type": "turn.end", "turn_id": "t1", "status": "done"}
-            audio = [m for m in got if m["type"] == "audio.segment"]
-            audio += [m for m in receive_until(ws, "audio.segment") if m["type"] == "audio.segment"] \
-                if len(audio) < 2 else []
-            assert [a["seq"] for a in audio][:1] == [0]
+            audio = [m for m in got if m["type"] == "audio.chunk"]
+            audio += [m for m in receive_until(ws, "audio.chunk") if m["type"] == "audio.chunk"] \
+                if not audio else []
+            assert (audio[0]["seq"], audio[0]["index"]) == (0, 0)
             ws.send_bytes(b"\0" * 640)              # mic frames are taken (mic is off: ignored)
             ws.send_text("not json")
             assert receive_until(ws, "error")[-1]["code"] == "bad_message"
@@ -342,14 +400,14 @@ def test_app_spoken_turn_over_the_websocket():
     box = {}
     with TestClient(create_app(Settings(), loader=fake_loader(box))) as client:
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.3"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.4"})
             ws.receive_json()
             ws.send_json({"type": "mic.set", "on": True})
             for frame in frames(tone(640) + quiet(1200)):
                 ws.send_bytes(frame)
             got = []
             while not (any(m["type"] == "transcript.final" for m in got)
-                       and sum(m["type"] == "audio.segment" for m in got) == 2):
+                       and sum(m["type"] == "audio.chunk" and m["last"] for m in got) == 2):
                 got.append(ws.receive_json())
                 assert len(got) < 80, got
             final = next(m for m in got if m["type"] == "transcript.final")
@@ -371,7 +429,7 @@ def test_app_runs_text_only_when_the_voice_fails(monkeypatch):
     with TestClient(create_app(settings, loader=fake_llm_loader)) as client:
         assert client.get("/health").json()["voice"] is False
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.3"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.4"})
             first = ws.receive_json()
             assert first["type"] == "error" and first["code"] == "voice_unavailable"
             assert "voice: false" in first["message"]
