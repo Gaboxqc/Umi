@@ -56,7 +56,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
 frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
-tools/stage_b/           Stage B check scripts (stream_reply.py, stt_check.py, tts_check.py)
+tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
