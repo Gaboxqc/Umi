@@ -63,6 +63,7 @@ BAD_META = "bad_meta"                      # malformed #remember / #tool line
 UNKNOWN_META = "unknown_meta"              # a # line with another key (dropped)
 TOO_MANY_SEGMENTS = "too_many_segments"    # more than MAX_SEGMENTS segments (all still spoken)
 NO_SEGMENTS = "no_segments"                # nothing to say at all
+STRAY_LEAD = "stray_lead"                  # ">" in front of the text, or "!"/"?" for "¡"/"¿" (fixed)
 
 INFO_CODES = frozenset({THINK_BLOCK})
 
@@ -70,6 +71,9 @@ _OPEN_QUOTES = {'"': '"', "“": "”"}           # " and “
 _SENTENCE_END = re.compile(r"[.!?]+[\"'”»)]*$")  # . ! ? runs, maybe a closing quote
 _ELLIPSIS_END = re.compile(r"(\.\.\.|…)[\"'”»)]*$")
 _FORBIDDEN = re.compile(r'["\[\]\n]')
+# Seen on the PC (B5) with the grammar on: [affectionate]">¡Estaba segura..." and [excited]"!Eso es...".
+_STRAY_LEAD = re.compile(r"^[>|*]+\s*")
+_WRONG_OPENER = re.compile(r"^([!?])(?=\w)")
 _META_STRICT = re.compile(r"^#(remember|tool): (.+)$")
 _META_LOOSE = re.compile(r"^#\s*([A-Za-z_]+)\s*:\s*(.*)$")
 
@@ -413,6 +417,10 @@ class ReplyParser:
         # Loose fallback text can hold characters a segment may not ('"', '[', ']'). Drop them so
         # every segment can be written back into history in valid reply format.
         text = _FORBIDDEN.sub("", text).strip()
+        fixed = _WRONG_OPENER.sub(lambda m: "¡" if m.group(1) == "!" else "¿", _STRAY_LEAD.sub("", text))
+        if fixed != text:
+            self._issue(STRAY_LEAD, text[:20])
+            text = fixed
         if not text:
             self._issue(EMPTY_SEGMENT, f"[{tag}]" if tag is not None else "")
             return

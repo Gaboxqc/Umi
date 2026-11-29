@@ -23,6 +23,12 @@ from umi.session import Engines, VoiceSession
 from umi.settings import Settings
 
 log = logging.getLogger("umi.app")
+_umi_log = logging.getLogger("umi")
+if not _umi_log.handlers:                 # uvicorn configures its own loggers, not the app's
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+    _umi_log.addHandler(_handler)
+    _umi_log.setLevel(logging.INFO)
 
 Loader = Callable[[Settings], Awaitable[Engines]]
 

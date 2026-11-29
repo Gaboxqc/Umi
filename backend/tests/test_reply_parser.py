@@ -379,3 +379,12 @@ def test_feed_after_close_raises():
     p.close()
     with pytest.raises(RuntimeError):
         p.feed("x")
+
+
+def test_stray_lead_characters_are_fixed():  # seen on the PC in B5
+    r = parse_reply('[excited]"!Eso es increíble, Gabox!" [affectionate]">¡Estaba segura!" [happy]">¿Y tú?"')
+    assert [t for _, t in pairs(r)] == ["¡Eso es increíble, Gabox!", "¡Estaba segura!", "¿Y tú?"]
+    assert [i.code for i in r.issues].count("stray_lead") == 3
+    clean = parse_reply('[happy]"Wow! 3 > 2, right?" [teasing]"...okay?"')
+    assert [t for _, t in pairs(clean)] == ["Wow! 3 > 2, right?", "...okay?"]
+    assert all(i.code != "stray_lead" for i in clean.issues)

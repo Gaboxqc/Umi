@@ -27,6 +27,7 @@ import asyncio
 import base64
 import logging
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
@@ -97,6 +98,8 @@ class VoiceSession:
         self._speech: asyncio.Queue[tuple[Turn, Segment]] = asyncio.Queue()
         self._voice_task: asyncio.Task | None = None
         self._audio_sent: dict[str, int] = {}   # turn_id → audio.segments sent
+        self._times: dict[str, dict[str, float]] = {}   # turn_id → stage times, for the timing log
+        self._speech_end_at: float | None = None
         self._closed = False
         self._handlers = {
             "hello": self._on_hello, "ping": self._on_ping, "mic.set": self._on_mic_set,
@@ -211,8 +214,10 @@ class VoiceSession:
             await self._set_state("listening")
             await self.turns.speech_started()
         elif event.kind == SPEECH_PAUSE and self._utt is not None:
+            self._speech_end_at = time.perf_counter() - self.settings.turns.speculative_pause_ms / 1000
             self._queue_stt(self._speculate(self._utt, self._utt.version, event.audio))
         elif event.kind == SPEECH_END and self._utt is not None:
+            self._speech_end_at = time.perf_counter() - self.settings.turns.commit_pause_ms / 1000
             utt, self._utt = self._utt, None
             self._queue_stt(self._commit(utt, utt.version, event.audio))
 
@@ -265,6 +270,7 @@ class VoiceSession:
             turn_id = spec.turn_id                # the speculative turn stands
         else:
             turn_id = str(uuid.uuid4())
+        self._mark(turn_id, "final")
         await self._send({"type": "transcript.final", "turn_id": turn_id, "text": text, "lang": lang})
         if alive and spec.protected and turn_id == spec.turn_id:
             turn = spec
@@ -280,6 +286,7 @@ class VoiceSession:
         await self._send(msg)
         kind = msg["type"]
         if kind == "turn.begin":
+            self._mark(msg["turn_id"], "begin")
             if not self._listening():
                 await self._set_state("thinking")
         elif kind == "turn.end":
@@ -289,6 +296,7 @@ class VoiceSession:
                     await self._set_state("idle")
 
     async def _on_segment(self, turn: Turn, seg: Segment) -> None:
+        self._mark(turn.turn_id, "segment")
         if self.engines.tts is None:
             if seg.seq == 0:
                 await self.turns.playback_started(turn.turn_id, 0)   # text only: protect now
@@ -313,6 +321,8 @@ class VoiceSession:
         lang = detect_lang(seg.text)
         if lang not in ("es", "en"):
             lang = turn.lang or self.turns.languages.last or "en"
+        if seg.seq == 0:
+            self._mark(turn.turn_id, "tts")
         stop = threading.Event()
         watcher = asyncio.create_task(_set_when(turn.cancel, stop))
         try:
@@ -324,11 +334,41 @@ class VoiceSession:
         # A sentence with nothing to say aloud still goes out (duration 0), so the client's
         # playback.started for it can protect the turn.
         self._audio_sent[turn.turn_id] = self._audio_sent.get(turn.turn_id, 0) + 1
+        if seg.seq == 0:
+            self._mark(turn.turn_id, "audio")
+            self._log_timing(turn.turn_id)
         await self._send({
             "type": "audio.segment", "turn_id": turn.turn_id, "seq": seg.seq, "emotion": seg.emotion,
             "mime": "audio/wav", "audio_b64": base64.b64encode(clip.wav_bytes()).decode("ascii")
             if clip.pcm16 else "", "duration_ms": clip.duration_ms,
             "pause_after_ms": pause_after_ms(seg.emotion)})
+
+    # ------------------------------------------------------------------ timing log
+
+    def _mark(self, turn_id: str, what: str) -> None:
+        self._times.setdefault(turn_id, {}).setdefault(what, time.perf_counter())
+
+    def _log_timing(self, turn_id: str) -> None:
+        """One line per turn: where the time from the end of the user's words went (B7)."""
+        t = self._times.get(turn_id, {})
+        end = self._speech_end_at
+        parts = []
+        if end is not None and "final" in t:
+            parts.append(f"words→final {t['final'] - end:.2f} s")
+        elif "begin" in t:
+            parts.append("speculative start")
+        if "begin" in t and "segment" in t:
+            parts.append(f"LLM first sentence {t['segment'] - t['begin']:.2f} s")
+        if "tts" in t and "audio" in t:
+            parts.append(f"TTS first sentence {t['audio'] - t['tts']:.2f} s")
+        if "segment" in t and "tts" in t:
+            parts.append(f"voice queue {t['tts'] - t['segment']:.2f} s")
+        if end is not None and t["audio"] > end:
+            parts.append(f"words→first audio {t['audio'] - end:.2f} s")
+        log.info("turn %s: %s", turn_id[:8], " · ".join(parts))
+        if len(self._times) > 50:
+            for old in list(self._times)[:-20]:
+                del self._times[old]
 
     # ------------------------------------------------------------------ state
 

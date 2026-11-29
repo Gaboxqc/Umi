@@ -27,7 +27,6 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "backend"))
@@ -43,17 +42,20 @@ class Client:
         self.ws = ws
         self.out = out
         self.queue: asyncio.Queue[dict] = asyncio.Queue()   # audio.segments to play
-        self.speech_end_at: float | None = None
-        self.first_audio: dict[str, float] = {}
-        self.latencies: list[float] = []
-        self.playing: tuple[str, int, str] | None = None     # turn_id, seq, text
+        self.speech_end_at: float | None = None             # when the current clip's words ended
+        self.reply_to: str | None = None                    # turn id of the current clip's final transcript
+        self.at: dict[str, dict[str, float]] = {}           # turn id → first segment / audio / final times
+        self.playing: tuple[str, int, str] | None = None    # turn_id, seq, text
         self.texts: dict[tuple[str, int], str] = {}
         self.stop_playback = asyncio.Event()
         self.ended: dict[str, str] = {}
-        self.done_turns = asyncio.Event()
+        self.timings: list[dict[str, float]] = []
 
     async def send(self, **msg):
         await self.ws.send(json.dumps(msg))
+
+    def _mark(self, tid: str, what: str) -> None:
+        self.at.setdefault(tid, {}).setdefault(what, time.perf_counter())
 
     async def receive(self):
         async for raw in self.ws:
@@ -61,22 +63,21 @@ class Client:
             kind = msg["type"]
             if kind == "audio.segment":
                 tid = msg["turn_id"]
-                if tid not in self.first_audio and self.speech_end_at is not None:
-                    self.first_audio[tid] = time.perf_counter()
-                    took = self.first_audio[tid] - self.speech_end_at
-                    self.latencies.append(took)
-                    print(f"    (first audio {took:.2f} s after your words ended)")
+                self._mark(tid, "audio")
                 if self.ended.get(tid) not in ("cancelled", "interrupted"):
                     await self.queue.put(msg)
-                name = self.out / f"{tid[:8]}_{msg['seq']}_{msg['emotion']}.wav"
                 if msg["audio_b64"]:
+                    name = self.out / f"{tid[:8]}_{msg['seq']}_{msg['emotion']}.wav"
                     name.write_bytes(base64.b64decode(msg["audio_b64"]))
             elif kind == "reply.segment":
+                self._mark(msg["turn_id"], "segment")
                 self.texts[(msg["turn_id"], msg["seq"])] = msg["text"]
                 print(f"  Umi [{msg['emotion']}] {msg['text']}")
             elif kind == "transcript.partial":
                 print(f"  (heard so far: {msg['text']})")
             elif kind == "transcript.final":
+                self._mark(msg["turn_id"], "final")
+                self.reply_to = msg["turn_id"]
                 print(f"  You [{msg['lang']}]: {msg['text']}")
             elif kind == "turn.end":
                 self.ended[msg["turn_id"]] = msg["status"]
@@ -84,11 +85,8 @@ class Client:
                     print(f"  (turn {msg['status']})")
                     if self.playing and self.playing[0] == msg["turn_id"]:
                         self.stop_playback.set()
-                self.done_turns.set()
             elif kind == "error":
                 print(f"  ERROR {msg['code']}: {msg['message']}")
-            elif kind == "state":
-                pass
 
     async def player(self):
         """Plays segments in order: waits their length, then the pause after them."""
@@ -102,7 +100,8 @@ class Client:
             await self.send(type="playback.started", turn_id=tid, seq=seq)
             try:
                 await asyncio.wait_for(self.stop_playback.wait(), msg["duration_ms"] / 1000)
-                continue                                   # stopped: no playback.finished
+                self.playing = None                        # stopped: no playback.finished
+                continue
             except asyncio.TimeoutError:
                 pass
             await self.send(type="playback.finished", turn_id=tid, seq=seq)
@@ -114,6 +113,7 @@ class Client:
         audio = pcm16_to_float(pcm)
         _, end = speech_span(audio)
         end_byte = end * 2
+        self.reply_to, self.speech_end_at = None, None
         start = time.perf_counter()
         sent_barge = False
         for k, i in enumerate(range(0, len(pcm), FRAME_BYTES)):
@@ -130,16 +130,35 @@ class Client:
             if i <= end_byte < i + FRAME_BYTES:
                 self.speech_end_at = time.perf_counter()
 
-    async def wait_quiet(self, timeout: float):
-        """Until she has finished speaking (queue empty, nothing playing) or the timeout."""
+    async def wait_reply(self, timeout: float, *, until_playing: bool = False) -> None:
+        """Until her reply to the clip just played has finished playing (or, with ``until_playing``,
+        has started), it ended without audio, or the timeout."""
         deadline = time.perf_counter() + timeout
-        await asyncio.sleep(1.0)
         while time.perf_counter() < deadline:
-            if self.queue.empty() and self.playing is None and self.first_audio:
-                await asyncio.sleep(1.0)
-                if self.queue.empty() and self.playing is None:
-                    return
-            await asyncio.sleep(0.2)
+            tid = self.reply_to
+            if tid is not None:
+                status = self.ended.get(tid)
+                if until_playing and self.playing and self.playing[0] == tid:
+                    break
+                if status in ("cancelled", "interrupted", "error"):
+                    break
+                if status == "done" and self.queue.empty() and self.playing is None \
+                        and ("audio" in self.at.get(tid, {}) or "segment" not in self.at.get(tid, {})):
+                    break
+            await asyncio.sleep(0.05)
+        tid, end = self.reply_to, self.speech_end_at
+        if tid and end and tid in self.at:
+            t = {k: v - end for k, v in self.at[tid].items()}
+            self.timings.append(t)
+            parts = [f"{name} {t[key]:.2f} s" for key, name in
+                     (("final", "transcript"), ("segment", "first text"), ("audio", "first audio"))
+                     if key in t]
+            print(f"    (after your words: {' · '.join(parts)})")
+
+
+def stats(values: list[float]) -> str:
+    v = sorted(values)
+    return f"median {statistics.median(v):.2f} s, p90 {v[min(len(v) - 1, int(0.9 * len(v)))]:.2f} s"
 
 
 async def main_async(args) -> int:
@@ -156,21 +175,19 @@ async def main_async(args) -> int:
         for n, wav in enumerate(args.wavs):
             print(f"\n> {Path(wav).name}")
             await c.speak(read_wav(Path(wav)), barge_in=args.barge_in and n > 0)
-            if not (args.barge_in and n + 1 < len(args.wavs)):
-                await c.wait_quiet(args.timeout)
+            if args.barge_in and n + 1 < len(args.wavs):
+                await c.wait_reply(args.timeout, until_playing=True)
+                await asyncio.sleep(1.0)                  # talk over her a second in
             else:
-                # barge-in: start the next clip about a second after her first audio
-                for _ in range(int(args.timeout * 10)):
-                    if c.playing:
-                        break
-                    await asyncio.sleep(0.1)
-                await asyncio.sleep(1.0)
-        await c.wait_quiet(args.timeout)
+                await c.wait_reply(args.timeout)
         receiver.cancel(), player.cancel()
-    if c.latencies:
-        lat = sorted(c.latencies)
-        p90 = lat[min(len(lat) - 1, int(0.9 * len(lat)))]
-        print(f"\nVoice-to-voice: median {statistics.median(lat):.2f} s, p90 {p90:.2f} s over {len(lat)} turns")
+    audio = [t["audio"] for t in c.timings if "audio" in t]
+    if audio:
+        print(f"\nVoice-to-voice (end of your words → her first audio): {stats(audio)} over {len(audio)} turns")
+        for key, name in (("final", "transcript.final"), ("segment", "first reply.segment")):
+            vals = [t[key] for t in c.timings if key in t]
+            if vals:
+                print(f"  {name}: {stats(vals)}")
     print(f"Her audio is in {out}")
     return 0
 
