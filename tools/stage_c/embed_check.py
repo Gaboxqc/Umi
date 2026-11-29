@@ -153,6 +153,54 @@ DIFFERENT = [
 ]
 
 
+# Everyday messages with no particular topic: their mean embedding is the "query centre" used to
+# center similarities (cosine between centered vectors), which spreads out squashed scores.
+ANCHORS = [
+    "Hola", "¿Qué haces?", "Buenos días", "Estoy aburrido", "¿Cómo estás?", "Ya volví",
+    "Hoy fue un día normal", "¿Me cuentas algo?", "Tengo hambre", "Buenas noches",
+    "Hi", "What are you up to?", "Good morning", "I'm back", "How was your day?",
+    "Nothing much today", "Tell me something", "I'm tired", "Let's talk", "Good night",
+]
+
+
+def best_threshold(pos: list[float], neg: list[float]) -> tuple[float, int, int]:
+    """The floor that gets the most right: right facts at or above it, never-said best hits below.
+    Returns (floor, positives kept, negatives rejected)."""
+    best = (0.0, 0, -1, -1)
+    for t in sorted(set(pos) | set(neg)) + [max(pos + neg) + 1e-6]:
+        kept, rejected = sum(p >= t for p in pos), sum(n < t for n in neg)
+        if kept + rejected > best[1] + best[2] or (kept + rejected == best[1] + best[2] and kept > best[1]):
+            best = (t, kept, rejected, 0)
+    return round(best[0], 3), best[1], best[2]
+
+
+def scoring(fact_vecs: np.ndarray, query_vecs: np.ndarray, never_vecs: np.ndarray, wants: list[int],
+            anchor_vecs: np.ndarray) -> dict:
+    """Recall and floor separation for three ways to score a message against the stored facts."""
+    def norm(x):
+        return x / np.linalg.norm(x, axis=-1, keepdims=True)
+    fc = norm(fact_vecs - fact_vecs.mean(0))
+    qmean = anchor_vecs.mean(0)
+    ways = {
+        "raw": (query_vecs @ fact_vecs.T, never_vecs @ fact_vecs.T),
+        "centered": (norm(query_vecs - qmean) @ fc.T, norm(never_vecs - qmean) @ fc.T),
+    }
+    raw_q, raw_n = ways["raw"]
+    z = lambda m: (m - m.mean(1, keepdims=True)) / m.std(1, keepdims=True)
+    ways["z"] = (z(raw_q), z(raw_n))
+    out = {}
+    for name, (qs, ns) in ways.items():
+        pos = [float(qs[i, w]) for i, w in enumerate(wants)]
+        neg = [float(r.max()) for r in ns]
+        top1 = sum(int(qs[i].argmax()) == w for i, w in enumerate(wants))
+        t, kept, rejected = best_threshold(pos, neg)
+        out[name] = {"top1": f"{top1}/{len(wants)}", "floor": t,
+                     "floor_keeps": f"{kept}/{len(pos)}", "floor_rejects": f"{rejected}/{len(neg)}",
+                     "right_min": round(min(pos), 3), "right_median": round(statistics.median(pos), 3),
+                     "never_max": round(max(neg), 3), "never_median": round(statistics.median(neg), 3)}
+    return out
+
+
 def nvidia_used_mb() -> int | None:
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
@@ -216,6 +264,9 @@ def check(name: str, device: str, models_dir: Path) -> dict:
     gc.collect()
     if device == "cuda":
         torch.cuda.init()
+        a = torch.ones(256, 256, device="cuda", dtype=torch.float16)
+        _ = (a @ a).sum().item()               # load cuBLAS first: the core already has it loaded
+        del a, _
         torch.cuda.synchronize()
         torch.cuda.reset_peak_memory_stats()
     smi0, rss0, alloc0 = nvidia_used_mb(), rss_mb(), torch.cuda.memory_allocated() if device == "cuda" else 0
@@ -245,6 +296,11 @@ def check(name: str, device: str, models_dir: Path) -> dict:
     for lang, text in NEVER_SAID:
         sims = facts @ emb.embed([qp + text])[0]
         never.append((float(sims.max()), text, FACTS[int(sims.argmax())]))
+
+    query_vecs = np.stack([emb.embed([qp + t])[0] for _, t, _ in QUERIES])
+    never_vecs = np.stack([emb.embed([qp + t])[0] for _, t in NEVER_SAID])
+    anchor_vecs = emb.embed([qp + t for t in ANCHORS])
+    scores = scoring(facts, query_vecs, never_vecs, [w for _, _, w in QUERIES], anchor_vecs)
 
     def pair_sims(pairs):
         out = []
@@ -293,6 +349,7 @@ def check(name: str, device: str, models_dir: Path) -> dict:
         "different_pairs": {"max": max(diff), "values": diff},
         "query_ms": {"median": round(statistics.median(times), 1), "p90": round(sorted(times)[44], 1)},
         "search_5000_facts_ms": round(search_5000_ms, 2),
+        "scoring": scores,
         "misses": hits,
         "never_said": [{"message": t, "best": f, "sim": round(s, 3)} for s, t, f in sorted(never, reverse=True)],
     }
@@ -331,6 +388,10 @@ def main() -> int:
         print(f"  same-fact pairs min {r['same_pairs']['min']} · different pairs max {r['different_pairs']['max']}")
         print(f"  per message: {r['query_ms']['median']} ms median (p90 {r['query_ms']['p90']}) · "
               f"search 5000 facts {r['search_5000_facts_ms']} ms")
+        for way, v in r["scoring"].items():
+            print(f"  {way:>8}: top-1 {v['top1']} · best floor {v['floor']} keeps {v['floor_keeps']} right facts, "
+                  f"rejects {v['floor_rejects']} never-said (right min {v['right_min']}, median "
+                  f"{v['right_median']} · never-said max {v['never_max']}, median {v['never_median']})")
         for m in r["misses"]:
             print(f"    miss: {m['message']!r} → {m['got']!r} (wanted rank {m['rank']})")
     stamp = time.strftime("%Y%m%d-%H%M%S")
