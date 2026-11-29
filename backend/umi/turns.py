@@ -34,6 +34,7 @@ Interpretations of the rules that the contract doesn't spell out are logged in d
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -42,6 +43,8 @@ from typing import Awaitable, Callable
 from umi.engines.llm import LLMError
 from umi.language import LanguageTracker
 from umi.reply_parser import Segment, ReplyParser
+
+log = logging.getLogger("umi")
 
 LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
 
@@ -355,11 +358,13 @@ class TurnManager:
         if turn.cancel.is_set():  # cancelled before the task got to run
             return
         messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang)
-        parser = ReplyParser()
+        parser = ReplyParser(split_sentences=self.split_sentences)
+        raw: list[str] = []
         await self._emit({"type": "turn.begin", "turn_id": turn.turn_id, "source": turn.source})
         try:
             async for chunk in self.llm.stream_chat(messages, grammar=self.grammar,
                                                     max_tokens=self.max_tokens, cancel=turn.cancel):
+                raw.append(chunk)
                 for seg in parser.feed(chunk):
                     if turn.cancel.is_set():
                         break
@@ -376,6 +381,9 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             turn.remember, turn.tools = end.remember, end.tools
+            if not end.valid:   # B7: format slips seen in the core; keep the evidence
+                log.warning("turn %s reply broke the format (%s): user %r · raw %r", turn.turn_id[:8],
+                            ", ".join(sorted(end.issue_codes)), turn.content[:160], "".join(raw)[:800])
             turn.generation_done = True
             turn.status = DONE
             await self._send_end(turn, DONE)

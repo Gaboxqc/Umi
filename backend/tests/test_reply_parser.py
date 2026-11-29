@@ -9,7 +9,7 @@ from umi.reply_parser import (  # backend/ is on sys.path via conftest.py
     BAD_META, BAD_SEPARATOR, BAD_TAG, CURLY_QUOTES, EMOTIONS, EMPTY_SEGMENT, EXTRA_SPEECH_LINE,
     FORBIDDEN_CHAR, META_BEFORE_SPEECH, NO_SEGMENTS, SPACE_AFTER_TAG, STRAY_THINK_CLOSE,
     TEXT_OUTSIDE_TAGS, THINK_BLOCK, TOO_MANY_SEGMENTS, UNCLOSED_QUOTE, UNCLOSED_THINK,
-    UNKNOWN_EMOTION, UNKNOWN_META, UNQUOTED_TEXT, ReplyParser, parse_reply,
+    STRAY_LEAD, UNKNOWN_EMOTION, UNKNOWN_META, UNQUOTED_TEXT, ReplyParser, parse_reply,
 )
 
 CONTRACT_EXAMPLE = ('[happy]"¡Por fin volviste!" [teasing]"¿Me trajiste algo de comer?"\n'
@@ -441,3 +441,48 @@ def test_split_is_off_by_default():
     p.feed('[happy]"That is great. I knew it!"')
     p.close()
     assert [s.text for s in p.segments] == ["That is great. I knew it!"]
+
+
+# --------------------------------------------------------------------------- B7 slips seen in the core
+
+def test_colon_and_apostrophe_openers_are_stray():
+    r = parse_reply('[excited]":¡Wow, tres partidas!" [happy]"\'¿Vas a celebrarlo?"')
+    assert [s.text for s in r.all_segments] == ["¡Wow, tres partidas!", "¿Vas a celebrarlo?"]
+    assert STRAY_LEAD in r.issue_codes
+
+
+def test_a_lone_colon_says_nothing():
+    r = parse_reply('[excited]":"')
+    assert r.all_segments == [] and NO_SEGMENTS in r.issue_codes
+
+
+def test_literal_backslash_n_is_not_spoken():
+    r = parse_reply('[happy]"\\n\\n¡Ya quiero ver tus caras felices!"')
+    assert [s.text for s in r.all_segments] == ["¡Ya quiero ver tus caras felices!"]
+    assert not r.valid
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_remember_notes_inside_a_segment_are_never_spoken(split):
+    text = ('[happy]"¿Qué juego es ese? ¡Cuéntame todo! #remember: Gabox won three games. '
+            '#remember: Today is Sunday. The time is 11:47." [sad]"Bueno."')
+    p = ReplyParser(split_sentences=split)
+    for i in range(0, len(text), 3):
+        p.feed(text[i:i + 3])
+    r = p.close()
+    spoken = " ".join(s.text for s in p.segments)
+    assert "remember" not in spoken and "Sunday" not in spoken and "11:47" not in spoken
+    assert spoken.startswith("¿Qué juego es ese?") and spoken.endswith("Bueno.")
+    assert r.remember == []          # only proper # lines are stored
+    assert BAD_META in r.issue_codes
+
+
+def test_grammar_bans_hash_backslash_and_stray_openers():
+    from umi.prompt import load_grammar
+
+    g = load_grammar()
+    text_rule = next(line for line in g.splitlines() if line.startswith("text "))
+    first_rule = next(line for line in g.splitlines() if line.startswith("first "))
+    assert "\\\\#]" in text_rule
+    for ch in ":'>!?#":
+        assert ch in first_rule.split("[^", 1)[1]

@@ -540,3 +540,27 @@ def test_close_stops_everything():
 
 def test_interruption_prefix_text():
     assert interruption_prefix("saw a dog") == '(You were interrupted while saying: "saw a dog") '
+
+
+def test_split_sentences_speaks_a_two_sentence_segment_as_two():
+    h = Harness('[excited]"Three in a row! You are a real winner." [happy]"Nice."', split_sentences=True)
+
+    async def go():
+        await h.tm.user_text("I won three games in a row", "t1")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert h.spoken == ["Three in a row!", "You are a real winner.", "Nice."]
+    assert [e["seq"] for e in h.of("reply.segment")] == [0, 1, 2]
+
+
+def test_broken_format_is_logged_with_the_raw_reply(caplog):
+    h = Harness('[happy]":Hola, ¿cómo estás?"')
+
+    async def go():
+        await h.tm.user_text("hola", "t1")
+        await h.tm.wait_idle()
+
+    with caplog.at_level("WARNING", logger="umi"):
+        run(go())
+    assert "broke the format (stray_lead)" in caplog.text and "[happy]" in caplog.text

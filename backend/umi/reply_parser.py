@@ -63,7 +63,7 @@ BAD_META = "bad_meta"                      # malformed #remember / #tool line
 UNKNOWN_META = "unknown_meta"              # a # line with another key (dropped)
 TOO_MANY_SEGMENTS = "too_many_segments"    # more than MAX_SEGMENTS segments (all still spoken)
 NO_SEGMENTS = "no_segments"                # nothing to say at all
-STRAY_LEAD = "stray_lead"                  # ">", "." or "," in front of the text, or "!"/"?" for "¡"/"¿" (fixed)
+STRAY_LEAD = "stray_lead"                  # ">", ":", "'", "." or "," in front of the text, or "!"/"?" for "¡"/"¿" (fixed)
 
 INFO_CODES = frozenset({THINK_BLOCK})
 
@@ -74,7 +74,11 @@ _ABBREVIATIONS = {"sr.", "sra.", "srta.", "dr.", "dra.", "mr.", "mrs.", "ms.", "
 _FORBIDDEN = re.compile(r'["\[\]\n]')
 # Seen on the PC (B5) with the grammar on: [affectionate]">¡Estaba segura...", [excited]"!Eso es..."
 # and [affectionate]".Te vi brillar...". A lone "." or "," before a word goes; "..." stays.
-_STRAY_LEAD = re.compile(r"^(?:[>|*]+\s*|[.,](?=[^\W\d_]))")
+# B7 in the core: ":¡Wow...", "'¡Eso es..." and a reply that was only ":".
+_STRAY_LEAD = re.compile(r"^(?:[>|*:;'`´]+\s*|[.,](?=[^\W\d_]))")
+# B7: the model sometimes writes "\n" as two characters, or its #remember lines inside the quote.
+_LITERAL_ESCAPE = re.compile(r"\\[ntr]")
+_INLINE_META = re.compile(r"\s*#\s*(?:remember|tool)\s*:", re.IGNORECASE)
 _WRONG_OPENER = re.compile(r"^([!?])(?=\w)")
 _META_STRICT = re.compile(r"^#(remember|tool): (.+)$")
 _META_LOOSE = re.compile(r"^#\s*([A-Za-z_]+)\s*:\s*(.*)$")
@@ -207,6 +211,7 @@ class ReplyParser:
     def __init__(self, split_sentences: bool = False) -> None:
         self.split_sentences = split_sentences
         self._splits = 0               # extra segments made by split_sentences
+        self._quote_meta = False       # this quote turned into #remember notes: drop the rest
         self.issues: list[Issue] = []
         self.segments: list[Segment] = []
         self.remember: list[str] = []
@@ -353,6 +358,7 @@ class ReplyParser:
         if ch != '"':
             self._issue(CURLY_QUOTES)
         self._close_quote = _OPEN_QUOTES[ch]
+        self._quote_meta = False
         self._tag_emotion, self._tag_raw = emotion, tag
         self._state, self._buf = _QUOTE, ""
 
@@ -440,6 +446,16 @@ class ReplyParser:
         # Loose fallback text can hold characters a segment may not ('"', '[', ']'). Drop them so
         # every segment can be written back into history in valid reply format.
         text = _FORBIDDEN.sub("", text).strip()
+        if _LITERAL_ESCAPE.search(text):
+            self._issue(FORBIDDEN_CHAR, "literal \\n")
+            text = re.sub(r"\s+", " ", _LITERAL_ESCAPE.sub(" ", text)).strip()
+        if self._quote_meta and self._state == _QUOTE:
+            return False   # the rest of a quote that turned into #remember notes
+        if (meta := _INLINE_META.search(text)):
+            # Never speak memory notes. They aren't stored either: only proper # lines are.
+            self._issue(BAD_META, "metadata inside a segment: " + text[meta.start():][:40])
+            text = text[:meta.start()].strip()
+            self._quote_meta = self._state == _QUOTE
         fixed = text
         while (stripped := _STRAY_LEAD.sub("", fixed)) != fixed:    # ">." in a row, too
             fixed = stripped
