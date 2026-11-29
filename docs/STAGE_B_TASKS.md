@@ -17,10 +17,10 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 ## B0. Choose the hearing models
 
-- [ ] Pick the speech-to-text model *(to decide)*: Spanish and English, gives a language code per
-      utterance (turn rule 7 uses it), runs on the GPU next to the 9B. Check its license.
-- [ ] Pick the voice-activity detector *(to decide)*: works on 20 ms PCM16 16 kHz frames (contract
-      section 3).
+- [x] Pick the speech-to-text model: **Whisper small** (MIT) through faster-whisper on the GPU, int8_float16.
+      Gabox confirmed on 2026-11-29 after B4-B7 ran on it.
+- [x] Pick the voice-activity detector: **Silero VAD v6** (ONNX, MIT) on the CPU, about 2 MB. Gabox OK'd
+      the CPU on 2026-11-29 (hard rule 2).
 - [x] Measure the VRAM of each with the 9B loaded.
 
 **Done when:** both choices and their VRAM are in `docs/DECISIONS.md`, and the 9B, STT, VAD and a
@@ -145,8 +145,8 @@ events fire on the right frames.
 
 ## B8. Gate review
 
-- [ ] Compare against the gate below and log the decision in `docs/DECISIONS.md`.
-- [ ] If it passed: set "Current stage" in `CLAUDE.md` to Stage C and ask for `docs/STAGE_C_TASKS.md`.
+- [x] Compare against the gate below and log the decision in `docs/DECISIONS.md`. (Passed 2026-11-29.)
+- [x] If it passed: set "Current stage" in `CLAUDE.md` to Stage C and ask for `docs/STAGE_C_TASKS.md`.
 - [ ] If it failed: write down which checks failed and what to try next. Don't start Stage C.
 
 ---
@@ -160,4 +160,4 @@ events fire on the right frames.
 | Stage A brain gates | still pass with the turn manager (format, emotions, language, persona, probes) |
 | Barge-in | she stops within one sentence, and history keeps only what she actually said |
 | Cancelled turns | never write memory or run a tool |
-| Your rating | voice sounds like Umi, emotions are audible, Spanish and English both natural: each 4/5 or more *(to decide: exact questions)* |
+| Your rating | voice sounds like Umi, emotions are audible, Spanish and English both natural: each 4/5 or more |
