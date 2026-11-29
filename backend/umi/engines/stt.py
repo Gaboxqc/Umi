@@ -8,6 +8,9 @@ utterance, so Whisper's own VAD filter stays off.
     t = stt.transcribe(event.audio)             # contract interface: 16 kHz PCM16 in
     t.text, t.lang, t.confidence                # "¿Ya comiste?", "es", 0.83
 
+Timestamps stay on: with ``without_timestamps=True`` small looped on a clipped line that it gets
+right with them (PC, B4). A loop that still gets through comes back as empty text.
+
 Language (turn rule 7): Umi speaks Spanish and English only. Whisper sometimes hears a short
 Spanish line as Portuguese or Italian; then the line is transcribed again as whichever of Spanish
 and English Whisper rated higher. ``lang`` is ``"?"`` only when nothing was said.
@@ -21,6 +24,7 @@ import math
 import os
 import re
 import threading
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +33,11 @@ from umi.settings import STTSettings
 SAMPLE_RATE = 16000
 LANGS = ("es", "en")
 MIN_AUDIO_MS = 100              # shorter than this is not worth a model call
+# Decoding temperatures: greedy first; faster-whisper retries hotter when a pass looks like a loop
+# (compression ratio over 2.4) or is unlikely. Without the retries, small once looped "No, no, no, ..."
+# for 447 characters on a clipped Spanish line (PC, B4).
+TEMPERATURES = (0.0, 0.2, 0.4, 0.6)
+LOOP_RATIO = 2.4                # gzip ratio above which text is a repetition loop (Whisper's own test)
 
 # Lines Whisper writes on silence or noise (its training data was full of video credits). Only whole
 # transcripts that match are dropped; a real "gracias" or "thank you" is kept. A guess to grow in B7.
@@ -73,6 +82,12 @@ def pcm16_to_float(pcm16: bytes, sample_rate: int = SAMPLE_RATE):
         n = max(1, round(len(audio) * SAMPLE_RATE / sample_rate))
         audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
     return audio
+
+
+def is_loop(text: str) -> bool:
+    """Whisper stuck repeating itself: the text compresses far better than speech does."""
+    data = text.encode("utf-8")
+    return len(data) > 40 and len(data) / len(zlib.compress(data)) > LOOP_RATIO
 
 
 def is_hallucination(text: str) -> bool:
@@ -124,7 +139,7 @@ class WhisperSTT:
                 segments, _ = self._run(audio, lang)
             kept = [s for s in segments if s.text.strip()]   # the decoding happens here
         text = " ".join(s.text.strip() for s in kept).strip()
-        if not text or is_hallucination(text):
+        if not text or is_hallucination(text) or is_loop(text):
             return Transcript("", "?", 0.0, lang_p, duration_ms)
         confidence = math.exp(sum(s.avg_logprob for s in kept) / len(kept))
         return Transcript(text, lang, round(min(1.0, confidence), 3), round(lang_p, 3), duration_ms)
@@ -134,7 +149,7 @@ class WhisperSTT:
         decodes when read, so a pass in the wrong language costs only the detection."""
         s = self.settings
         segments, info = self._model.transcribe(
-            audio, language=language, beam_size=s.beam_size, temperature=0.0,
-            condition_on_previous_text=False, without_timestamps=True, vad_filter=False,
+            audio, language=language, beam_size=s.beam_size, temperature=list(TEMPERATURES),
+            condition_on_previous_text=False, without_timestamps=False, vad_filter=False,
             hotwords=s.hotwords or None)
         return segments, info

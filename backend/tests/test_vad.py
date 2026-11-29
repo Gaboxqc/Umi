@@ -118,6 +118,22 @@ def test_hysteresis_keeps_speech_going_between_the_thresholds():
     assert run(vad, quiet(40 * W)) == []
 
 
+def test_a_soft_onset_is_dated_back():
+    # quiet, then 5 windows rising through 0.45-0.57 (a soft "Ho-"), then sure speech
+    model = LoudIsSpeech({i: 0.05 for i in range(20)} | {20 + i: 0.5 for i in range(5)}
+                         | {25 + i: 0.9 for i in range(20)})
+    vad, _ = make(model=model)
+    events = run(vad, quiet(45 * W) + quiet(1200))
+    start, end = events[0], events[-1]
+    assert start.start_ms == round(20 * W)                # not 25 * W, where 0.6 was reached
+    assert end.audio_ms == pytest.approx((5 + 25) * W + 6 * W, abs=W)   # 200 ms before the onset
+    # a window under neg_threshold breaks the lookback
+    model = LoudIsSpeech({i: 0.05 for i in range(20)} | {20: 0.5, 21: 0.3, 22: 0.5}
+                         | {23 + i: 0.9 for i in range(20)})
+    vad, _ = make(model=model)
+    assert run(vad, quiet(43 * W))[0].start_ms == round(22 * W)
+
+
 def test_long_talk_is_cut_at_max_utterance():
     vad, _ = make(max_utterance_s=2.0)
     events = run(vad, tone(3000) + quiet(1200))

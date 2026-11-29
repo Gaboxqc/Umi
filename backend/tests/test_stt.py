@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from umi.engines.stt import SAMPLE_RATE, Transcript, WhisperSTT, is_hallucination, pcm16_to_float
+from umi.engines.stt import SAMPLE_RATE, Transcript, WhisperSTT, is_hallucination, is_loop, pcm16_to_float
 from umi.settings import STTSettings
 
 
@@ -55,6 +55,7 @@ def test_transcribe_returns_text_language_and_confidence():
     call = model.calls[-1]
     assert call["language"] is None and call["beam_size"] == 1 and call["vad_filter"] is False
     assert call["hotwords"] == "Umi" and call["condition_on_previous_text"] is False
+    assert call["without_timestamps"] is False and call["temperature"][0] == 0.0  # see the loop test
 
 
 def test_warmup_runs_once_at_load():
@@ -95,6 +96,14 @@ def test_silence_and_hallucinations_come_back_empty():
         stt, _ = make(model, warmup=False)
         t = stt.transcribe(speech())
         assert (t.text, t.lang, t.confidence) == ("", "?", 0.0)
+
+
+def test_a_repetition_loop_comes_back_empty():
+    loop = " " + "No, " * 110                               # the 447-character loop seen on the PC
+    stt, _ = make(FakeWhisper(texts={"es": [loop]}), warmup=False)
+    assert stt.transcribe(speech()).text == ""
+    assert not is_loop("No, no, no.") and not is_loop("Hoy gané tres partidas seguidas y estoy muy contento.")
+    assert not is_loop("Hey Umi, how was your day? Can you remind me to call my mom tonight?")
 
 
 def test_real_thanks_is_kept():

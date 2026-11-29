@@ -21,7 +21,10 @@ Events, in the order they come (turn rules 3 and 4):
   utterance, including the parts before any pause.
 
 Speech starts at ``threshold`` and goes on while the probability stays at ``neg_threshold`` or above
-(hysteresis, as in OpenAmika's dialog loop), so a word ending near 0.5 doesn't flicker.
+(hysteresis, as in OpenAmika's dialog loop), so a word ending near 0.5 doesn't flicker. A soft onset
+is dated back the same way: the utterance starts at the first of the windows at ``neg_threshold`` or
+above that led up to the start (on the PC, one Spanish line rose 0.44 → 0.57 for 160 ms before 0.6,
+and cutting there lost its first syllable).
 """
 from __future__ import annotations
 
@@ -38,6 +41,7 @@ WINDOW = 512                    # Silero at 16 kHz scores fixed 512-sample windo
 WINDOW_BYTES = WINDOW * 2
 WINDOW_MS = WINDOW * 1000 / SAMPLE_RATE   # 32 ms
 CONTEXT = 64                    # samples of the previous window Silero v5+ wants in front
+ONSET_LOOKBACK = 16             # windows (~0.5 s) a soft onset can be dated back over
 
 SPEECH_START, SPEECH_PAUSE, SPEECH_END = "speech_start", "speech_pause", "speech_end"
 
@@ -116,7 +120,9 @@ class SileroVAD:
         """Forget the current utterance (mic turned off, or a new connection)."""
         self._leftover = bytearray()
         self._windows = 0                          # windows scored so far (stream clock)
-        self._idle: deque[bytes] = deque(maxlen=self._pre_windows + self._min_windows)
+        # (window, probability) pairs while idle: pre-speech audio and the onset lookback
+        self._idle: deque[tuple[bytes, float]] = deque(
+            maxlen=self._pre_windows + self._min_windows + ONSET_LOOKBACK)
         self._run = 0                              # consecutive speech windows while idle
         self._utterance: list[bytes] | None = None
         self._start_ms = 0
@@ -164,17 +170,21 @@ class SileroVAD:
         self._windows += 1
         s = self.settings
         if self._utterance is None:
-            self._idle.append(raw)
+            self._idle.append((raw, prob))
             if prob < s.threshold:
                 self._run = 0
                 return None
             self._run += 1
             if self._run < self._min_windows:
                 return None
-            # Speech: the utterance starts with the pre-speech audio and the speech run so far.
-            self._utterance = list(self._idle)
+            # Speech. Date the onset back over the soft windows that led up to the run, then keep
+            # pre_speech_ms of audio before it.
+            onset = len(self._idle) - self._run
+            while onset > 0 and self._idle[onset - 1][1] >= s.neg_threshold:
+                onset -= 1
+            self._utterance = [w for w, _ in list(self._idle)[max(0, onset - self._pre_windows):]]
+            self._start_ms = self._ms(self._windows - (len(self._idle) - onset))
             self._idle.clear()
-            self._start_ms = self._ms(self._windows - self._run)
             self._last_speech = len(self._utterance) - 1
             self._silence, self._paused, self._run = 0, False, 0
             return VadEvent(SPEECH_START, self._ms(self._windows), self._start_ms)
