@@ -28,18 +28,17 @@ reserve for TTS fit the ~11 GB budget on paper.
 
 ## B1. LLM engine (production code)
 
-- [ ] `backend/umi/engines/llm.py`: the `LLM` interface from contract section 6, as a streaming client
+- [x] `backend/umi/engines/llm.py`: the `LLM` interface from contract section 6, as a streaming client
       to llama-server. Sends `chat_template_kwargs: {"enable_thinking": false}` and the grammar per
       request, strips `<think>` defensively, and stops when `cancel` is set.
-- [ ] Settings for the server URL, temperature (0.8), top_p (0.95) and max tokens.
-- [ ] Tests against `tools/stage_a/mock_llama_server.py` (streaming, cancel, server error).
+- [x] Settings for the server URL, temperature (0.8), top_p (0.95) and max tokens.
+- [x] Tests against `tools/stage_a/mock_llama_server.py` (streaming, cancel, server error).
 
 **Done when:** `python -m pytest backend\tests -q` passes, and a script streams a real reply through
 `ReplyParser` segment by segment.
 
-> Status 2026-11-29: code and tests done in the cloud (`backend/umi/engines/llm.py`, `settings.py`,
-> `backend/tests/test_llm.py`). Left: on the PC, `python tools\stage_b\stream_reply.py "Hola Umi, ¿cómo estás?"`
-> with llama-server running, plus `--cancel-after 1` (check the server log shows the generation stopping).
+> Done 2026-11-29: passed on the PC (real replies stream segment by segment; cancel stops llama-server
+> at ~40 tokens). Numbers in `docs/DECISIONS.md`.
 
 ## B2. Turn manager
 
@@ -60,6 +59,8 @@ the turn manager's prompt building.
 > done; the persona test now builds its requests with `umi.turns.build_request` (byte-identical requests
 > on the mock). OpenAmika's `PROTOCOL.md` was read; its design was followed, no code copied. Left: on the
 > PC, `python tools\stage_a\persona_test.py --scenarios all --runs 2 --label qwen35-9b-b2`.
+> First run: every gate passes except probes 21/22 (one `teasing` on "nada me sale bien"); see
+> `docs/DECISIONS.md`. Checking how often it happens before deciding on a fix.
 
 ## B3. Voice (Qwen3-TTS 0.6B)
 

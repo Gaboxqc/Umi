@@ -144,10 +144,24 @@ def test_connection_refused_raises_llm_error():
         port = s.getsockname()[1]
 
     async def go():
-        async with LlamaServerLLM(LLMSettings(url=f"http://127.0.0.1:{port}", connect_timeout_s=2)) as llm:
+        async with LlamaServerLLM(LLMSettings(url=f"http://127.0.0.1:{port}", connect_timeout_s=1)) as llm:
             await collect(llm)
 
+    # Linux refuses at once; Windows retries for ~2 s, so there the 1 s connect timeout fires.
+    # Both must read as "can't reach".
     with pytest.raises(LLMError, match="Can't reach"):
+        run(go())
+
+
+def test_connect_timeout_reads_as_cant_reach():
+    def handler(request):
+        raise httpx.ConnectTimeout("slow", request=request)
+
+    async def go():
+        async with LlamaServerLLM(transport=httpx.MockTransport(handler)) as llm:
+            await collect(llm)
+
+    with pytest.raises(LLMError, match="Can't reach.*connect timed out"):
         run(go())
 
 

@@ -85,6 +85,11 @@ class LlamaServerLLM:
             try:
                 request = self._client.build_request("POST", CHAT_PATH, json=payload)
                 response = await _until_cancel(self._client.send(request, stream=True), cancelled)
+            except httpx.ConnectTimeout:
+                # Windows retries a refused localhost connection for ~2 s, so a stopped server can
+                # look like a timeout rather than a refusal.
+                raise LLMError(f"Can't reach llama-server at {self.settings.url} (connect timed out "
+                               f"after {self.settings.connect_timeout_s:.0f} s). Is it running?") from None
             except httpx.TimeoutException as err:
                 raise LLMError(f"llama-server at {self.settings.url} timed out ({err!r})") from None
             except httpx.HTTPError as err:
