@@ -1,7 +1,7 @@
 """A fake llama.cpp server for checking the Stage A harness without a GPU or a model.
 
 It answers /health, /v1/models, /tokenize and streaming /v1/chat/completions with canned replies in
-Sakura's reply format (and one deliberately malformed reply, so the checks have something to catch).
+Umi's reply format (and one deliberately malformed reply, so the checks have something to catch).
 It is not a model: probes like memory recall will fail on purpose.
 
     python tools\\stage_a\\mock_llama_server.py --port 8099
@@ -50,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._json({"status": "ok"})
         elif self.path == "/v1/models":
-            self._json({"data": [{"id": "mock-sakura.gguf"}]})
+            self._json({"data": [{"id": "mock-umi.gguf"}]})
         else:
             self._json({"error": "not found"}, 404)
 

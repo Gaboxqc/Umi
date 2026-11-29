@@ -1,4 +1,4 @@
-# Sakura reply format (docs/CONTRACTS.md, section 2), for llama.cpp's grammar sampler.
+# Umi reply format (docs/CONTRACTS.md, section 2), for llama.cpp's grammar sampler.
 # One spoken line of 1-4 segments, then optional "#remember:" / "#tool:" lines.
 
 root     ::= speech meta*

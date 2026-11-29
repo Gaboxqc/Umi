@@ -1,4 +1,4 @@
-# Sakura
+# Umi
 
 A fully offline anime AI companion for one Windows PC (personal use).
 

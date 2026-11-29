@@ -1,3 +1,3 @@
-"""Sakura core."""
+"""Umi core."""
 
 CONTRACT_VERSION = "0.1"

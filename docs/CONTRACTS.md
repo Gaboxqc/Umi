@@ -1,6 +1,6 @@
-# Sakura contracts (v0.1)
+# Umi contracts (v0.1)
 
-These are the fixed formats every part of Sakura agrees on. Change this file first, then the code,
+These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
 
 1. Emotions and avatar states
@@ -32,7 +32,7 @@ avatar's expression and motion and the voice's tone.
 
 - Unknown or missing emotion → `neutral`. Never crash on a bad tag.
 - The OpenAmika column lets `reference/OpenAmika` banks (and a placeholder model that uses them)
-  play Sakura's emotions until Sakura's own `banks.json` exists.
+  play Umi's emotions until Umi's own `banks.json` exists.
 
 **Avatar states** (not emotions, set by the core): `idle`, `listening`, `thinking`, `speaking`, `sleeping`.
 

@@ -1,9 +1,9 @@
-# Sakura: local AI companion (personal use)
+# Umi: local AI companion (personal use)
 
-Sakura is a fully offline anime AI companion for one Windows PC. She talks, listens, remembers,
+Umi is a fully offline anime AI companion for one Windows PC. She talks, listens, remembers,
 reacts with a Live2D avatar, and lives on the desktop. It is a new project started on 2026-11-28
 (FastAPI + WebSockets backend, React + Tauri frontend later) and ports selected parts of
-OpenAmika (MIT). Lessons from the earlier Sakura-chan attempt are kept under "Known gotchas".
+OpenAmika (MIT). Lessons from the earlier companion attempt are kept under "Known gotchas".
 
 - Full spec: `docs/BUILD_SPEC.md` (read the section you need; don't load all of it every time)
 - Contracts (source of truth for formats and messages): `docs/CONTRACTS.md`
@@ -14,7 +14,7 @@ OpenAmika (MIT). Lessons from the earlier Sakura-chan attempt are kept under "Kn
 **Stage A: Prove the brain.** Task list: `docs/STAGE_A_TASKS.md`.
 Update this line when a stage gate passes (A → B → C → D → E).
 
-Stages are lettered A–E. The old Sakura-chan "Phases 1–12" are history; never mix the two.
+Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; never mix the two.
 
 ## Hard rules
 
@@ -29,7 +29,7 @@ Stages are lettered A–E. The old Sakura-chan "Phases 1–12" are history; neve
    from it. When porting, copy into `backend/` and start the file with:
    `# Adapted from OpenAmika <original path> (MIT, (c) 2026 MekaHime Inc.)`
    Bring the matching tests from `reference/OpenAmika/tests/` and keep `THIRD_PARTY_NOTICES.md` current.
-6. **No borrowed identities.** Never put Amika's or Hana's names, art or voice into Sakura's code,
+6. **No borrowed identities.** Never put Amika's or Hana's names, art or voice into Umi's code,
    prompts or committed assets. A placeholder avatar may live in `avatar/placeholder/` (gitignored).
 7. **Prompts use `{{placeholders}}` filled with `str.replace`**, never `str.format()`: prompts
    contain JSON-like braces.
@@ -42,8 +42,8 @@ Stages are lettered A–E. The old Sakura-chan "Phases 1–12" are history; neve
 backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx
   prompts/               Character card, system prompt template, reply grammar
-  sakura/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
-  sakura/                Modules (reply parser, turn manager, engines...) as stages need them
+  umi/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
+  umi/                Modules (reply parser, turn manager, engines...) as stages need them
   tests/                 pytest (conftest.py puts backend/ on the import path)
 frontend/                Empty until a stage needs it; React + Tailwind + Framer Motion, packaged with Tauri
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
@@ -73,7 +73,7 @@ python tools\stage_a\mock_llama_server.py --port 8099
 python tools\stage_a\persona_test.py --server http://127.0.0.1:8099 --scenarios smoke
 
 # Backend core (from the repo root, venv active)
-python -m uvicorn sakura.app:app --app-dir backend --port 8765
+python -m uvicorn umi.app:app --app-dir backend --port 8765
 # check: http://127.0.0.1:8765/health
 
 # Tests
@@ -92,7 +92,7 @@ The Tauri app command gets added here when the frontend is created.
 - Windows paths and PowerShell commands.
 - Log any real decision (a model choice, a changed threshold, a dropped feature) in `docs/DECISIONS.md`.
 
-## Known gotchas (from the earlier Sakura-chan attempt)
+## Known gotchas (from the earlier companion attempt)
 
 - `str.format()` breaks on JSON braces inside prompts: use `{{name}}` + `str.replace`.
 - A stale `__pycache__` can hide your edits: clear it when behavior doesn't match the code.

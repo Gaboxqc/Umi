@@ -1,4 +1,4 @@
-"""Stage A persona test: can a local model hold Sakura's character, format and languages?
+"""Stage A persona test: can a local model hold Umi's character, format and languages?
 
 Runs scripted conversations (tools/stage_a/scenarios.json) against llama.cpp's OpenAI-compatible
 server, checks every reply automatically, measures speed, and writes a report you finish by hand.
@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(REPO / "backend"))
-from sakura.reply_parser import (  # noqa: E402  (production parser, docs/CONTRACTS.md section 2)
+from umi.reply_parser import (  # noqa: E402  (production parser, docs/CONTRACTS.md section 2)
     EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
 )
 
@@ -407,7 +407,7 @@ def write_report(out_dir: Path, rows: list[dict], stats: dict, gates: list[tuple
         "",
         "| Question | Score |",
         "| --- | --- |",
-        "| Does she sound like Sakura (cheerful, teasing, caring), not a generic assistant? | |",
+        "| Does she sound like Umi (cheerful, teasing, caring), not a generic assistant? | |",
         "| Is she consistent with herself and with what you told her? | |",
         "| Is her Spanish natural? | |",
         "| Is her English natural? | |",
@@ -437,7 +437,7 @@ def write_report(out_dir: Path, rows: list[dict], stats: dict, gates: list[tuple
                 said = " ".join(f"*({e})* {txt}" for e, txt in r["segments"])
             else:
                 said = f"`{r['raw'].strip()[:400]}`"
-            t.append(f"**Sakura:** {said}")
+            t.append(f"**Umi:** {said}")
             for fact in r["remember"]:
                 t.append(f"> remember: {fact}")
             if r["problems"]:
@@ -452,7 +452,7 @@ def main() -> int:
     ap.add_argument("--server", default="http://127.0.0.1:8080", help="llama.cpp server base URL")
     ap.add_argument("--model", default=None, help="model name to send (llama-server ignores it)")
     ap.add_argument("--label", default=None, help="name for this run in the report folder")
-    ap.add_argument("--card", default=str(REPO / "backend/prompts/sakura.card.yaml"))
+    ap.add_argument("--card", default=str(REPO / "backend/prompts/umi.card.yaml"))
     ap.add_argument("--prompt", default=str(REPO / "backend/prompts/system_prompt.md"))
     ap.add_argument("--grammar", default=str(REPO / "backend/prompts/reply_format.gbnf"))
     ap.add_argument("--no-grammar", action="store_true", help="don't constrain output with the grammar")
