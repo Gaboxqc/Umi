@@ -1,0 +1,12 @@
+# Voice and hearing (Stage B). GPU only; install after requirements.txt, in this order:
+#   pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+#   pip install -r backend\requirements-voice.txt
+# Pins come from the B0/B3 runs on the PC (docs/DECISIONS.md, CLAUDE.md "Known gotchas").
+faster-qwen3-tts==0.5.4        # brings qwen-tts-hf; never install upstream qwen-tts next to it
+transformers==5.15.1           # 5.24 breaks the Qwen3-TTS 12 Hz tokenizer
+faster-whisper==1.2.1
+av==15.1.0                     # PyAV 19 breaks faster-whisper's decode_audio
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
+soundfile
+psutil

@@ -79,6 +79,14 @@ the turn manager's prompt building.
 **Done when:** a script speaks a Stage A transcript sentence by sentence with the right emotion, and
 the numbers are in `docs/DECISIONS.md`.
 
+> Status 2026-11-29: the 0.6B can't follow instructions, so contract v0.3 uses one reference clip per
+> emotion (made once with the 1.7B VoiceDesign, `tools\stage_b\tts_check.py design`, kept local in
+> `voice/refs/`). Engine `backend/umi/engines/tts.py` on faster-qwen3-tts (1.9x real time, first audio
+> 0.42 s next to the 9B + Whisper), `tts_text.py` ported with its tests. `tts_emotion.py` and
+> `tts_pause.py` were studied but not ported: they map OpenAmika's 69 emotion keys; Umi keeps a small
+> pause table in `tts.py`. Left: run `tools\stage_b\speak_transcript.py` on the PC and Gabox's listening
+> verdict (one girl? emotions audible?).
+
 ## B4. Hearing (VAD + STT)
 
 - [ ] `backend/umi/engines/vad.py` and `stt.py`: the `VAD` and `STT` interfaces with the B0 choices.
@@ -94,7 +102,7 @@ events fire on the right frames.
 - [ ] Implement contract section 3 in `backend/umi/app.py`: binary mic frames in; `state`,
       `transcript.partial` / `.final`, `turn.begin`, `reply.segment`, `audio.segment`, `turn.end` out;
       `playback.started` / `.finished` / `.stopped`, `interrupt`, `mic.set` handled.
-- [ ] Client is checked against `hello` with contract `"0.2"`.
+- [ ] Client is checked against `hello` with contract `"0.3"`.
 - [ ] Tests with a fake client for a full turn, a cancelled turn and a barge-in.
 
 **Done when:** the tests pass, and a scripted client can hold a short spoken exchange.

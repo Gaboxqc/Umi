@@ -41,12 +41,14 @@ Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; ne
 
 ```
 backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
-  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx
+  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy
+  requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   prompts/               Character card, system prompt template, reply grammar
   umi/app.py          FastAPI app: GET /health and the /ws socket (hello, ping only so far)
   umi/reply_parser.py Streaming parser for the reply format
   umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
-  umi/engines/        Model engines (llm.py: llama-server client); TTS, STT, VAD as Stage B adds them
+  umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice); STT, VAD next
+  umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
@@ -57,6 +59,7 @@ tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply.py, stt_check.py, tts_check.py)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
+voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
 ```
 
 Keep this map current when you add a top-level module or entry point.
@@ -86,6 +89,12 @@ python -m uvicorn umi.app:app --app-dir backend --port 8765
 
 # Stream one reply through the LLM engine and parser (B1 check; works with the mock server too)
 python tools\stage_b\stream_reply.py "Hola Umi, ¿cómo estás?"
+
+# Voice (GPU libraries, then her reference clips once, then a spoken transcript)
+pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+pip install -r backend\requirements-voice.txt
+python tools\stage_b\tts_check.py design --out voice\refs        # 1.7B, alone on the GPU, once
+python tools\stage_b\speak_transcript.py --out $env:TEMP\umi_transcript
 
 # Tests
 python -m pytest backend\tests -q

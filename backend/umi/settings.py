@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_DIR = BACKEND_DIR.parent
 DEFAULT_SETTINGS_FILE = BACKEND_DIR / "settings.yaml"
 
 
@@ -46,11 +47,23 @@ class TurnSettings:
 
 
 @dataclass
+class TTSSettings:
+    """Umi's voice (Stage B decision: Qwen3-TTS 0.6B Base through faster-qwen3-tts)."""
+
+    model: str = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+    refs_dir: str = "voice/refs"       # relative to the repo root; contract section 1
+    per_emotion: bool = True           # False: every sentence clones from the neutral clip
+    chunk_size: int = 8                # codec steps per streamed chunk (8 ≈ 0.67 s of audio)
+    warmup: bool = True                # capture the CUDA graphs at startup (~1.6 s)
+
+
+@dataclass
 class Settings:
     user_name: str = "Gabox"
     card: str = "umi"
     llm: LLMSettings = field(default_factory=LLMSettings)
     turns: TurnSettings = field(default_factory=TurnSettings)
+    tts: TTSSettings = field(default_factory=TTSSettings)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Settings":

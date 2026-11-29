@@ -34,8 +34,22 @@ SOFTWARE.
 OpenAmika's character (Amika), her art, Live2D model and voice are (c) MekaHime Inc. and are not part
 of Umi.
 
+Ported files: `backend/umi/tts_text.py` (from `speech/tts_text.py`) and its tests
+`backend/tests/test_tts_text.py` (from `tests/test_tts_text.py`).
+
 ## Models and libraries
 
 Add an entry here when a model or library ships with Umi or is downloaded by it: name, source and
 license (for example Qwen3.5: Apache 2.0; Whisper large-v3-turbo: MIT; Parakeet TDT 0.6B v3:
 CC-BY-4.0, which requires attribution).
+
+| Name | Source | License |
+| --- | --- | --- |
+| Qwen3.5-9B (Unsloth Q4_K_M GGUF) | huggingface.co/unsloth | Apache 2.0 |
+| llama.cpp | github.com/ggml-org/llama.cpp | MIT |
+| Qwen3-TTS-12Hz-0.6B-Base, Qwen3-TTS-12Hz-1.7B-VoiceDesign | huggingface.co/Qwen | Apache 2.0 |
+| faster-qwen3-tts, qwen-tts-hf | pypi.org/project/faster-qwen3-tts | MIT (qwen-tts-hf: Apache 2.0, from Qwen3-TTS) |
+| faster-whisper, CTranslate2 | github.com/SYSTRAN/faster-whisper | MIT |
+| Whisper large-v3-turbo / small | huggingface.co/Systran | MIT |
+| Silero VAD (bundled with faster-whisper) | github.com/snakers4/silero-vad | MIT |
+| PyTorch | pytorch.org | BSD-3-Clause |

@@ -1,4 +1,4 @@
-# Umi contracts (v0.2)
+# Umi contracts (v0.3)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -17,7 +17,7 @@ in the same commit, and bump the version at the top when you do.
 Exactly ten emotions. The LLM tags every spoken sentence with one of them. The same tag drives the
 avatar's expression and motion and the voice's tone.
 
-| Emotion | Meaning | Voice instruction (Qwen3-TTS) | Motion hint | OpenAmika key (placeholder avatar) |
+| Emotion | Meaning | Voice instruction (reference clip) | Motion hint | OpenAmika key (placeholder avatar) |
 | --- | --- | --- | --- | --- |
 | `neutral` | Calm, default | "natural, relaxed" | idle | `casual_neutral` |
 | `happy` | Glad, warm | "bright and cheerful" | small bounce | `casual_happy` |
@@ -31,6 +31,14 @@ avatar's expression and motion and the voice's tone.
 | `annoyed` | Mock-grumpy pout | "short, mock-grumpy" | arms crossed | `casual_frustrated` |
 
 - Unknown or missing emotion → `neutral`. Never crash on a bad tag.
+- **How the emotion reaches the voice (since v0.3).** Qwen3-TTS 0.6B doesn't follow instructions, so
+  the voice instruction is used once, offline: the 1.7B VoiceDesign model speaks a short line per
+  emotion and language from the card's `voice.design_prompt_en` + ". Speaking <voice instruction>.",
+  saved as `<refs_dir>/<lang>_<emotion>.wav` with `<refs_dir>/refs.json`
+  (`{"clips": {"es_happy": {"wav": "es_happy.wav", "text": "<what the clip says>"}, ...}}`). At run time
+  the 0.6B Base model clones Umi's voice from the clip of each sentence's emotion and language. A
+  missing clip falls back to that language's `neutral` clip. With `tts.per_emotion: false` in settings,
+  every sentence uses the `neutral` clip.
 - The OpenAmika column lets `reference/OpenAmika` banks (and a placeholder model that uses them)
   play Umi's emotions until Umi's own `banks.json` exists.
 
@@ -86,7 +94,7 @@ Binary frames carry microphone audio.
 
 | type | Fields | When |
 | --- | --- | --- |
-| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.2"` | Right after connecting |
+| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.3"` | Right after connecting |
 | `mic.set` | `on`: bool | User turns the mic on or off |
 | `user.text` | `turn_id` (uuid), `text` | User sends a typed message |
 | `playback.started` | `turn_id`, `seq` | A segment's audio starts playing. For `seq` 0 this protects the turn |
@@ -158,7 +166,7 @@ YAML file, one per character: `backend/prompts/<id>.card.yaml`. Fields:
 | `mood_baseline` | map | yes | `energy`, `warmth` in 0–1 |
 | `emotions` | list | yes | Must equal the ten emotions in section 1 |
 | `default_emotion` | string | yes | `neutral` |
-| `voice` | map | yes | `engine`, `design_prompt_en`, `reference_clip` |
+| `voice` | map | yes | `engine`, `design_prompt_en`, `refs_dir` (reference clips, section 1; since v0.3) |
 | `avatar` | map | yes | `type` (`live2d`), `model`, `banks` |
 | `examples` | list of `{user, reply}` | no | Few-shot pairs, in the reply format |
 
