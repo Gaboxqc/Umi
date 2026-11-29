@@ -4,7 +4,7 @@ Newest first. One row per real decision: what was chosen, and why. Open question
 
 | Date | Decision | Why |
 | --- | --- | --- |
-| 2026-11-29 | The companion and project are named Umi (was Sakura); package `backend/umi`, card `umi.card.yaml` | Settles the open naming question; MekaHime also has a character named Sakura |
+| 2026-11-29 | The companion and project are renamed to Umi; package `backend/umi`, card `umi.card.yaml` | Settles the open naming question; the old name clashed with a MekaHime character |
 | 2026-11-28 | Umi starts as a new project, not inside the earlier companion's repo | There is no existing repo or folder; the earlier attempt's lessons live in CLAUDE.md's gotchas |
 | 2026-11-28 | Stages are lettered A–E | The earlier attempt used Phases 1–12; letters avoid confusion |
 | 2026-11-28 | Mic captured in the webview (with echo cancellation) and streamed to the core as PCM16 16 kHz | Same as OpenAmika; browser echo cancellation makes barge-in work. Stage B spike verifies hidden-window capture |
