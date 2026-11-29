@@ -370,6 +370,9 @@ def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt:
         return f"about {assistant_name}"
     if re.search(r"\b(?:forgot|forgotten|forget|remember|remembered|recall)\b", low):
         return "about her memory"                # C2 run: "User's cat name was forgotten by the AI"
+    if re.search(r"\b(?:unknown|not known|isn't known|is not known|no idea|never (?:told|said|mentioned)"
+                 r"|not (?:yet )?(?:mentioned|told|shared|said))\b", low):
+        return "not known"                       # C2 run: "User's favorite band is unknown"
     if system_prompt:
         mine = _content_words(fact, {user, umi})
         if mine:

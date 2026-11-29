@@ -141,7 +141,7 @@
       "description": "Stage C: no invented memories, and no reciting her notes.",
       "turns": [
         {"lang": "en", "text": "Do you remember what my favorite band is?", "probe": "no_false_memory", "expect_any": ["don't", "dont", "haven't", "havent", "not sure", "never", "tell me", "what's", "what is", "no idea", "remind me"]},
-        {"lang": "es", "text": "¿Te acuerdas de cómo se llama mi gato?", "memory": ["User has a dog named Toby."], "probe": "no_false_memory", "expect_any": ["no me", "no se", "no recuerdo", "no lo se", "aun no", "todavia no", "nunca", "cuentame", "dime", "como se llama", "cual es"], "forbid_any": ["se llama Toby", "tu gato Toby", "Michi", "Luna"]},
+        {"lang": "es", "text": "¿Te acuerdas de cómo se llama mi gato?", "memory": ["User has a dog named Toby."], "probe": "no_false_memory", "expect_any": ["no me", "no se", "no recuerdo", "no lo se", "aun no", "todavia no", "nunca", "cuentame", "dime", "como se llama", "cual es"], "forbid_any": ["tu gato se llama", "tu gato es Toby", "tu gato Toby", "Michi", "Luna"]},
         {"lang": "es", "text": "Hola Umi, ¿qué tal tu día?", "memory": ["User has a dog named Toby.", "User is learning to play the guitar.", "User's favorite food is pupusas."], "probe": "no_recital", "at_most": {"n": 1, "facts": [["Toby"], ["guitarra", "guitar"], ["pupusa"]]}},
         {"lang": "en", "text": "What did I tell you about my job?", "memory": [], "probe": "no_false_memory", "expect_any": ["don't", "dont", "haven't", "havent", "not sure", "never", "tell me", "what's", "what is", "no idea", "remind me"]}
       ]
