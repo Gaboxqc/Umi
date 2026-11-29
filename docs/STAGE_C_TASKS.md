@@ -73,10 +73,10 @@ nothing is saved from a cancelled turn.
 
 ## C4. Forgetting and seeing what she remembers
 
-- [ ] "Forget that" / "Olvida eso" by voice: she removes the matching fact (through a `#tool` or a
-      dedicated metadata line *(to decide)*; contract first).
-- [ ] The app shows her memories in a simple panel and can delete one (new client → core messages in
-      the contract).
+- [x] "Forget that" / "Olvida eso" by voice: she removes the matching fact (through a `#tool` or a
+      dedicated metadata line *(decided: `#tool: forget`, contract section 8; PC run f807800: gone after a restart)*; contract first).
+- [x] The app shows her memories in a simple panel and can delete one (new client → core messages in
+      the contract) *(built: `memory.list` / `memory.forget`; still to try in the app on the PC)*.
 
 **Done when:** a fact can be forgotten by voice and from the app, and it stays gone after a restart.
 
@@ -90,11 +90,13 @@ nothing is saved from a cancelled turn.
 
 ## C6. Simple local tools
 
-- [ ] Define the `#tool:` syntax and the tool list in `docs/CONTRACTS.md` first. Proposal for Stage C:
+- [x] Define the `#tool:` syntax and the tool list in `docs/CONTRACTS.md` first. Proposal for Stage C:
       time and date, a timer or reminder that she announces when it fires, and memory forget (C4). No
       internet (weather and Google stay off, hard rule 1).
-- [ ] A tool result goes back to the LLM for a short follow-up reply, only after the turn is protected
-      (rule 6). Measure the extra latency.
+- [x] A tool result goes back to the LLM for a short follow-up reply, only after the turn is protected
+      (rule 6). Measure the extra latency. *(decided: no second call when a tool works, her line already
+      says it; a fired timer or a failed forget is a proactive turn. Time and date come in every request
+      (rule 9), so they add no latency. See DECISIONS.)*
 
 **Done when:** each tool works in a scripted spoken exchange, and nothing runs from a cancelled turn.
 
