@@ -638,3 +638,79 @@ def test_continuation_grammar_only_changes_the_root():
     assert [l for l in c.splitlines() if not l.startswith("root")] == \
         [l for l in g.splitlines() if not l.split("::=")[0].strip() == "root"]
     assert continuation_grammar(None) is None
+
+
+# --------------------------------------------------------------------------- rule 8: the memory block
+
+BLOCK = "(What you remember about Gabox; bring it up only if it fits:\n- User has a dog named Toby.)"
+
+
+def test_the_memory_block_starts_the_user_message_and_never_enters_history():
+    seen: list[str] = []
+
+    async def recall(text):
+        seen.append(text)
+        return ["User has a dog named Toby."] if "Toby" in text else []
+
+    h = Harness(R_EN, R_EN, recall=recall, user_name="Gabox")
+
+    async def go():
+        t1 = await h.tm.user_text("Hey Umi, how is Toby doing today?", "t1")
+        await h.tm.wait_idle()
+        await h.protect(t1)
+        await h.tm.user_text("Anyway, what are you up to today?", "t2")
+        await h.tm.wait_idle()
+
+    run(go())
+    first, second = h.llm.requests
+    assert first[-1]["content"] == f"{BLOCK}\n\nHey Umi, how is Toby doing today?\n\n(Reply in English.)"
+    assert second[-1]["content"] == "Anyway, what are you up to today?\n\n(Reply in English.)"      # nothing fits: no block
+    assert second[1] == {"role": "user", "content": "Hey Umi, how is Toby doing today?"}                     # history: own words
+    assert seen == ["Hey Umi, how is Toby doing today?", "Anyway, what are you up to today?"]
+    assert h.tm.find("t1").memory == ["User has a dog named Toby."] and h.tm.find("t2").memory == []
+
+
+def test_the_block_goes_before_the_interruption_prefix():
+    async def recall(text):
+        return ["User has a dog named Toby."]
+
+    h = Harness(R_EN, R_EN, recall=recall, user_name="Gabox")
+
+    async def go():
+        t1 = await h.tm.user_text("Hi", "t1")
+        await h.tm.wait_idle()
+        await h.protect(t1)
+        await h.tm.playback_stopped("t1", 0, "good to")
+        await h.tm.user_text("Toby says hi to you today", "t2")
+        await h.tm.wait_idle()
+
+    run(go())
+    content = h.llm.requests[1][-1]["content"]
+    assert content.startswith(BLOCK + '\n\n(You were interrupted while saying: "good to") Toby says hi to you today')
+    assert content.endswith("\n\n(Reply in English.)")
+
+
+def test_memory_looks_up_the_users_own_words_and_a_failed_lookup_is_skipped():
+    seen: list[str] = []
+
+    async def recall(text):
+        seen.append(text)
+        raise RuntimeError("embedder down")
+
+    h = Harness(R_EN, recall=recall)
+
+    async def go():
+        await h.tm.user_text("Hey Umi, how is Toby doing today?", "t1")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert seen == ["Hey Umi, how is Toby doing today?"]
+    assert h.llm.requests[0][-1]["content"] == "Hey Umi, how is Toby doing today?\n\n(Reply in English.)"
+    assert h.ends("t1") == [DONE]
+
+
+def test_build_request_with_a_block_on_a_joined_user_message():
+    history = [{"role": "user", "content": "one"}]
+    msgs = build_request(SYSTEM, history, "two", "en", BLOCK)
+    assert msgs[-1] == {"role": "user", "content": f"{BLOCK}\n\none\ntwo\n\n(Reply in English.)"}
+    assert history == [{"role": "user", "content": "one"}]

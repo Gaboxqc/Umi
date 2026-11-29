@@ -39,12 +39,12 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 ## C1. Memory store
 
-- [ ] `backend/umi/memory.py`: add, update, list, forget, search (top-k with a similarity floor). Each
+- [x] `backend/umi/memory.py`: add, update, list, forget, search (top-k with a similarity floor). Each
       fact keeps its text, when it was saved and last used, and the turn it came from.
-- [ ] Near-duplicates update the old fact instead of adding a new one (threshold *(to decide)*, from
+- [x] Near-duplicates update the old fact instead of adding a new one (threshold *(to decide)*, from
       measured pairs like "User has a dog named Toby" / "Gabox's dog is called Toby"; C0 measured 0.75 as the default: same fact ≥ 0.81, different ≤ 0.70).
-- [ ] Engine behind the `Embedder` interface (contract section 6) in `backend/umi/engines/embed.py`.
-- [ ] Tests with a fake embedder.
+- [x] Engine behind the `Embedder` interface (contract section 6) in `backend/umi/engines/embed.py`.
+- [x] Tests with a fake embedder.
 
 **Done when:** the tests pass, and a check script stores and finds facts across a restart on the PC.
 

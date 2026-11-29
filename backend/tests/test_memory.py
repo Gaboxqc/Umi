@@ -272,3 +272,43 @@ def test_download_skips_files_already_there(tmp_path):
     (tmp_path / "config.json").write_text("{}")
     (tmp_path / "model.safetensors").write_bytes(b"")
     assert download("some/repo", tmp_path) == tmp_path    # no network call: it would fail here
+
+
+# ----------------------------------------------------------------------------- C2: what is kept
+
+def check(text, prompt=""):
+    from umi.memory import check_fact
+    return check_fact(text, user_name="Gabox", assistant_name="Umi", system_prompt=prompt)
+
+
+@pytest.mark.parametrize("fact", [
+    "User has a dog named Toby.", "Gabox won three games.", "User's birthday is on March 14.",
+    "User has an exam on Friday.", "User calls Umi every morning.", "User is building an AI companion app.",
+    "User loves cold coffee.", "User is allergic to peanuts.", "User's dog Toby is 5 years old.",
+    "User started a new job in October.", "User prefers Spanish.",
+])
+def test_facts_about_the_user_are_kept(fact):
+    from umi.prompt import system_prompt
+    assert check(fact, system_prompt()) is None
+
+
+@pytest.mark.parametrize("fact, reason", [
+    # B7: the model echoed the prompt's date, time, mood and the user's name into #remember
+    ("Today is Sunday, November 29, 2026.", "about the time or date"),
+    ("The time is 11:47.", "about the time or date"),
+    ("It is Sunday.", "about the time or date"),
+    ("Gabox's name is Gabox.", "the user's name"),
+    ("User's mood is energetic.", "mood from the prompt"),
+    ("User's warmth is 0.8", "mood from the prompt"),
+    ("User said hello", "small talk"),
+    ("User greeted Umi in Spanish.", "small talk"),
+    ("Umi likes strawberry snacks.", "about Umi"),
+    ("She is an AI who lives on the desktop.", "about Umi"),
+    ("I love anime openings.", "about Umi"),
+    ("User likes rainy nights.", "copied from the system prompt"),   # her likes, from the card
+    ("Hi", "too short"),
+    ("User " + "really " * 40 + "likes tea.", "too long"),
+])
+def test_what_is_not_a_fact_about_the_user_is_dropped(fact, reason):
+    from umi.prompt import system_prompt
+    assert check(fact, system_prompt()) == reason

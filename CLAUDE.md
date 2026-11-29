@@ -70,7 +70,7 @@ tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
                          voice_client)
 tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
-                         facts across a restart)
+                         facts across a restart; memory_talk: typed conversation with the core, tell then ask)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files

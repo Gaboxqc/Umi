@@ -12,6 +12,9 @@ sends core messages through ``send``. It owns:
 - the voice: one worker speaks the segments in order, ``audio.chunk`` by ``audio.chunk`` as the TTS
   makes them (contract v0.4), and drops
   the rest of a turn once it is cancelled or interrupted.
+- her memory (contract section 7): ``#remember`` facts of a protected turn pass the filter
+  (``memory.check_fact``), go into the store and out as ``memory.saved``; ``memory.list`` and
+  ``memory.forget`` from the app. A session without a store (``Engines.memory`` None) remembers nothing.
 - the avatar ``state``: listening while the user talks, thinking until her first audio, speaking
   until the client has played the last segment, then idle.
 - the carry (``stt_carry``): when the user goes on talking after a ``speech_end`` and her reply was
@@ -37,6 +40,7 @@ from umi import CONTRACT_VERSION, stt_carry
 from umi.engines.tts import AudioClip, pause_after_ms
 from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi.language import detect_lang
+from umi.memory import check_fact
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
 from umi.turns import CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager
@@ -59,6 +63,9 @@ class Engines:
     stt: Any | None = None
     make_vad: Callable[[], Any] | None = None
     problems: list[str] = field(default_factory=list)
+    memory: Any | None = None           # MemoryStore, opened; None: she remembers nothing
+    memory_problem: str | None = None   # why there is no store (sent as memory_unavailable)
+    assistant_name: str = "Umi"
 
 
 @dataclass
@@ -84,8 +91,10 @@ class VoiceSession:
         self._send = send
         self.turns = TurnManager(engines.llm, engines.system_prompt, grammar=engines.grammar,
                                  max_tokens=settings.llm.max_tokens, emit=self._turn_event,
-                                 on_segment=self._on_segment, lang_hint=settings.turns.lang_hint,
+                                 on_segment=self._on_segment, on_metadata=self._on_metadata,
+                                 lang_hint=settings.turns.lang_hint,
                                  split_sentences=settings.turns.split_sentences,
+                                 recall=self._recall, user_name=settings.user_name,
                                  pause_for_voice_ms=settings.turns.pause_for_voice_ms if engines.tts else 0)
         self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None
         self.mic_on = False
@@ -109,6 +118,7 @@ class VoiceSession:
             "user.text": self._on_user_text, "playback.started": self._on_playback_started,
             "playback.finished": self._on_playback_finished, "playback.stopped": self._on_playback_stopped,
             "interrupt": self._on_interrupt, "mode.set": self._on_mode_set,
+            "memory.list": self._on_memory_list, "memory.forget": self._on_memory_forget,
         }
 
     # ------------------------------------------------------------------ client messages
@@ -130,6 +140,8 @@ class VoiceSession:
             await self._error("contract_mismatch", f"core speaks contract {CONTRACT_VERSION}")
         for problem in self.engines.problems:
             await self._error("voice_unavailable", problem)
+        if self.engines.memory_problem:
+            await self._error("memory_unavailable", self.engines.memory_problem)
         self._state = None
         await self._set_state("sleeping" if self.mode == "sleep" else "idle")
 
@@ -425,6 +437,67 @@ class VoiceSession:
             return
         self._state = (state, emotion)
         await self._send({"type": "state", "state": state, "emotion": emotion})
+
+    # ------------------------------------------------------------------ memory (contract section 7)
+
+    async def _on_metadata(self, turn: Turn, remember: list[str], tools: list[str]) -> None:
+        """Turn rule 6: called once, only for a protected, fully generated turn."""
+        if remember and self.engines.memory is not None:
+            self._spawn(self._remember(turn.turn_id, remember))
+
+    async def _remember(self, turn_id: str, facts: list[str]) -> None:
+        for fact in facts:
+            reason = check_fact(fact, user_name=self.settings.user_name,
+                                assistant_name=self.engines.assistant_name,
+                                system_prompt=self.engines.system_prompt)
+            if reason:
+                log.info("turn %s: not remembered (%s): %r", turn_id[:8], reason, fact)
+                continue
+            try:
+                saved = await asyncio.to_thread(self.engines.memory.add, fact, turn_id)
+            except Exception:  # noqa: BLE001 - a failed save must not end the conversation
+                log.exception("turn %s: couldn't save %r", turn_id[:8], fact)
+                continue
+            if saved.updated:
+                log.info("turn %s: memory %d rewritten: %r → %r", turn_id[:8], saved.fact.id,
+                         saved.replaced, saved.fact.text)
+            else:
+                log.info("turn %s: memory %d saved: %r", turn_id[:8], saved.fact.id, saved.fact.text)
+            await self._send({"type": "memory.saved", "id": saved.fact.id, "fact": saved.fact.text,
+                              "updated": saved.updated})
+
+    async def _recall(self, text: str) -> list[str]:
+        """Rule 8: the facts that fit the user's words, for the memory block (none without a store)."""
+        store = self.engines.memory
+        if store is None:
+            return []
+        t = time.perf_counter()
+        hits = await asyncio.to_thread(store.search, text)
+        if hits:
+            log.info("memory: %d fact(s) in %.0f ms: %s", len(hits), (time.perf_counter() - t) * 1000,
+                     "; ".join(f"{h.fact.text} ({h.score:.2f})" for h in hits))
+        return [h.fact.text for h in hits]
+
+    async def _on_memory_list(self, msg: dict) -> None:
+        store = self.engines.memory
+        if store is None:
+            await self._error("memory_unavailable", self.engines.memory_problem or "memory is off")
+            return
+        facts = await asyncio.to_thread(store.list)
+        await self._send({"type": "memory.items", "facts": [f.item() for f in facts]})
+
+    async def _on_memory_forget(self, msg: dict) -> None:
+        fact_id = _field(msg, "id", int)
+        store = self.engines.memory
+        if store is None:
+            await self._error("memory_unavailable", self.engines.memory_problem or "memory is off")
+            return
+        fact = await asyncio.to_thread(store.forget, fact_id)
+        if fact is None:
+            await self._error("memory_not_found", f"no memory with id {fact_id}")
+            return
+        log.info("memory %d forgotten: %r", fact.id, fact.text)
+        await self._send({"type": "memory.forgotten", "id": fact.id, "fact": fact.text})
 
     async def _error(self, code: str, message: str, turn_id: str | None = None) -> None:
         msg = {"type": "error", "code": code, "message": message}

@@ -11,7 +11,8 @@ def client():
 
 def test_health():
     with client() as c:
-        assert c.get("/health").json() == {"status": "ok", "contract": "0.5", "voice": True, "hearing": True}
+        assert c.get("/health").json() == {"status": "ok", "contract": "0.5", "voice": True, "hearing": True,
+                                          "memory": False}
 
 
 def test_ping_pong():

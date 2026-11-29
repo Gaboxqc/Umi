@@ -22,6 +22,7 @@ A lock makes the store safe to use from more than one thread.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -313,3 +314,64 @@ def memory_block(facts: list[str], user_name: str) -> str:
         return ""
     lines = "\n".join(f"- {f}" for f in facts)
     return f"(What you remember about {user_name}; bring it up only if it fits:\n{lines})"
+
+
+# --------------------------------------------------------------------------- what is worth keeping
+# Task C2. The model echoes prompt facts into #remember (B7 saw "Today is Sunday, November 29, 2026.",
+# "The time is 11:47.", "Gabox's name is Gabox.", "User's mood is energetic.", "User's warmth is ...")
+# and notes small talk ("User said hello"). Only lasting facts about the user are kept.
+
+_WEEKDAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+_TIME_OR_DATE = re.compile(
+    r"\b\d{1,2}:\d{2}\b"                                        # 11:47
+    r"|\b(?:the\s+)?(?:current\s+)?(?:time|date|day|year)\s+(?:is|was)\b"
+    r"|\b(?:today|tonight|right now|now)\s+(?:is|was)\b"
+    r"|^(?:it\s+is|it's|it\s+was)\b"
+    rf"|\b(?:today|it)\s+is\s+(?:{_WEEKDAYS})\b", re.IGNORECASE)
+_SMALL_TALK = re.compile(
+    r"\b(?:said|says|greeted|greets)\b.*\b(?:hi|hello|hey|hola|good (?:morning|night|evening))\b"
+    r"|\b(?:said|says)\s+(?:hi|hello|hey|hola|goodbye|bye)\b|\bgreeted\b", re.IGNORECASE)
+_PROMPT_STATE = re.compile(r"\b(?:mood|energy|warmth)\b", re.IGNORECASE)
+_WORD = re.compile(r"[\w']+", re.UNICODE)
+_STOP = {
+    "a", "an", "the", "is", "are", "was", "were", "be", "of", "to", "in", "on", "at", "and", "or", "for",
+    "with", "their", "his", "her", "its", "has", "have", "had", "user", "user's", "s", "it", "that", "this",
+    "likes", "like", "doesn't", "does", "not", "very", "really",
+}
+
+
+def _content_words(text: str, extra_stop: set[str] = frozenset()) -> set[str]:
+    words = {w.lower().strip("'") for w in _WORD.findall(text)}
+    return {w for w in words if w and w not in _STOP and w not in extra_stop}
+
+
+def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt: str = "") -> str | None:
+    """Why a ``#remember`` fact isn't kept, or None to keep it (contract section 7, task C2)."""
+    fact = " ".join(text.split())
+    words = _WORD.findall(fact)
+    if len(words) < 3:
+        return "too short"
+    if len(fact) > 200:
+        return "too long"
+    low = fact.lower()
+    user, umi = user_name.lower(), assistant_name.lower()
+    if _TIME_OR_DATE.search(fact):
+        return "about the time or date"
+    if _SMALL_TALK.search(fact):
+        return "small talk"
+    if _PROMPT_STATE.search(fact):
+        return "mood from the prompt"            # her mood line, and passing moods aren't facts
+    if re.search(rf"\b(?:{re.escape(user)}'s|user's|my)\s+name\s+is\b", low):
+        return "the user's name"                 # it's in the prompt already
+    names_user = re.search(rf"\b(?:user|{re.escape(user)})\b", low) is not None
+    about_her = re.match(rf"(?:{re.escape(umi)}\b|she\b|i\b|i'm\b|the (?:ai|assistant)\b)", low)
+    if about_her or (re.search(rf"\b{re.escape(umi)}\b", low) and not names_user):
+        return f"about {assistant_name}"
+    if system_prompt:
+        mine = _content_words(fact, {user, umi})
+        if mine:
+            for line in system_prompt.splitlines():
+                theirs = _content_words(line, {user, umi})
+                if len(mine & theirs) >= max(2, 0.75 * len(mine)):
+                    return "copied from the system prompt"
+    return None

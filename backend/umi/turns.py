@@ -1,4 +1,4 @@
-"""Turn manager: turn rules 1-7 from docs/CONTRACTS.md section 4.
+"""Turn manager: turn rules 1-8 from docs/CONTRACTS.md section 4.
 
 Sits between the WebSocket (B5) and the engines. It owns the conversation history, starts and
 cancels generations, and turns the LLM stream into ``reply.segment`` events:
@@ -13,7 +13,8 @@ cancels generations, and turns the LLM stream into ``reply.segment`` events:
 ``emit`` receives contract messages (``turn.begin``, ``reply.segment``, ``turn.end``, ``error``).
 ``on_segment`` is the hook for TTS (B3/B5): it gets each segment and the turn, whose ``cancel`` event
 is set when the turn is cancelled. ``on_metadata`` gets ``#remember`` / ``#tool`` lines, only once a
-turn is protected (rule 6).
+turn is protected (rule 6). ``recall`` looks up her memory for the user's words before each request;
+its facts go into the memory block at the start of the user message (rule 8), never into history.
 
 The design follows OpenAmika's brain/PROTOCOL.md (protect on first audio, new input prunes
 unprotected turns, interruption noted in the next user message); no code was copied.
@@ -42,6 +43,7 @@ from typing import Awaitable, Callable
 
 from umi.engines.llm import LLMError
 from umi.language import LanguageTracker
+from umi.memory import memory_block
 from umi.reply_parser import Segment, ReplyParser
 
 log = logging.getLogger("umi")
@@ -55,6 +57,7 @@ ENDED = (DONE, CANCELLED, INTERRUPTED, ERROR)
 Emit = Callable[[dict], Awaitable[None]]
 OnSegment = Callable[["Turn", Segment], Awaitable[None]]
 OnMetadata = Callable[["Turn", list[str], list[str]], Awaitable[None]]
+Recall = Callable[[str], Awaitable[list[str]]]          # the user's words → facts (rule 8)
 
 
 # --------------------------------------------------------------------------- prompt building
@@ -78,17 +81,23 @@ def with_lang_hint(content: str, lang: str | None) -> str:
     return f"{content}\n\n{hint}" if hint else content
 
 
+def with_memory(content: str, memory: str) -> str:
+    """Rule 8: the memory block starts the user message."""
+    return f"{memory}\n\n{content}" if memory else content
+
+
 def build_request(system_prompt: str, history: list[dict], content: str,
-                  lang: str | None) -> list[dict]:
+                  lang: str | None, memory: str = "") -> list[dict]:
     """Messages for one LLM request: system prompt, history, then the new user message with the
-    language hint. ``history`` is never modified, so the hint never lands in it."""
+    memory block (rule 8) and the language hint (rule 7). ``history`` is never modified, so neither
+    lands in it."""
     messages = [{"role": "system", "content": system_prompt}]
     messages += [dict(m) for m in history]
     if messages[-1]["role"] == "user":  # e.g. a cancelled typed turn: one user message, not two
-        messages[-1]["content"] = f"{messages[-1]['content']}\n{content}"
-        messages[-1]["content"] = with_lang_hint(messages[-1]["content"], lang)
+        merged = f"{messages[-1]['content']}\n{content}"
+        messages[-1]["content"] = with_lang_hint(with_memory(merged, memory), lang)
     else:
-        messages.append({"role": "user", "content": with_lang_hint(content, lang)})
+        messages.append({"role": "user", "content": with_lang_hint(with_memory(content, memory), lang)})
     return messages
 
 
@@ -173,6 +182,8 @@ class Turn:
     task: asyncio.Task | None = None
     end_sent: str | None = None         # last status sent in turn.end
     voice_started: asyncio.Event = field(default_factory=asyncio.Event)  # first audio of seq 0 is out
+    text: str = ""                      # the user's own words (no rule-5 prefix): what memory looks up
+    memory: list[str] = field(default_factory=list)   # facts that went into the request (rule 8)
 
     @property
     def generating(self) -> bool:
@@ -205,7 +216,8 @@ class TurnManager:
     def __init__(self, llm, system_prompt: str, *, grammar: str | None = None, max_tokens: int = 256,
                  emit: Emit, on_segment: OnSegment | None = None,
                  on_metadata: OnMetadata | None = None, lang_hint: bool = True,
-                 split_sentences: bool = False, pause_for_voice_ms: int = 0):
+                 split_sentences: bool = False, pause_for_voice_ms: int = 0,
+                 recall: Recall | None = None, user_name: str = "Gabox"):
         self.llm = llm
         # B7: after the first segment, stop the LLM until the voice has its first audio (or this
         # many ms), then continue the reply from where it stopped. 0 = off. See _generate.
@@ -217,6 +229,8 @@ class TurnManager:
         self._emit = emit
         self._on_segment = on_segment
         self._on_metadata = on_metadata
+        self._recall = recall               # user's words → facts for the memory block (rule 8)
+        self.user_name = user_name
         self.lang_hint = lang_hint
         self.languages = LanguageTracker()
         self.turns: list[Turn] = []        # in order; cancelled voice turns are removed
@@ -268,7 +282,7 @@ class TurnManager:
         words, self._pending_interruption = self._pending_interruption, None
         turn = Turn(turn_id=turn_id or str(uuid.uuid4()), source=source,
                     content=user_content(text, words), lang=lang if self.lang_hint else None,
-                    interrupted_words=words)
+                    interrupted_words=words, text=text)
         self.turns.append(turn)
         await self._send_ends(ended)
         # Rule 1: one generating turn at a time. Only a protected turn (or one being wound down)
@@ -391,7 +405,17 @@ class TurnManager:
     async def _generate(self, turn: Turn) -> None:
         if turn.cancel.is_set():  # cancelled before the task got to run
             return
-        messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang)
+        memory = ""
+        if self._recall is not None and turn.text.strip():
+            try:
+                turn.memory = list(await self._recall(turn.text))
+            except Exception:  # noqa: BLE001 - she answers without memory rather than not at all
+                log.exception("turn %s: memory lookup failed", turn.turn_id[:8])
+            if turn.cancel.is_set():
+                return
+            memory = memory_block(turn.memory, self.user_name)
+        messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang,
+                                 memory)
         parser = ReplyParser(split_sentences=self.split_sentences)
         raw: list[str] = []
         await self._emit({"type": "turn.begin", "turn_id": turn.turn_id, "source": turn.source})

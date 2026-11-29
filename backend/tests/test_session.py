@@ -386,7 +386,7 @@ def test_app_typed_turn_over_the_websocket():
     box = {}
     with TestClient(create_app(plain_settings(), loader=fake_loader(box))) as client:
         assert client.get("/health").json() == {"status": "ok", "contract": "0.5", "voice": True,
-                                                "hearing": True}
+                                                "hearing": True, "memory": False}
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"type": "hello", "client": "main", "contract": "0.5"})
             assert ws.receive_json() == {"type": "state", "state": "idle", "emotion": "neutral"}
