@@ -94,8 +94,10 @@ the numbers are in `docs/DECISIONS.md`.
       (Whisper `small` until the B0 card is answered; VAD on the CPU pending the same card.)
 - [x] Speculative start and commit pauses from turn rule 4 (500 ms / 900 ms, in settings).
 - [x] Study `reference/OpenAmika/speech/stt_carry.py`; port what helps. (Ported as `backend/umi/stt_carry.py`, used in B5.)
-- [ ] Tests with recorded Spanish and English clips (keep the clips out of git if they contain your voice).
+- [x] Tests with recorded Spanish and English clips (keep the clips out of git if they contain your voice).
       Unit tests with fakes pass; the clip check is `tools/stage_b/hearing_check.py make` then `run`.
+      Passed on 2026-11-29 on clips in Umi's voice (turbo: every clip; small: all but the first words of
+      one unclear take). Gabox's own recordings skipped for now at his request; `run --wav` is ready for them.
 
 **Done when:** recorded clips come back with the right text and language, and speech start/end
 events fire on the right frames.
