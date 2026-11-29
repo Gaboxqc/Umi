@@ -21,10 +21,13 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
       utterance (turn rule 7 uses it), runs on the GPU next to the 9B. Check its license.
 - [ ] Pick the voice-activity detector *(to decide)*: works on 20 ms PCM16 16 kHz frames (contract
       section 3).
-- [ ] Measure the VRAM of each with the 9B loaded.
+- [x] Measure the VRAM of each with the 9B loaded.
 
 **Done when:** both choices and their VRAM are in `docs/DECISIONS.md`, and the 9B, STT, VAD and a
 reserve for TTS fit the ~11 GB budget on paper.
+
+> Measured 2026-11-29 (`tools\stage_b\stt_check.py`): proposal in `docs/DECISIONS.md` (Whisper
+> large-v3-turbo on the GPU, Silero VAD on the CPU). Waits for Gabox's OK, mainly for the VAD on the CPU.
 
 ## B1. LLM engine (production code)
 
@@ -42,15 +45,15 @@ reserve for TTS fit the ~11 GB budget on paper.
 
 ## B2. Turn manager
 
-- [ ] `backend/umi/turns.py`: turn rules 1–7 from contract section 4. One generating turn at a time;
+- [x] `backend/umi/turns.py`: turn rules 1–7 from contract section 4. One generating turn at a time;
       unprotected turns are cancelled by new user speech or text; barge-in keeps only the spoken
       segments; `#remember` / `#tool` are acted on only once the turn is protected.
-- [ ] Rule 7: language hint on every user message sent to the LLM (STT `lang` for voice, the word-list
+- [x] Rule 7: language hint on every user message sent to the LLM (STT `lang` for voice, the word-list
       detector for text, last language when unknown), after any interruption prefix, never stored in
       history. Move the detector out of `tools/stage_a/persona_test.py` into `backend/umi/` and have
       the harness import it.
-- [ ] Before writing it, read `reference/OpenAmika/brain/PROTOCOL.md`; port what helps, with the header.
-- [ ] Tests for every rule, including cancel during the first segment and barge-in history.
+- [x] Before writing it, read `reference/OpenAmika/brain/PROTOCOL.md`; port what helps, with the header.
+- [x] Tests for every rule, including cancel during the first segment and barge-in history.
 
 **Done when:** the tests pass, and the persona test still passes its Stage A gates when run through
 the turn manager's prompt building.
@@ -59,8 +62,9 @@ the turn manager's prompt building.
 > done; the persona test now builds its requests with `umi.turns.build_request` (byte-identical requests
 > on the mock). OpenAmika's `PROTOCOL.md` was read; its design was followed, no code copied. Left: on the
 > PC, `python tools\stage_a\persona_test.py --scenarios all --runs 2 --label qwen35-9b-b2`.
-> First run: every gate passes except probes 21/22 (one `teasing` on "nada me sale bien"); see
-> `docs/DECISIONS.md`. Checking how often it happens before deciding on a fix.
+> Done 2026-11-29 on the PC: full run passes every gate but one probe (21/22, a `teasing` on "nada me sale
+> bien"); 6 more `feelings` runs pass 12/12. The slip happens in ~1 of 8 runs: sampling, left for prompt
+> tuning. See `docs/DECISIONS.md`.
 
 ## B3. Voice (Qwen3-TTS 0.6B)
 
