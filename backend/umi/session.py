@@ -12,6 +12,9 @@ sends core messages through ``send``. It owns:
 - the voice: one worker speaks the segments in order, ``audio.chunk`` by ``audio.chunk`` as the TTS
   makes them (contract v0.4), and drops
   the rest of a turn once it is cancelled or interrupted.
+- her memory (contract section 7): ``#remember`` facts of a protected turn pass the filter
+  (``memory.check_fact``), go into the store and out as ``memory.saved``; ``memory.list`` and
+  ``memory.forget`` from the app. A session without a store (``Engines.memory`` None) remembers nothing.
 - the avatar ``state``: listening while the user talks, thinking until her first audio, speaking
   until the client has played the last segment, then idle.
 - the carry (``stt_carry``): when the user goes on talking after a ``speech_end`` and her reply was
@@ -30,13 +33,18 @@ import logging
 import threading
 import time
 import uuid
+from datetime import datetime
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from umi import CONTRACT_VERSION, stt_carry
 from umi.engines.tts import AudioClip, pause_after_ms
 from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
+from umi import history as saved_history
 from umi.language import detect_lang
+from umi.memory import check_fact, is_greeting
+from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, parse_timer, parse_tool,
+                       timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
 from umi.turns import CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager
@@ -59,6 +67,9 @@ class Engines:
     stt: Any | None = None
     make_vad: Callable[[], Any] | None = None
     problems: list[str] = field(default_factory=list)
+    memory: Any | None = None           # MemoryStore, opened; None: she remembers nothing
+    memory_problem: str | None = None   # why there is no store (sent as memory_unavailable)
+    assistant_name: str = "Umi"
 
 
 @dataclass
@@ -82,10 +93,16 @@ class VoiceSession:
         self.engines = engines
         self.settings = settings
         self._send = send
+        mem = settings.memory
+        self._history_turns = mem.history_turns if mem.enabled else 0
+        past = saved_history.load(mem.history_path, self._history_turns)
         self.turns = TurnManager(engines.llm, engines.system_prompt, grammar=engines.grammar,
                                  max_tokens=settings.llm.max_tokens, emit=self._turn_event,
-                                 on_segment=self._on_segment, lang_hint=settings.turns.lang_hint,
+                                 on_segment=self._on_segment, on_metadata=self._on_metadata,
+                                 lang_hint=settings.turns.lang_hint,
                                  split_sentences=settings.turns.split_sentences,
+                                 recall=self._recall, user_name=settings.user_name, past=past,
+                                 clock=datetime.now if settings.turns.time_note else None,
                                  pause_for_voice_ms=settings.turns.pause_for_voice_ms if engines.tts else 0)
         self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None
         self.mic_on = False
@@ -104,11 +121,13 @@ class VoiceSession:
         self._times: dict[str, dict[str, float]] = {}   # turn_id → stage times, for the timing log
         self._speech_end_at: float | None = None
         self._closed = False
+        self._timers: dict[str, tuple[asyncio.Task, str, datetime]] = {}   # id → task, label, due
         self._handlers = {
             "hello": self._on_hello, "ping": self._on_ping, "mic.set": self._on_mic_set,
             "user.text": self._on_user_text, "playback.started": self._on_playback_started,
             "playback.finished": self._on_playback_finished, "playback.stopped": self._on_playback_stopped,
             "interrupt": self._on_interrupt, "mode.set": self._on_mode_set,
+            "memory.list": self._on_memory_list, "memory.forget": self._on_memory_forget,
         }
 
     # ------------------------------------------------------------------ client messages
@@ -130,6 +149,8 @@ class VoiceSession:
             await self._error("contract_mismatch", f"core speaks contract {CONTRACT_VERSION}")
         for problem in self.engines.problems:
             await self._error("voice_unavailable", problem)
+        if self.engines.memory_problem:
+            await self._error("memory_unavailable", self.engines.memory_problem)
         self._state = None
         await self._set_state("sleeping" if self.mode == "sleep" else "idle")
 
@@ -294,6 +315,7 @@ class VoiceSession:
                 await self._set_state("thinking")
         elif kind == "turn.end":
             status = msg["status"]
+            self._save_history()
             if status in (CANCELLED, INTERRUPTED, ERROR) or self.engines.tts is None:
                 if not self._listening() and self._speaking_turn() is None and not self._busy():
                     await self._set_state("idle")
@@ -426,6 +448,183 @@ class VoiceSession:
         self._state = (state, emotion)
         await self._send({"type": "state", "state": state, "emotion": emotion})
 
+    # ------------------------------------------------------------------ memory (contract section 7)
+
+    async def _on_metadata(self, turn: Turn, remember: list[str], tools: list[str]) -> None:
+        """Turn rule 6: called once, only for a protected, fully generated turn."""
+        if remember and self.engines.memory is not None:
+            self._spawn(self._remember(turn.turn_id, remember))
+        for line in tools[:1]:                       # contract section 8: zero or one per reply
+            await self._run_tool(turn, line)
+
+    # ------------------------------------------------------------------ tools (contract section 8)
+
+    async def _run_tool(self, turn: Turn, line: str) -> None:
+        turn_id = turn.turn_id
+        try:
+            call = parse_tool(line)
+        except ToolError as err:
+            log.warning("turn %s: tool line ignored (%s): %r", turn_id[:8], err, line)
+            return
+        if call is None:
+            return
+        if turn.source == "proactive" or not asked_for(call.name, turn.text):
+            log.info("turn %s: tool %s %r ignored: not asked for in %r", turn_id[:8], call.name,
+                     call.argument, turn.text)
+            return
+        log.info("turn %s: tool %s %r", turn_id[:8], call.name, call.argument)
+        if call.name == "timer":
+            await self._set_timer(turn_id, keep_said_clock(call.argument, turn.text))
+        elif call.name == "forget":
+            self._spawn(self._forget(turn_id, call.argument))
+
+    async def _set_timer(self, turn_id: str, argument: str) -> None:
+        try:
+            timer = parse_timer(argument, datetime.now().astimezone())
+        except ToolError as err:
+            log.warning("turn %s: timer ignored (%s): %r", turn_id[:8], err, argument)
+            return
+        if any(label.casefold() == timer.label.casefold() for _, label, _ in self._timers.values()):
+            log.info("turn %s: timer ignored: %r is already set", turn_id[:8], timer.label)
+            return
+        if len(self._timers) >= self.settings.turns.max_timers:
+            log.warning("turn %s: timer ignored: already %d timers", turn_id[:8], len(self._timers))
+            return
+        timer_id = str(uuid.uuid4())
+        task = asyncio.create_task(self._timer(timer_id, timer.label, timer.seconds), name=f"timer-{timer.label}")
+        self._timers[timer_id] = (task, timer.label, timer.due)
+        await self._send({"type": "timer.set", "id": timer_id, "label": timer.label,
+                          "due_at": timer.due.isoformat(timespec="seconds")})
+
+    async def _timer(self, timer_id: str, label: str, seconds: float) -> None:
+        try:
+            await asyncio.sleep(seconds)
+            self._timers.pop(timer_id, None)
+            log.info("timer %r went off", label)
+            await self._send({"type": "timer.fired", "id": timer_id, "label": label})
+            await self._say_proactively(timer_note(label, self.settings.user_name))
+        except asyncio.CancelledError:
+            self._timers.pop(timer_id, None)
+            raise
+
+    async def _forget(self, turn_id: str, argument: str) -> None:
+        store = self.engines.memory
+        if store is None:
+            return
+        fact, sim = await asyncio.to_thread(store.closest, argument)
+        if fact is None or sim < self.settings.memory.forget_threshold:
+            log.info("turn %s: nothing to forget for %r (closest %.2f: %r)", turn_id[:8], argument, sim,
+                     fact.text if fact else None)
+            await self._say_proactively(forget_not_found_note(argument))
+            return
+        await asyncio.to_thread(store.forget, fact.id)
+        log.info("turn %s: memory %d forgotten by voice (%.2f): %r", turn_id[:8], fact.id, sim, fact.text)
+        await self._send({"type": "memory.forgotten", "id": fact.id, "fact": fact.text})
+
+    def _not_idle(self) -> str | None:
+        """Why she can't speak up now (None: nobody is talking, nothing is being said or waiting to be heard)."""
+        if self._listening():
+            return "the user is talking"
+        if self._busy():
+            return "a reply is being written"
+        speaking = self._speaking_turn()
+        if speaking is not None:
+            return f"turn {speaking.turn_id[:8]} is still being played ({len(speaking.finished)} of " \
+                   f"{max(self._audio_sent.get(speaking.turn_id, 0), len(speaking.segments))} sentences finished)"
+        unheard = next((t for t in self.turns.turns if t.status == DONE and not t.protected), None)
+        if unheard is not None:
+            return f"turn {unheard.turn_id[:8]} hasn't been heard yet"
+        return None
+
+    def _idle(self) -> bool:
+        return self._not_idle() is None
+
+    async def _say_proactively(self, note: str, wait_s: float = 120.0) -> None:
+        """Start a proactive turn once the conversation is idle (gives up after ``wait_s``)."""
+        deadline = time.monotonic() + wait_s
+        why = self._not_idle()
+        if why:
+            log.info("proactive turn waits: %s", why)
+        while why:
+            if self._closed:
+                return
+            if time.monotonic() > deadline:
+                log.warning("proactive turn dropped after %.0f s (%s): %r", wait_s, why, note)
+                return
+            await asyncio.sleep(0.25)
+            why = self._not_idle()
+        if not self._closed:
+            turn = await self.turns.proactive(note)
+            log.info("turn %s: proactive turn: %r", turn.turn_id[:8], note)
+
+    async def _remember(self, turn_id: str, facts: list[str]) -> None:
+        for fact in facts:
+            reason = check_fact(fact, user_name=self.settings.user_name,
+                                assistant_name=self.engines.assistant_name,
+                                system_prompt=self.engines.system_prompt)
+            if reason:
+                log.info("turn %s: not remembered (%s): %r", turn_id[:8], reason, fact)
+                continue
+            try:
+                saved = await asyncio.to_thread(self.engines.memory.add, fact, turn_id)
+            except Exception:  # noqa: BLE001 - a failed save must not end the conversation
+                log.exception("turn %s: couldn't save %r", turn_id[:8], fact)
+                continue
+            if saved.unchanged:
+                log.info("turn %s: memory %d already says %r", turn_id[:8], saved.fact.id, saved.fact.text)
+                continue
+            if saved.updated:
+                log.info("turn %s: memory %d rewritten: %r → %r", turn_id[:8], saved.fact.id,
+                         saved.replaced, saved.fact.text)
+            else:
+                log.info("turn %s: memory %d saved: %r", turn_id[:8], saved.fact.id, saved.fact.text)
+            await self._send({"type": "memory.saved", "id": saved.fact.id, "fact": saved.fact.text,
+                              "updated": saved.updated})
+
+    def _save_history(self) -> None:
+        """C5: the recent conversation survives a restart."""
+        if self._history_turns <= 0:
+            return
+        try:
+            saved_history.save(self.settings.memory.history_path, self.turns.history(), self._history_turns)
+        except OSError:
+            log.exception("couldn't save the conversation history")
+
+    async def _recall(self, text: str) -> list[str]:
+        """Rule 8: the facts that fit the user's words, for the memory block (none without a store)."""
+        store = self.engines.memory
+        if store is None:
+            return []
+        if is_greeting(text, (self.engines.assistant_name, self.settings.user_name)):
+            return []
+        t = time.perf_counter()
+        hits = await asyncio.to_thread(store.search, text)
+        if hits:
+            log.info("memory: %d fact(s) in %.0f ms: %s", len(hits), (time.perf_counter() - t) * 1000,
+                     "; ".join(f"{h.fact.text} ({h.score:.2f})" for h in hits))
+        return [h.fact.text for h in hits]
+
+    async def _on_memory_list(self, msg: dict) -> None:
+        store = self.engines.memory
+        if store is None:
+            await self._error("memory_unavailable", self.engines.memory_problem or "memory is off")
+            return
+        facts = await asyncio.to_thread(store.list)
+        await self._send({"type": "memory.items", "facts": [f.item() for f in facts]})
+
+    async def _on_memory_forget(self, msg: dict) -> None:
+        fact_id = _field(msg, "id", int)
+        store = self.engines.memory
+        if store is None:
+            await self._error("memory_unavailable", self.engines.memory_problem or "memory is off")
+            return
+        fact = await asyncio.to_thread(store.forget, fact_id)
+        if fact is None:
+            await self._error("memory_not_found", f"no memory with id {fact_id}")
+            return
+        log.info("memory %d forgotten: %r", fact.id, fact.text)
+        await self._send({"type": "memory.forgotten", "id": fact.id, "fact": fact.text})
+
     async def _error(self, code: str, message: str, turn_id: str | None = None) -> None:
         msg = {"type": "error", "code": code, "message": message}
         if turn_id:
@@ -454,7 +653,10 @@ class VoiceSession:
                 return
 
     async def close(self) -> None:
+        self._save_history()
         self._closed = True
+        for task, _, _ in list(self._timers.values()):
+            task.cancel()
         self._version += 1
         await self.turns.close()
         for task in list(self._tasks):

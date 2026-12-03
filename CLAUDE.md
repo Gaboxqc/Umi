@@ -11,7 +11,8 @@ OpenAmika (MIT). Lessons from the earlier companion attempt are kept under "Know
 
 ## Current stage
 
-**Stage C** (task list `docs/STAGE_C_TASKS.md` still to be written from `docs/BUILD_SPEC.md`). Stage B (give her
+**Stage C** (task list `docs/STAGE_C_TASKS.md`, a draft written without `docs/BUILD_SPEC.md`: review it against
+the spec once exported). Stage B (give her
 a voice) passed on 2026-11-29: 2.3 s voice-to-voice, Gabox rated the voice 4/5; Stage A (prove the brain)
 passed on 2026-11-28 with Qwen3.5-9B. See `docs/DECISIONS.md`.
 Update this line when a stage gate passes (A → B → C → D → E).
@@ -36,7 +37,7 @@ Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; ne
 7. **Prompts use `{{placeholders}}` filled with `str.replace`**, never `str.format()`: prompts
    contain JSON-like braces.
 8. Models, binaries and results never go into git: `models/`, `tools/llama.cpp/`, `reference/`,
-   `avatar/placeholder/`, `tools/stage_a/results/`.
+   `avatar/placeholder/`, `tools/stage_a/results/`, `tools/stage_c/results/`. Her memory in `data/` stays local too.
 
 ## Repo map
 
@@ -48,18 +49,22 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
   umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
   umi/reply_parser.py Streaming parser for the reply format
-  umi/turns.py        Turn manager (turn rules 1-7) and LLM request building
+  umi/turns.py        Turn manager (turn rules 1-8) and LLM request building
   umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice; qwen_stream.py
                          streams it with a short first chunk),
-                         vad.py (Silero, CPU), stt.py (faster-whisper)
+                         vad.py (Silero, CPU), stt.py (faster-whisper), embed.py (MiniLM-L12 for memory)
   umi/stt_carry.py    Keeps the user's words across a cut utterance (ported from OpenAmika)
   umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
+  umi/memory.py       Her memory: SQLite facts + vectors, near-duplicate rewrite, centered search (contract section 7)
+  umi/history.py      Her recent conversation on disk (data/history.json), picked up after a restart (C5)
+  umi/tools.py        Her local tools: #tool: timer / forget (contract section 8)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
 frontend/                Desktop app: React + Tailwind (Vite), packaged with Tauri 2 (B6)
-  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, the hidden-capture spike
+  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, memories panel, timers,
+                         the hidden-capture spike
   src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust); window, icons, permissions
@@ -67,6 +72,9 @@ docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
                          voice_client)
+tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
+                         facts across a restart; memory_talk: typed conversation with the core: tell, ask, tools, list)
+data/                    Her memory (memory.db) and conversation, local only (gitignored)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
@@ -85,7 +93,8 @@ pip install -r backend\requirements.txt
 
 # Local LLM server (llama.cpp, CUDA build)
 # --load-mode none = no mmap (this build has no --no-mmap): saves ~3.5 GB of system RAM
-tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none
+# --cache-ram 0 = no host-RAM prompt cache (default 8 GB: it grew llama-server by ~4 GB in C7)
+tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none --cache-ram 0
 
 # Stage A persona test
 python tools\stage_a\persona_test.py --scenarios all
@@ -113,6 +122,13 @@ python tools\stage_b\speak_transcript.py --out $env:TEMP\umi_transcript
 # Hearing (VAD + speech-to-text) on clips in her voice with known words and gaps
 python tools\stage_b\hearing_check.py make --out voice\samples\hearing
 python tools\stage_b\hearing_check.py run --clips voice\samples\hearing
+
+# Embedding models for her memory (C0; llama-server running, downloads into models\embed\ once)
+python tools\stage_c\embed_check.py
+# Her memory across a restart (C1): two processes, then clean up the check's own file
+python tools\stage_c\memory_check.py save
+python tools\stage_c\memory_check.py find
+python tools\stage_c\memory_check.py clean
 
 # Tests
 python -m pytest backend\tests -q

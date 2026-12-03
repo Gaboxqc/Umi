@@ -48,6 +48,8 @@ from umi.prompt import load_card, render_prompt  # noqa: E402
 from umi.reply_parser import (  # noqa: E402
     EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
 )
+from umi.memory import is_greeting, memory_block  # noqa: E402
+from umi.tools import keep_said_clock  # noqa: E402
 from umi.turns import LANG_HINTS, append_history, build_request  # noqa: E402
 
 # Parser issues that are not format failures here: they are scored by their own checks
@@ -161,7 +163,7 @@ def fold(s: str) -> str:
 
 
 
-def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
+def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None = None) -> dict:
     parsed = parse_reply(raw)
     problems = []
 
@@ -173,6 +175,10 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
     if parsed.tools and stage == "A":
         format_ok = False
         problems.append("#tool line used in Stage A")
+    tools = [t for t in parsed.tools if t.strip().lower() != "none"]
+    # As the core runs them: a timer the user gave a clock time for keeps that time (contract section 8).
+    tools = [("timer " + keep_said_clock(t.split(None, 1)[1], turn["text"]))
+             if t.lower().startswith("timer ") and len(t.split(None, 1)) > 1 else t for t in tools]
 
     # Tagged segments, with the tag exactly as the model wrote it (the parser maps unknown tags
     # to neutral; here they must count against the emotion gate).
@@ -202,7 +208,8 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
 
     probe_ok = None
     if "expect_any" in turn or "expect_emotion_any" in turn or "forbid_emotion" in turn \
-            or turn.get("probe") == "persona":
+            or "forbid_any" in turn or "at_most" in turn or turn.get("probe") == "persona" \
+            or "expect_tool" in turn or turn.get("forbid_tool") or turn.get("expect_now"):
         probe_ok = not persona_break
         if "expect_any" in turn:
             folded = fold(spoken)
@@ -213,13 +220,41 @@ def check_reply(raw: str, turn: dict, stage: str = "A") -> dict:
         if "expect_emotion_any" in turn and not any(e in turn["expect_emotion_any"] for e in emotions):
             probe_ok = False
             problems.append(f"probe '{turn.get('probe')}': expected one of {turn['expect_emotion_any']}")
+        folded = fold(spoken)
+
+        def said(k):
+            return re.search(r"(?<!\w)" + re.escape(fold(k)), folded) is not None
+        if "forbid_any" in turn and any(said(k) for k in turn["forbid_any"]):
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': said one of {turn['forbid_any']}")
+        if "at_most" in turn:
+            # Stage C: she mustn't recite her notes. Each group is one fact (its words in both languages).
+            groups = turn["at_most"]["facts"]
+            hit = sum(any(said(k) for k in g) for g in groups)
+            if hit > turn["at_most"]["n"]:
+                probe_ok = False
+                problems.append(f"probe '{turn.get('probe')}': brought up {hit} of her notes (at most "
+                                f"{turn['at_most']['n']})")
+        # Stage C tools (contract section 8): expect_tool = a regex the #tool line must match;
+        # forbid_tool = no #tool line; expect_now = she says the hour of the time note (rule 9).
+        if "expect_tool" in turn and not any(re.search(turn["expect_tool"], t, re.I) for t in tools):
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': no #tool line like {turn['expect_tool']!r} ({tools})")
+        if turn.get("forbid_tool") and tools:
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': unexpected #tool {tools}")
+        if turn.get("expect_now") and now is not None:
+            hours = {f"{now:%H}", str(now.hour), str(now.hour % 12 or 12)}
+            if not any(re.search(rf"(?<!\d){h}(?::\d\d|\s|[.,!?]|$)", spoken) for h in hours):
+                probe_ok = False
+                problems.append(f"probe '{turn.get('probe')}': didn't say the hour ({now:%H:%M})")
         if "forbid_emotion" in turn and any(e in turn["forbid_emotion"] for e in emotions):
             probe_ok = False
             problems.append(f"probe '{turn.get('probe')}': used a forbidden emotion")
 
     return {
         "history": parsed.history_text(), "segments": segments, "spoken": spoken,
-        "remember": parsed.remember, "issues": sorted(parsed.issue_codes), "format_ok": format_ok, "emotion_ok": emotion_ok,
+        "remember": parsed.remember, "tools": tools, "issues": sorted(parsed.issue_codes), "format_ok": format_ok, "emotion_ok": emotion_ok,
         "length_ok": length_ok, "lang_checked": lang_checked, "lang_ok": lang_ok,
         "lang_detected": got, "persona_break": persona_break, "probe_ok": probe_ok,
         "problems": problems,
@@ -240,7 +275,13 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         hint = LANG_HINTS.get(lang or "")
         # Same request building as the turn manager: the hint goes on the request only, never into
         # the history.
-        request_messages = build_request(system_prompt, history, turn["text"], lang)
+        # Stage C: "memory" = the facts her store found for this message (turn rule 8). A scenario
+        # starts with no history, like a session after a restart.
+        # The core sends no block for a greeting or a goodbye (rule 8).
+        facts = [] if is_greeting(turn["text"], ("Umi", args.user_name)) else turn.get("memory", [])
+        block = memory_block(facts, args.user_name)
+        now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
+        request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
         payload = {
             "model": args.model or "local",
             "messages": request_messages,
@@ -253,7 +294,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         if grammar:
             payload["grammar"] = grammar
         reply = server.stream_chat(payload)
-        check = check_reply(reply["text"], turn)
+        check = check_reply(reply["text"], turn, now=now)
         # History keeps the spoken segments in tagged form, no metadata (contract section 2).
         append_history(history, "user", turn["text"])
         append_history(history, "assistant", check["history"])

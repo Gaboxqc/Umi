@@ -1,4 +1,4 @@
-"""Turn manager: turn rules 1-7 from docs/CONTRACTS.md section 4.
+"""Turn manager: turn rules 1-8 from docs/CONTRACTS.md section 4.
 
 Sits between the WebSocket (B5) and the engines. It owns the conversation history, starts and
 cancels generations, and turns the LLM stream into ``reply.segment`` events:
@@ -13,7 +13,8 @@ cancels generations, and turns the LLM stream into ``reply.segment`` events:
 ``emit`` receives contract messages (``turn.begin``, ``reply.segment``, ``turn.end``, ``error``).
 ``on_segment`` is the hook for TTS (B3/B5): it gets each segment and the turn, whose ``cancel`` event
 is set when the turn is cancelled. ``on_metadata`` gets ``#remember`` / ``#tool`` lines, only once a
-turn is protected (rule 6).
+turn is protected (rule 6). ``recall`` looks up her memory for the user's words before each request;
+its facts go into the memory block at the start of the user message (rule 8), never into history.
 
 The design follows OpenAmika's brain/PROTOCOL.md (protect on first audio, new input prunes
 unprotected turns, interruption noted in the next user message); no code was copied.
@@ -34,6 +35,7 @@ Interpretations of the rules that the contract doesn't spell out are logged in d
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 import re
 import uuid
@@ -42,6 +44,7 @@ from typing import Awaitable, Callable
 
 from umi.engines.llm import LLMError
 from umi.language import LanguageTracker
+from umi.memory import memory_block
 from umi.reply_parser import Segment, ReplyParser
 
 log = logging.getLogger("umi")
@@ -55,6 +58,7 @@ ENDED = (DONE, CANCELLED, INTERRUPTED, ERROR)
 Emit = Callable[[dict], Awaitable[None]]
 OnSegment = Callable[["Turn", Segment], Awaitable[None]]
 OnMetadata = Callable[["Turn", list[str], list[str]], Awaitable[None]]
+Recall = Callable[[str], Awaitable[list[str]]]          # the user's words → facts (rule 8)
 
 
 # --------------------------------------------------------------------------- prompt building
@@ -78,17 +82,36 @@ def with_lang_hint(content: str, lang: str | None) -> str:
     return f"{content}\n\n{hint}" if hint else content
 
 
+def time_note(now: dt.datetime) -> str:
+    """Rule 9: "(It is Sunday 29 November 2026, 14:03.)" (English names, like the rest of her notes)."""
+    days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    months = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
+              "October", "November", "December")
+    return f"(It is {days[now.weekday()]} {now.day} {months[now.month - 1]} {now.year}, {now:%H:%M}.)"
+
+
+def with_memory(content: str, memory: str) -> str:
+    """Rule 8: the memory block starts the user message."""
+    return f"{memory}\n\n{content}" if memory else content
+
+
 def build_request(system_prompt: str, history: list[dict], content: str,
-                  lang: str | None) -> list[dict]:
+                  lang: str | None, memory: str = "", now: dt.datetime | None = None) -> list[dict]:
     """Messages for one LLM request: system prompt, history, then the new user message with the
-    language hint. ``history`` is never modified, so the hint never lands in it."""
+    memory block (rule 8), the time note (rule 9, when ``now`` is given) and the language hint
+    (rule 7). ``history`` is never modified, so none of them lands in it."""
+    def finish(text: str) -> str:
+        text = with_memory(text, memory)
+        if now is not None:
+            text = f"{text}\n\n{time_note(now)}"
+        return with_lang_hint(text, lang)
+
     messages = [{"role": "system", "content": system_prompt}]
     messages += [dict(m) for m in history]
     if messages[-1]["role"] == "user":  # e.g. a cancelled typed turn: one user message, not two
-        messages[-1]["content"] = f"{messages[-1]['content']}\n{content}"
-        messages[-1]["content"] = with_lang_hint(messages[-1]["content"], lang)
+        messages[-1]["content"] = finish(f"{messages[-1]['content']}\n{content}")
     else:
-        messages.append({"role": "user", "content": with_lang_hint(content, lang)})
+        messages.append({"role": "user", "content": finish(content)})
     return messages
 
 
@@ -173,6 +196,8 @@ class Turn:
     task: asyncio.Task | None = None
     end_sent: str | None = None         # last status sent in turn.end
     voice_started: asyncio.Event = field(default_factory=asyncio.Event)  # first audio of seq 0 is out
+    text: str = ""                      # the user's own words (no rule-5 prefix): what memory looks up
+    memory: list[str] = field(default_factory=list)   # facts that went into the request (rule 8)
 
     @property
     def generating(self) -> bool:
@@ -205,7 +230,10 @@ class TurnManager:
     def __init__(self, llm, system_prompt: str, *, grammar: str | None = None, max_tokens: int = 256,
                  emit: Emit, on_segment: OnSegment | None = None,
                  on_metadata: OnMetadata | None = None, lang_hint: bool = True,
-                 split_sentences: bool = False, pause_for_voice_ms: int = 0):
+                 split_sentences: bool = False, pause_for_voice_ms: int = 0,
+                 recall: Recall | None = None, user_name: str = "Gabox",
+                 past: list[dict] | None = None,
+                 clock: Callable[[], dt.datetime] | None = None):
         self.llm = llm
         # B7: after the first segment, stop the LLM until the voice has its first audio (or this
         # many ms), then continue the reply from where it stopped. 0 = off. See _generate.
@@ -217,6 +245,10 @@ class TurnManager:
         self._emit = emit
         self._on_segment = on_segment
         self._on_metadata = on_metadata
+        self._recall = recall               # user's words → facts for the memory block (rule 8)
+        self.user_name = user_name
+        self.past = [dict(m) for m in past or []]   # history from before this session (C5)
+        self.clock = clock                  # rule 9; None = no time note
         self.lang_hint = lang_hint
         self.languages = LanguageTracker()
         self.turns: list[Turn] = []        # in order; cancelled voice turns are removed
@@ -228,6 +260,8 @@ class TurnManager:
     def history(self, before: Turn | None = None) -> list[dict]:
         """Conversation history as chat messages (no system prompt, no hints)."""
         messages: list[dict] = []
+        for m in self.past:
+            append_history(messages, m["role"], m["content"])
         for turn in self.turns:
             if turn is before:
                 break
@@ -258,6 +292,12 @@ class TurnManager:
         lang = self.languages.resolve(text, lang, voice=True)
         return await self._start("voice", text, lang, turn_id)
 
+    async def proactive(self, note: str) -> Turn:
+        """A turn she starts herself (contract section 8: a timer went off, a tool's answer). ``note``
+        is the bracketed user message, kept in history. Rule 3 still applies: new input cancels it
+        while unprotected."""
+        return await self._start("proactive", note, self.languages.last, None)
+
     async def speech_started(self) -> None:
         """VAD speech start. Rule 3: cancels every unprotected turn."""
         await self._send_ends(self._cancel_unprotected())
@@ -265,10 +305,12 @@ class TurnManager:
     async def _start(self, source: str, text: str, lang: str | None, turn_id: str | None) -> Turn:
         # No await until the new turn is in the list, so concurrent calls can't interleave here.
         ended = self._cancel_unprotected()
-        words, self._pending_interruption = self._pending_interruption, None
+        words = None
+        if source != "proactive":           # her own note keeps the interruption for the user's next words
+            words, self._pending_interruption = self._pending_interruption, None
         turn = Turn(turn_id=turn_id or str(uuid.uuid4()), source=source,
                     content=user_content(text, words), lang=lang if self.lang_hint else None,
-                    interrupted_words=words)
+                    interrupted_words=words, text="" if source == "proactive" else text)
         self.turns.append(turn)
         await self._send_ends(ended)
         # Rule 1: one generating turn at a time. Only a protected turn (or one being wound down)
@@ -391,7 +433,17 @@ class TurnManager:
     async def _generate(self, turn: Turn) -> None:
         if turn.cancel.is_set():  # cancelled before the task got to run
             return
-        messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang)
+        memory = ""
+        if self._recall is not None and turn.text.strip():
+            try:
+                turn.memory = list(await self._recall(turn.text))
+            except Exception:  # noqa: BLE001 - she answers without memory rather than not at all
+                log.exception("turn %s: memory lookup failed", turn.turn_id[:8])
+            if turn.cancel.is_set():
+                return
+            memory = memory_block(turn.memory, self.user_name)
+        messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang,
+                                 memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)
         raw: list[str] = []
         await self._emit({"type": "turn.begin", "turn_id": turn.turn_id, "source": turn.source})

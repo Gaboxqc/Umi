@@ -1,4 +1,4 @@
-# Umi contracts (v0.4)
+# Umi contracts (v0.5)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -9,6 +9,8 @@ in the same commit, and bump the version at the top when you do.
 4. Turn rules (interruptions, cancelling, history)
 5. Character card
 6. Engine interfaces (Python)
+7. Memory (since v0.5)
+8. Tools (since v0.5)
 
 ---
 
@@ -57,7 +59,7 @@ Nothing else: no markdown, no text outside tags.
 ```text
 [happy]"¡Por fin volviste!" [teasing]"¿Me trajiste algo de comer?"
 #remember: User has a dog named Toby
-#tool: none
+#tool: timer 10m pasta
 ```
 
 Rules:
@@ -65,13 +67,14 @@ Rules:
 - A **segment** is `[emotion]"text"`. Segments are separated by one space, on a single line.
 - 1 to 4 segments per reply. Each segment is one sentence, ideally under 25 words.
 - `text` may not contain `"`, `[`, `]`, `{`, `}`, `#`, `\` or a newline, and can't start with a space or one of
-  `! ? . , : ; ' > * | ) / -` (Spanish openers `¡ ¿` are fine). Since B7: the model had written its
+  `! ? . , : ; ' > * | ) / - — – + ~ = _` (Spanish openers `¡ ¿` are fine; the dashes since C3: "—¡Hola!", `+ ~ = _` since C6: "+¡Hola!"). Since B7: the model had written its
   `#remember` notes and literal `\n` inside the quotes, and stray openers such as `:¡Wow`.
 - The parser never speaks such slips: text from an inline `#remember:` / `#tool:` to the end of the
   quote is dropped (and not stored), a literal `\n` becomes a space, and stray openers are removed.
 - **Metadata lines** come after the spoken line, each starting on a new line:
   - `#remember: <fact>`: a new fact about the user worth keeping, written in English. Zero or more.
-  - `#tool: <request>`: a tool request (Stage C). In Stage A it must be absent.
+  - `#tool: <name> <argument>`: a tool request (section 8, since v0.5). Zero or one. `#tool: none` is
+    ignored.
 - The grammar in `backend/prompts/reply_format.gbnf` enforces this at generation time.
 - The parser must stream: emit each segment as soon as its closing `"` arrives, so TTS can start on
   the first sentence while the rest is still being generated.
@@ -114,7 +117,7 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 
 | type | Fields | When |
 | --- | --- | --- |
-| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.4"` | Right after connecting |
+| `hello` | `client`: `"main"` \| `"pet"`, `contract`: `"0.5"` | Right after connecting |
 | `mic.set` | `on`: bool | User turns the mic on or off |
 | `user.text` | `turn_id` (uuid), `text` | User sends a typed message |
 | `playback.started` | `turn_id`, `seq` | A sentence's first chunk starts playing. For `seq` 0 this protects the turn |
@@ -122,6 +125,8 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 | `playback.stopped` | `turn_id`, `seq`, `last_words` | User talked over her; client stopped audio. `last_words` = the last 4–10 words she was saying |
 | `interrupt` | none | User pressed stop |
 | `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change |
+| `memory.list` | none | The app wants her memories (section 7; Stage C) |
+| `memory.forget` | `id` | The user deleted a memory in the app (section 7; Stage C) |
 | `ping` | none | Keep-alive |
 
 ### Core → client
@@ -135,8 +140,12 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 | `reply.segment` | `turn_id`, `seq`, `emotion`, `text` | A parsed segment (subtitles) |
 | `audio.chunk` | `turn_id`, `seq`, `index`, `emotion`, `mime`, `audio_b64`, `duration_ms`, `last`, `pause_after_ms` | A piece of one sentence's voice (since v0.4), sent as soon as it is made: `index` 0, 1, … within the sentence `seq`; each is a complete `audio/wav` (mono PCM16, ~0.6 s). Play a sentence's chunks back to back, then wait `pause_after_ms`. The chunk with `last: true` ends the sentence; it may be empty (`audio_b64` "" and `duration_ms` 0). Face and voice change together from the first chunk. A sentence with nothing to say aloud is a single empty chunk with `last: true`; the client still sends `playback.started` / `.finished` for it |
 | `turn.end` | `turn_id`, `status`: `"done"` \| `"cancelled"` \| `"interrupted"` \| `"error"` | Turn finished |
-| `memory.saved` | `fact` | A fact was stored (Stage C) |
-| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error` |
+| `memory.saved` | `id`, `fact`, `updated`: bool | A fact was stored (section 7). `updated`: it rewrote a near-duplicate with the same `id` |
+| `memory.items` | `facts`: list of `{id, fact, saved_at, last_used_at}` | Answer to `memory.list`, newest first. Times are ISO 8601, `last_used_at` may be null |
+| `memory.forgotten` | `id`, `fact` | A fact was deleted (from the app or by voice) |
+| `timer.set` | `id`, `label`, `due_at` | She set a timer (section 8). `due_at` is ISO 8601 |
+| `timer.fired` | `id`, `label` | A timer went off; her announcement follows as a `proactive` turn |
+| `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error`, `memory_unavailable` (the embedder didn't load: she talks without memory), `memory_not_found` |
 | `pong` | none | Reply to `ping` |
 
 ---
@@ -166,6 +175,18 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
    hint. The user message sent to the LLM gets `\n\n(Reply in Spanish.)` or `\n\n(Reply in English.)`
    appended, after any rule-5 interruption prefix. History stores the user's own words without the
    hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`.)
+8. **Memory block (since v0.5):** before each turn's request the core looks up the facts that fit the
+   user's words (section 7) and puts them at the very start of the user message sent to the LLM, before
+   any rule-5 prefix, so the order is: memory block, interruption prefix, the user's words, language
+   hint. Like the hint, the block is never stored in history, and the system prompt doesn't change
+   between turns, so llama-server's prompt cache keeps working. No fitting facts, no block. A message
+   that is only a greeting or a goodbye ("Hola Umi, ¿qué tal tu día?", "Good night!"; the word list is
+   in `backend/umi/memory.py`) gets no block either, so she doesn't open with a list of her notes.
+9. **Time note (since v0.5):** the user message sent to the LLM also gets
+   `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
+   the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,
+   language hint. Never stored in history. (Until v0.4 the time was in the system prompt, fixed when
+   the core started, so it went stale while the core ran.)
 
 ---
 
@@ -232,3 +253,100 @@ when they go on after a pause; `speech_pause` after the speculative pause (rule 
 utterance audio so far; `speech_end` after the commit pause or the longest utterance, with the whole
 utterance audio. The engine interfaces are internal to the core; changing them doesn't change the
 `hello` contract version.
+
+---
+
+## 7. Memory (since v0.5)
+
+What she remembers about the user lives on disk, in the core. Facts come only from `#remember`
+lines (section 2) of protected turns (rule 6), and from nothing else.
+
+**Store.** One SQLite file, `data/memory.db` (setting `memory.path`; `data/` is gitignored). Table `facts`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | int | Primary key; the `id` of the `memory.*` messages |
+| `text` | string | The fact, in English, as the `#remember` line wrote it |
+| `vector` | blob | float32 embedding of `text`, unit length (raw, not centered) |
+| `model` | string | Embedder that made `vector`; when the setting changes, vectors are recomputed at startup |
+| `saved_at` | ISO 8601 | When first saved |
+| `updated_at` | ISO 8601 | When last rewritten by a near-duplicate |
+| `last_used_at` | ISO 8601 or null | Last time it went into a request |
+| `turn_id` | string | Turn whose `#remember` wrote it (the latest one, after a rewrite) |
+
+Forgetting deletes the row. Search is brute-force cosine in numpy over every fact (0.15 ms for 5,000).
+
+**Embedder** (section 6 `Embedder`): `paraphrase-multilingual-MiniLM-L12-v2`, fp16 on the GPU inside the
+core process, mean pooling over at most 128 tokens, unit length, 384 dims. Spanish and English share one
+space, so a Spanish message finds an English fact. If it doesn't load, the core sends
+`memory_unavailable` and she talks without memory.
+
+**Writing** (rule 6, after the turn is protected and fully generated). For each `#remember` fact that
+passes the filter (Stage C task C2: nothing about the time or date, about Umi herself, or copied from
+the system prompt, nor several facts summed up in one, C6):
+
+1. Embed it and find the nearest stored fact by raw cosine.
+2. If that is `memory.duplicate_threshold` (default 0.75) or more, the old fact takes the new text,
+   vector, `updated_at` and `turn_id`, keeping its `id`: the newer wording wins. Otherwise a new row.
+   If the old text is the same as the new one (ignoring case and spaces), nothing is written.
+3. Send `memory.saved` (not for a fact that was already stored word for word).
+
+**Finding** (each turn, before the request). The user's words (without the rule-5 prefix or the hint)
+are embedded and scored against every fact by *centered* cosine: each vector has a fixed centre
+subtracted (the mean embedding of a fixed list of everyday messages for the user's words, and of a fixed
+list of reference facts for stored facts; both lists live in `backend/umi/memory.py`) and is
+normalized again. This spreads out scores that raw cosine squashes together. Up to `memory.top_k`
+(default 3) facts scoring `memory.floor` (default 0.28) or more go into the block, best first, and get
+`last_used_at` set. Embedding and search together must stay under ~50 ms (measured ~5 ms).
+
+**The block** (rule 8), in the user message sent to the LLM:
+
+```
+(What you remember about {{user_name}}; bring it up only if it fits:
+- User has a dog named Toby.
+- User's sister is called Ana.)
+
+¿Cómo está Toby?
+
+(Reply in Spanish.)
+```
+
+**Conversation across restarts** (task C5). The last `memory.history_turns` (default 10) exchanges, as
+history keeps them (the user's words and her spoken segments; no memory block, no hints), are written
+to `data/history.json` (`memory.history_path`) whenever a turn ends and when a session closes. A new
+session starts with them as its history, so after a restart she picks up the thread. Cancelled turns
+are already gone from history, so they never reach the file.
+
+**Settings** (`memory:` in `backend/settings.yaml`): `enabled` (true), `path`, `embed_model`,
+`embed_path` (model files under `models/`), `history_path`, `history_turns`, `device` (`cuda`; the CPU only with Gabox's OK, hard rule 2), `top_k`, `floor`, `duplicate_threshold`, `forget_threshold` (section 8).
+The defaults come from the C0 measurement in `docs/DECISIONS.md` and are tuned in C3.
+
+**App messages** (section 3): `memory.list` → `memory.items`; `memory.forget` → `memory.forgotten`,
+or `error` `memory_not_found`. Forgetting by voice comes with the Stage C tools (C4/C6) and sends
+`memory.forgotten` the same way.
+
+---
+
+## 8. Tools (since v0.5)
+
+A reply asks for a tool with one metadata line, `#tool: <name> <argument>` (section 2). Like
+`#remember`, it runs only once the turn is protected and fully generated (rule 6), so a cancelled turn
+never runs a tool. Everything runs in the core, offline (hard rule 1). Her spoken line already says what
+she is doing ("¡Listo, diez minutos!"), so a tool that works needs no second reply; when a tool has
+something to say later, the core starts a `proactive` turn whose user message is a note in brackets
+(stored in history like a user message), and she says it in her own words.
+
+| Tool | Argument | What the core does |
+| --- | --- | --- |
+| `timer` | a duration (`10m`, `90s`, `1h30m`, a bare number = minutes) or a clock time (`18:30`, the next one), then an optional label | Sends `timer.set`. When it is due: `timer.fired`, then a proactive turn with `(Your timer for "<label>" just went off. Tell {{user_name}}.)`. Timers live in the session; at most 10; a restart drops them |
+| `forget` | the fact to forget, in English, as she would have noted it | Finds the stored fact closest to it (raw cosine at least `memory.forget_threshold`, default 0.6) and deletes it: `memory.forgotten`. If none is that close: a proactive turn with `(You looked for "<argument>" to forget, but you have no such memory.)` |
+
+A tool runs only when the user's own words in that turn ask for it (since v0.5, C6): `timer` needs a
+timer word or a time or number in them (`timer`, `temporizador`, `alarma`, `recuérdame`, `avísame`,
+`remind`, minutes, a digit, ...), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
+...). A proactive turn never runs a tool, and a timer with the same label as one already set is
+ignored. A tool line that fails this check is logged and ignored. When the user's words hold one clock
+time (`18:30`) and her `timer` argument is a duration instead, the user's time is used (C7).
+
+Time and date need no tool: rule 9 puts them in every request. A malformed or unknown `#tool` line is
+logged and ignored. Weather and web search stay off (hard rule 1).

@@ -3,7 +3,9 @@
 Run from the repo root:  python -m uvicorn umi.app:app --app-dir backend --port 8765
 
 At startup the core loads her engines (``load_engines``): the llama-server client, the voice
-(Qwen3-TTS, ~25 s) and the hearing (Whisper + Silero VAD). A voice or hearing that fails to load is
+(Qwen3-TTS, ~25 s), the hearing (Whisper + Silero VAD) and her memory (the embedder and
+``data/memory.db``, contract section 7; a memory that fails to load is reported as
+``memory_unavailable`` and she talks without it). A voice or hearing that fails to load is
 reported to each client in ``error`` messages (code ``voice_unavailable``) and the core runs text
 only; ``voice: false`` in settings skips them on purpose. Each WebSocket connection gets its own
 ``VoiceSession``. Tests build the app with ``create_app(loader=...)`` and fake engines.
@@ -36,14 +38,38 @@ Loader = Callable[[Settings], Awaitable[Engines]]
 async def load_engines(settings: Settings) -> Engines:
     """The real engines. The model loads are blocking, so they run in a worker thread."""
     from umi.engines.llm import LlamaServerLLM
-    from umi.prompt import load_grammar, system_prompt
+    from umi.prompt import card_path, load_card, load_grammar, system_prompt
 
     engines = Engines(llm=LlamaServerLLM(settings.llm),
                       system_prompt=system_prompt(settings.card, settings.user_name),
-                      grammar=load_grammar())
+                      grammar=load_grammar(),
+                      assistant_name=load_card(card_path(settings.card))["name"])
     if not settings.voice:
         engines.problems.append("voice is off in settings (voice: false): text only")
-        return engines
+    else:
+        await _load_voice(settings, engines)
+    await _load_memory(settings, engines)
+    return engines
+
+
+async def _load_memory(settings: Settings, engines: Engines) -> None:
+    if not settings.memory.enabled:
+        engines.memory_problem = "memory is off in settings (memory.enabled: false)"
+        return
+    try:
+        from umi.engines.embed import HFEmbedder
+        from umi.memory import MemoryStore
+
+        embedder = HFEmbedder(settings.memory)
+        await asyncio.to_thread(embedder.load)
+        engines.memory = await asyncio.to_thread(MemoryStore(settings.memory, embedder).open)
+        log.info("memory: %d facts in %s", len(engines.memory), engines.memory.path)
+    except Exception as err:  # noqa: BLE001 - she still talks, without memory
+        log.exception("memory didn't load")
+        engines.memory_problem = f"Umi's memory didn't load: {err}"
+
+
+async def _load_voice(settings: Settings, engines: Engines) -> None:
     try:
         from umi.engines.tts import QwenTTS
 
@@ -72,7 +98,6 @@ async def load_engines(settings: Settings) -> Engines:
     except Exception as err:  # noqa: BLE001
         log.exception("hearing didn't load")
         engines.problems.append(f"Umi's hearing didn't load: {err}")
-    return engines
 
 
 def create_app(settings: Settings | None = None, loader: Loader = load_engines) -> FastAPI:
@@ -85,6 +110,8 @@ def create_app(settings: Settings | None = None, loader: Loader = load_engines) 
         holder["engines"] = await loader(settings)
         ready.set()
         yield
+        if holder["engines"].memory is not None:
+            holder["engines"].memory.close()
         llm = holder["engines"].llm
         if hasattr(llm, "aclose"):
             await llm.aclose()
@@ -96,7 +123,8 @@ def create_app(settings: Settings | None = None, loader: Loader = load_engines) 
     async def health() -> dict:
         engines = holder.get("engines")
         return {"status": "ok" if engines else "loading", "contract": CONTRACT_VERSION,
-                "voice": bool(engines and engines.tts), "hearing": bool(engines and engines.stt)}
+                "voice": bool(engines and engines.tts), "hearing": bool(engines and engines.stt),
+                "memory": bool(engines and engines.memory is not None)}
 
     @app.websocket("/ws")
     async def ws(socket: WebSocket) -> None:

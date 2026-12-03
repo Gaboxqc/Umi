@@ -1,4 +1,4 @@
-// Plays her voice from audio.chunk messages (contract v0.4) and reports playback to the core.
+// Plays her voice from audio.chunk messages (contract v0.5) and reports playback to the core.
 //
 // Chunks of a sentence are scheduled back to back on the audio clock as they arrive. A sentence
 // starts when the previous one ended plus its pause_after_ms. playback.started goes out when a

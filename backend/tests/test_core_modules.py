@@ -52,7 +52,7 @@ def test_card_matches_the_contract_emotions():
 def test_system_prompt_renders_every_placeholder():
     text = system_prompt("umi", "Gabox", now=dt.datetime(2026, 11, 29, 20, 30))
     assert "{{" not in text and "Gabox" in text and "Umi" in text
-    assert "Sunday 29 November 2026, 20:30" in text
+    assert "2026" not in text            # rule 9: the time is in each request, not the system prompt
 
 
 def test_render_prompt_keeps_braces_and_reports_leftovers():
@@ -84,6 +84,9 @@ def test_grammar_loads():
     ("I'm so tired, my boss is annoying", "en"),
     ("Hola Umi", "?"),
     ("ok", "?"),
+    # C2 PC run: these got no hint and a reply in the other language
+    ("Estoy aprendiendo a tocar la guitarra, llevo dos semanas.", "es"),
+    ("Good night Umi!", "en"),
 ])
 def test_detect_lang(text, lang):
     assert detect_lang(text) == lang

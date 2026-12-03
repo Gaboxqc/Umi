@@ -6,9 +6,9 @@ root     ::= speech meta*
 speech   ::= segment (" " segment){0,3}
 segment  ::= "[" emotion "]" "\"" text "\""
 # B7: no "#", backslash or curly brace inside the text (the model wrote #remember notes and literal "\n" there),
-# and the first character can't be a stray opener (":", ">", "'", "!" for "¡", …).
+# and the first character can't be a stray opener (":", ">", "'", "!" for "¡", "—" (C3), "+" (C6), …).
 text     ::= first [^"\n\[\]\\#{}]{0,299}
-first    ::= [^"\n\[\]\\#{} \t!?.,:;'>*|)/-]
+first    ::= [^"\n\[\]\\#{} \t!?.,:;'>*|)/—–+~=_-]
 
 # llama.cpp ends a top-level rule at a newline: a continued line must follow a trailing "|".
 emotion  ::= "neutral" | "happy" | "excited" | "teasing" | "affectionate" |
