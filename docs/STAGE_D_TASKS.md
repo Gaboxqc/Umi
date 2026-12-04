@@ -78,10 +78,10 @@ eye on the PC, and by a test that the mouth value follows the analyser).
 
 ## D5. Cost and speed
 
-- [ ] Measure what the face costs with everything loaded: VRAM (all models within ~11 GB, hard rule 2),
+- [x] Measure what the face costs with everything loaded: VRAM (all models within ~11 GB, hard rule 2),
       the app's RAM (WebView2), and frames per second while she speaks (target 30 or more).
-- [ ] Recheck voice-to-voice with the face on: still 2.5 s or less, no gaps in her voice.
-- [ ] If rendering hurts, cap the frame rate or the canvas size before anything else.
+- [x] Recheck voice-to-voice with the face on: still 2.5 s or less, no gaps in her voice.
+- [x] If rendering hurts, cap the frame rate or the canvas size before anything else.
 
 **Done when:** the numbers are in `docs/DECISIONS.md` and within the budget.
 
