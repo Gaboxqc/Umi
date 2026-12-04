@@ -3,6 +3,7 @@ models/
 tools/llama.cpp/
 reference/
 avatar/placeholder/
+frontend/public/live2d/
 tools/stage_a/results/
 tools/stage_c/results/
 

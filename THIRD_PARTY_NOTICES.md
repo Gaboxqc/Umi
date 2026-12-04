@@ -36,7 +36,11 @@ of Umi.
 
 Ported files: `backend/umi/tts_text.py` (from `speech/tts_text.py`) and its tests
 `backend/tests/test_tts_text.py` (from `tests/test_tts_text.py`); `backend/umi/stt_carry.py` (from
-`speech/stt_carry.py`) and its tests `backend/tests/test_stt_carry.py` (from `tests/test_stt_carry.py`).
+`speech/stt_carry.py`) and its tests `backend/tests/test_stt_carry.py` (from `tests/test_stt_carry.py`);
+`backend/umi/avatar.py` (from `speech/api.py`, the avatar registry, banks and model files) with
+`backend/tests/test_avatar.py` (new: OpenAmika's avatar tests cover its own registry cache, not the parts
+ported); `frontend/src/lib/avatar/` (from `ui/live2d-engine.js`: banks, motion loops, lip sync, model
+loading) with `frontend/src/lib/avatar/avatar.test.ts` (new: OpenAmika has no tests for the engine).
 
 ## Models and libraries
 
@@ -54,6 +58,10 @@ CC-BY-4.0, which requires attribution).
 | Whisper large-v3-turbo / small | huggingface.co/Systran | MIT |
 | Silero VAD (bundled with faster-whisper) | github.com/snakers4/silero-vad | MIT |
 | PyTorch | pytorch.org | BSD-3-Clause |
+| PixiJS 6.5.8 (legacy build) | github.com/pixijs/pixijs; copied from OpenAmika's `ui/vendor/` into `frontend/public/live2d/` (gitignored) by `tools/stage_d/setup_avatar.py` | MIT, (c) 2013-2018 Mathew Groves, Chad Engler |
+| pixi-live2d-display 0.4.0 (Cubism 4 build) | github.com/guansss/pixi-live2d-display; same way | MIT, (c) 2020 guansss |
+| Live2D Cubism Core for Web | live2d.com; same way, never committed | Live2D Proprietary Software License Agreement ("Redistributable Code"), (c) Live2D Inc. Not MIT |
+| Placeholder Live2D model (OpenAmika's) | huggingface.co/MekaHime/MekaHime_Amika, `live2d/Amika/`, into `avatar/placeholder/` (gitignored) by the same script | (c) MekaHime Inc., personal use only, not redistributable. Never committed (hard rule 6) |
 
 ## faster-qwen3-tts
 

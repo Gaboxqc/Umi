@@ -1,4 +1,4 @@
-# Umi contracts (v0.5)
+# Umi contracts (v0.6)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -48,6 +48,29 @@ avatar's expression and motion and the voice's tone.
 The core sends `listening` at speech start, `thinking` when a turn begins, `speaking` (with the
 segment's emotion) on each `playback.started`, `idle` when the last segment finished or a turn
 ended without audio, and `sleeping` in sleep mode (which also turns the mic off).
+
+**Banks (since v0.6, Stage D).** The model folder's optional `banks.json` says what plays for each emotion
+and state (the OpenAmika format, so its Setup page and models work as they are):
+
+```jsonc
+{ "config": { "display_name": "…", "scale": 0.85, "mouth_open_param": "ParamMouthOpenY",
+              "mouth_form_param": "ParamMouthForm" },
+  "banks":  { "happy": { "emotes":    [{ "name": "smile", "likelihood": 80 }],
+                         "movements": [{ "name": "casual_happy", "likelihood": 100 }] },
+              "__idle__": { "movements": [{ "name": "idle1", "likelihood": 100 }] } } }
+```
+
+- Keys: the ten emotions, and the states `__idle__`, `__listening__`, `__thinking__`, `__sleeping__`.
+  `emotes` are expressions (`*.exp3.json`), `movements` motions (`*.motion3.json`), by file name without
+  the extension. `likelihood` is an independent 0-100 roll per entry.
+- An emotion missing from `banks.json` falls back, in order, to the entry of its OpenAmika key there (the
+  table above: `casual_happy`, so OpenAmika's own `banks.json` works as it is), to motions named after it
+  (`happy`, `happy.2`…), then to motions named after its OpenAmika key (`casual_happy`…). A state missing
+  from `banks.json` uses motions starting with `idle`, `listen`, `think` or `sleep`. `__listening__`, `__thinking__` and
+  `__sleeping__` with nothing found use `__idle__`. An unknown emotion uses `neutral`.
+- Timing: a sentence's emotion is applied when its audio starts playing (the moment the client sends
+  `playback.started`), never when the text arrives, so face, motion and voice begin together. Motions
+  chain while she speaks; idle resumes shortly after her last sentence.
 
 ---
 
@@ -112,6 +135,17 @@ audio waited for the whole first sentence (2.5-4.6 s on the PC in B5). Chunks st
 into it. If a chunk runs out before the next one arrives, the client waits for it (a short gap)
 rather than skipping; it may also hold a sentence's first chunk until it has about 1 s buffered or the
 `last` chunk, to avoid gaps while the GPU is busy.
+
+**HTTP (since v0.6, Stage D).** Next to `/ws` the core serves:
+
+| Request | Answer |
+| --- | --- |
+| `GET /health` | `{"status": "ok" \| "loading", "contract", "voice", "hearing", "memory"}` |
+| `GET /avatar` | `{"ok": true, "name", "model3_url", "config", "banks", "motions": [names], "expressions": [names]}` for the card's model (section 5), `banks` filled with the fallbacks of section 1; or `{"ok": false, "reason"}` when there is no model or it can't be read. The app then shows a plain face and the reason |
+| `GET /avatar/files/<path>` | A file of the model folder, never outside it (403). A `*.model3.json` without `Motions` / `Expressions` gets the folder's motion and expression files added, or pixi-live2d-display would ignore them |
+
+These answers allow the app's origins (`http://localhost:1420`, `http://tauri.localhost`,
+`tauri://localhost`) through CORS; the core listens on 127.0.0.1 only.
 
 ### Client → core
 
@@ -209,7 +243,7 @@ YAML file, one per character: `backend/prompts/<id>.card.yaml`. Fields:
 | `emotions` | list | yes | Must equal the ten emotions in section 1 |
 | `default_emotion` | string | yes | `neutral` |
 | `voice` | map | yes | `engine`, `design_prompt_en`, `refs_dir` (reference clips, section 1; since v0.3) |
-| `avatar` | map | yes | `type` (`live2d`), `model`, `banks` |
+| `avatar` | map | yes | `type` (`live2d`), `model` (a model folder holding one `*.model3.json`, or that file; relative to the repo root), `banks` (optional, default `<model folder>/banks.json`; since v0.6) |
 | `examples` | list of `{user, reply}` | no | Few-shot pairs, in the reply format |
 
 The system prompt template (`backend/prompts/system_prompt.md`) reads the card through

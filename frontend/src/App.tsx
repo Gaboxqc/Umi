@@ -1,6 +1,8 @@
 // Umi's desktop window (task B6): talk to her, see subtitles, hear her, stop her.
 // Stage C: her memories in a panel (list, delete) and her timers (contract sections 7 and 8).
+// Stage D: her Live2D face, its emotion set as each sentence's audio starts (contract section 1).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Avatar, type AvatarHandle } from "./Avatar";
 import { CoreConnection, type ConnectionState } from "./lib/core";
 import { Mic } from "./lib/mic";
 import { VoicePlayer, WebAudioOut } from "./lib/player";
@@ -8,6 +10,7 @@ import type { AvatarState, CoreMessage, Emotion, MemoryItem } from "./lib/protoc
 
 const CORE_URL = (import.meta.env.VITE_CORE_URL as string | undefined) ?? "ws://127.0.0.1:8765/ws";
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const HTTP_BASE = CORE_URL.replace(/^ws/, "http").replace(/\/ws\/?$/, "");
 
 const FACES: Record<Emotion, string> = {
   neutral: "🙂", happy: "😊", excited: "🤩", teasing: "😏", affectionate: "🥰",
@@ -44,8 +47,20 @@ export default function App() {
   const texts = useRef(new Map<string, string>());       // `${turn}:${seq}` → sentence text
   const audio = useMemo(() => new WebAudioOut(), []);
   const core = useRef<CoreConnection | null>(null);
+  const face = useRef<AvatarHandle>({ director: null, stage: null });
   const player = useMemo(
-    () => new VoicePlayer(audio, (m) => core.current?.send(m), (t, s) => texts.current.get(`${t}:${s}`) ?? ""),
+    () => new VoicePlayer(audio, (m) => core.current?.send(m), (t, s) => texts.current.get(`${t}:${s}`) ?? "", {
+      onStart: (emotion) => {
+        const { director, stage } = face.current;
+        if (stage) stage.talking = true;
+        director?.speak(emotion);
+      },
+      onQuiet: () => {
+        const { director, stage } = face.current;
+        if (stage) stage.talking = false;
+        director?.quiet();
+      },
+    }),
     [audio],
   );
   const mic = useMemo(() => new Mic((frame) => core.current?.sendAudio(frame)), []);
@@ -56,6 +71,7 @@ export default function App() {
       switch (m.type) {
         case "state":
           setAvatar({ state: m.state, emotion: m.emotion });
+          face.current.director?.setState(m.state);
           // The core heard the user start talking while her audio plays: barge-in (rule 5).
           if (m.state === "listening" && player.current()) player.bargeIn();
           break;
@@ -198,7 +214,6 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
       <header className="flex items-center gap-3 border-b border-slate-800 px-4 py-3">
-        <span className="text-4xl" aria-label={avatar.emotion}>{FACES[avatar.emotion] ?? "🙂"}</span>
         <div className="flex-1">
           <div className="font-semibold">Umi</div>
           <div className="text-sm text-slate-400">{STATE_LABEL[avatar.state]}</div>
@@ -214,6 +229,11 @@ export default function App() {
         <span className={`h-2.5 w-2.5 rounded-full ${dot}`} title={`core: ${conn}`} />
       </header>
 
+      <div className="flex min-h-0 flex-1">
+      <aside className="w-2/5 min-w-[240px] max-w-[520px] border-r border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950">
+        <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
       {memOpen ? (
         <section className="max-h-64 overflow-y-auto border-b border-slate-800 bg-slate-900 px-4 py-3 text-sm">
           <div className="mb-2 text-slate-400">What Umi remembers about you</div>
@@ -258,6 +278,8 @@ export default function App() {
         ))}
         <div ref={bottom} />
       </main>
+      </div>
+      </div>
 
       {notice ? (
         <div className="mx-4 mb-2 rounded bg-rose-900/60 px-3 py-2 text-sm" onClick={() => setNotice(null)}>

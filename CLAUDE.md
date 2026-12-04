@@ -60,13 +60,18 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/memory.py       Her memory: SQLite facts + vectors, near-duplicate rewrite, centered search (contract section 7)
   umi/history.py      Her recent conversation on disk (data/history.json), picked up after a restart (C5)
   umi/tools.py        Her local tools: #tool: timer / forget (contract section 8)
+  umi/avatar.py       Her Live2D model for the app: GET /avatar, model files, banks with fallbacks (Stage D)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
 frontend/                Desktop app: React + Tailwind (Vite), packaged with Tauri 2 (B6)
   src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, memories panel, timers,
                          the hidden-capture spike
+  src/Avatar.tsx         Her face: the Live2D model, or the emoji face and why there is none
   src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts
+  src/lib/avatar/        Live2D (ported from OpenAmika): banks.ts, director.ts (emotion/state → motions),
+                         lipsync.ts, live2d.ts (PixiJS + pixi-live2d-display stage)
+  public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust); window, icons, permissions
 docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
@@ -75,6 +80,8 @@ tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_che
                          voice_client)
 tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
                          facts across a restart; memory_talk: typed conversation with the core: tell, ask, tools, list)
+tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
+avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
@@ -131,6 +138,10 @@ python tools\stage_c\memory_check.py save
 python tools\stage_c\memory_check.py find
 python tools\stage_c\memory_check.py clean
 
+# Her face (Stage D): the placeholder Live2D model and the Live2D runtime, once
+python tools\stage_d\setup_avatar.py --accept-license
+python tools\stage_d\setup_avatar.py --check
+
 # Tests
 python -m pytest backend\tests -q
 ```
@@ -140,7 +151,7 @@ python -m pytest backend\tests -q
 cd frontend
 npm install
 npm run tauri dev          # opens the Umi window; start llama-server and the core first
-npm test                   # player unit tests (vitest)
+npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
 ```
 

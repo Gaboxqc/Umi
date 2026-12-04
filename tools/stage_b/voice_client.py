@@ -219,7 +219,7 @@ async def main_async(args) -> int:
         c.buffer_ms = args.buffer_ms
         receiver = asyncio.create_task(c.receive())
         player = asyncio.create_task(c.player())
-        await c.send(type="hello", client="main", contract="0.5")
+        await c.send(type="hello", client="main", contract="0.6")
         await c.send(type="mic.set", on=True)
         for n, wav in enumerate(args.wavs):
             print(f"\n> {Path(wav).name}")

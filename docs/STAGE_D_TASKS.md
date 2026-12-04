@@ -20,11 +20,11 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 
 ## D0. The placeholder model and how it is installed
 
-- [ ] Pick the placeholder model *(to decide, DECISIONS.md open question)*: OpenAmika's Amika model
+- [x] Pick the placeholder model *(decided 2026-12-04 by Gabox: OpenAmika's model, local only)*: OpenAmika's Amika model
       (personal-use license, its motions already match the contract's OpenAmika key column) or a Live2D
       free sample model (Free Material License, a few generic motions: banks written by hand). Either
       way it lives in `avatar/placeholder/` (gitignored, hard rule 6) and nothing of it is committed.
-- [ ] Pick how the Live2D runtime is bundled: PixiJS 6.5.8 (legacy) + pixi-live2d-display 0.4.0 (both
+- [x] Pick how the Live2D runtime is bundled *(decided: plain scripts in `frontend/public/live2d/`, DECISIONS.md)*: PixiJS 6.5.8 (legacy) + pixi-live2d-display 0.4.0 (both
       MIT) as the renderer. The Cubism Core (`live2dcubismcore.min.js`) is Live2D's proprietary,
       redistributable code: keep it out of git and copy it in with a setup script, offline after that.
 - [ ] A setup script copies the placeholder model and the Cubism Core into place (from
