@@ -49,7 +49,9 @@ from umi.reply_parser import Segment, ReplyParser
 
 log = logging.getLogger("umi")
 
-LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
+# Stage E0: the Spanish hint is also written in Spanish. With English notes (memory block, #remember, tools) in
+# the same message she still answered Spanish in English about once in 100-150 replies (Stage D persona runs).
+LANG_HINTS = {"es": "(Responde en español. Reply in Spanish.)", "en": "(Reply in English.)"}
 
 QUEUED, GENERATING, DONE = "queued", "generating", "done"
 CANCELLED, INTERRUPTED, ERROR = "cancelled", "interrupted", "error"
@@ -108,6 +110,25 @@ def wants_time(content: str) -> bool:
     """Rule 9: does this user message get the time note? Only words about time or dates (her timer
     note says "timer", so it gets one too)."""
     return _TIME_WORDS.search(content) is not None
+
+
+# Rule 8 (Stage E0): a question about what she remembers gets an honesty note. Asked "What did I tell you about my
+# job?" with nothing about a job in her notes, the 9B still answered "marketing" or "a construction site" now and then.
+_RECALL = re.compile(
+    r"\b(?:remember|recall|forgot|forget)\b.*\?|\bdo you know (?:my|what|where|when|who|how)\b"
+    r"|\bwhat did i (?:tell|say)|\bwhat(?:'s| is) my\b|\bdid i (?:tell|mention)|\bi told you\b"
+    r"|\b(?:te acuerdas|recuerdas|acuerdas|record[aá]s|te dije|sabes (?:c[oó]mo|cu[aá]l|qu[eé]|d[oó]nde|cu[aá]ndo|qui[eé]n)"
+    r"|c[oó]mo se llama mi|cu[aá]l es mi)\b", re.IGNORECASE)
+
+
+def asks_to_recall(text: str) -> bool:
+    """Rule 8: is the user asking whether she remembers something about them?"""
+    return _RECALL.search(text or "") is not None
+
+
+def recall_note(user_name: str) -> str:
+    return (f"({user_name} is asking what you remember. Answer only from your notes above and this conversation; "
+            "if it isn't there, you don't know it: say so honestly and ask. Never guess.)")
 
 
 def with_memory(content: str, memory: str) -> str:
@@ -462,6 +483,8 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             memory = memory_block(turn.memory, self.user_name)
+        if asks_to_recall(turn.text):
+            memory = f"{memory}\n{recall_note(self.user_name)}".strip()
         messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)

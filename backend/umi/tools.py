@@ -79,9 +79,12 @@ def parse_timer(argument: str, now: dt.datetime) -> Timer:
 # C6: a tool runs only when the user's own words ask for it (the model set timers nobody asked for,
 # and once "forgot" a band the user had only asked about).
 _ASKS = {
+    # Stage E0: no bare digit or "hour" any more: "I have to wake up at 6 tomorrow" set `timer 6h wake up`.
     "timer": re.compile(
-        r"\d|timer|temporizador|alarm|recu[eé]rd(a|ame)|av[ií]s(a|ame)|remind|wake me|despi[eé]rta|"
-        r"minut|segund|second|hora|hour|cron[oó]metro|countdown|cuenta regresiva", re.I),
+        r"timer|temporizador|alarm|recu[eé]rd(?:a|e)me|recu[eé]rdale|recordatorio|av[ií]s(?:a|e)me|remind|wake me|"
+        r"despi[eé]rta(?:me)?|cron[oó]metro|countdown|cuenta regresiva|"
+        r"\b(?:set|start|put|pon|ponme|pone|p[oó]n|inicia|empieza|cuenta|count)\b.{0,40}"
+        r"(?:\d|minut|segund|second|hour|hora)", re.I),
     "forget": re.compile(r"olvid|borr|elimin|forget|delete|erase|remove|no recuerdes|don'?t remember that", re.I),
 }
 
@@ -95,11 +98,27 @@ def asked_for(name: str, user_words: str) -> bool:
 _SAID_CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])")
 
 
+_SAID_HOUR = re.compile(r"\b(?:at|by|a\s+las|a\s+la|para\s+las)\s+(\d{1,2})(?![\d:])\s*(a\.?m\.?|p\.?m\.?)?", re.I)
+_LATER_IN_DAY = re.compile(r"\b(?:pm|p\.m\.|evening|tonight|night|afternoon|tarde|noche)\b", re.I)
+
+
+def _said_hour(words: str) -> set[str]:
+    """Stage E0: "at 6", "a las 7 de la tarde" as HH:00, when it's the only one (afternoon words add 12)."""
+    hits = list(_SAID_HOUR.finditer(words))
+    if len(hits) != 1 or not 1 <= int(hits[0].group(1)) <= 23:
+        return set()
+    hour = int(hits[0].group(1))
+    if hour < 12 and ((hits[0].group(2) or "").lower().startswith("p") or
+                      (not hits[0].group(2) and _LATER_IN_DAY.search(words))):
+        hour += 12
+    return {f"{hour:02d}:00"}
+
+
 def keep_said_clock(argument: str, user_words: str) -> str:
     """C7 runs: "Remind me at 18:30" came out as ``timer 3h25m call mom``, a few minutes off. When the
     user's words hold one clock time and her argument is a duration, the user's time wins. Stage D run:
     "18:30" came out as ``timer 6:30 call mom``: a different clock time loses to the user's too."""
-    said = {m.group(0) for m in _SAID_CLOCK.finditer(user_words or "")}
+    said = {m.group(0) for m in _SAID_CLOCK.finditer(user_words or "")} or _said_hour(user_words or "")
     first, _, rest = argument.strip().partition(" ")
     if len(said) != 1:
         return argument

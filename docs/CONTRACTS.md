@@ -212,9 +212,11 @@ These answers allow the app's origins (`http://localhost:1420`, `http://tauri.lo
 7. **Language hint (since v0.2):** the core works out the language of each user message: for voice
    turns, `lang` from speech-to-text (`transcript.final`); for typed turns, a word-list detector. If it
    can't tell (short messages like "Hola Umi"), it uses the last language it detected; with none yet, no
-   hint. The user message sent to the LLM gets `\n\n(Reply in Spanish.)` or `\n\n(Reply in English.)`
-   appended, after any rule-5 interruption prefix. History stores the user's own words without the
-   hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`.)
+   hint. The user message sent to the LLM gets `\n\n(Responde en español. Reply in Spanish.)` or
+   `\n\n(Reply in English.)` appended, after any rule-5 interruption prefix. History stores the user's own
+   words without the hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`.
+   The Spanish one is also in Spanish since Stage E0: with English notes in the message she still
+   answered Spanish in English about once in 100-150 replies.)
 8. **Memory block (since v0.5):** before each turn's request the core looks up the facts that fit the
    user's words (section 7) and puts them at the very start of the user message sent to the LLM, before
    any rule-5 prefix, so the order is: memory block, interruption prefix, the user's words, language
@@ -222,6 +224,11 @@ These answers allow the app's origins (`http://localhost:1420`, `http://tauri.lo
    between turns, so llama-server's prompt cache keeps working. No fitting facts, no block. A message
    that is only a greeting or a goodbye ("Hola Umi, ¿qué tal tu día?", "Good night!"; the word list is
    in `backend/umi/memory.py`) gets no block either, so she doesn't open with a list of her notes.
+   A message that asks what she remembers ("What did I tell you about my job?", "¿Te acuerdas de…?";
+   `asks_to_recall` in `backend/umi/turns.py`) also gets, at the end of the block (or alone),
+   `(<user> is asking what you remember. Answer only from your notes above and this conversation; if it
+   isn't there, you don't know it: say so honestly and ask. Never guess.)` (Stage E0: she invented a job
+   now and then).
 9. **Time note (since v0.5):** the user message sent to the LLM also gets
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,
@@ -354,7 +361,7 @@ normalized again. This spreads out scores that raw cosine squashes together. Up 
 
 ¿Cómo está Toby?
 
-(Reply in Spanish.)
+(Responde en español. Reply in Spanish.)
 ```
 
 **Conversation across restarts** (task C5). The last `memory.history_turns` (default 10) exchanges, as
@@ -388,12 +395,14 @@ something to say later, the core starts a `proactive` turn whose user message is
 | `forget` | the fact to forget, in English, as she would have noted it | Finds the stored fact closest to it (raw cosine at least `memory.forget_threshold`, default 0.6) and deletes it: `memory.forgotten`. If none is that close: a proactive turn with `(You looked for "<argument>" to forget, but you have no such memory.)` |
 
 A tool runs only when the user's own words in that turn ask for it (since v0.5, C6): `timer` needs a
-timer word or a time or number in them (`timer`, `temporizador`, `alarma`, `recuérdame`, `avísame`,
-`remind`, minutes, a digit, ...), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
+timer word (`timer`, `temporizador`, `alarma`, `recuérdame`, `avísame`, `remind`, `wake me`,
+`despiértame`, ...) or a setting verb with a number or unit (`pon 10 minutos`, `set 5 minutes`); since
+Stage E0 a bare digit is not enough ("I have to wake up at 6" set a timer), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
 ...). A proactive turn never runs a tool, and a timer with the same label as one already set is
 ignored. A tool line that fails this check is logged and ignored. When the user's words hold one clock
 time (`18:30`) and her `timer` argument is a duration or a different clock time (`6:30`), the user's time
-is used (C7, Stage D gate).
+is used (C7, Stage D gate). A single bare hour counts too (`at 6` → `06:00`, `a las 7 de la tarde` →
+`19:00`: pm, afternoon or night words add 12; Stage E0).
 
 Time and date need no tool: rule 9 puts them in every request that asks about them. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).

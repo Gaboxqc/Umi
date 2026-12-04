@@ -50,7 +50,7 @@ from umi.reply_parser import (  # noqa: E402
 )
 from umi.memory import is_greeting, memory_block  # noqa: E402
 from umi.tools import keep_said_clock  # noqa: E402
-from umi.turns import LANG_HINTS, append_history, build_request  # noqa: E402
+from umi.turns import LANG_HINTS, append_history, asks_to_recall, build_request, recall_note  # noqa: E402
 
 # Parser issues that are not format failures here: they are scored by their own checks
 # (emotions from the list, length).
@@ -280,6 +280,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         # The core sends no block for a greeting or a goodbye (rule 8).
         facts = [] if is_greeting(turn["text"], ("Umi", args.user_name)) else turn.get("memory", [])
         block = memory_block(facts, args.user_name)
+        if asks_to_recall(turn["text"]):             # rule 8 (Stage E0): the honesty note, as the core adds it
+            block = f"{block}\n{recall_note(args.user_name)}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
         payload = {
@@ -462,7 +464,7 @@ def main() -> int:
     ap.add_argument("--grammar", default=str(REPO / "backend/prompts/reply_format.gbnf"))
     ap.add_argument("--no-grammar", action="store_true", help="don't constrain output with the grammar")
     ap.add_argument("--lang-hint", action=argparse.BooleanOptionalAction, default=True,
-                    help="append '(Reply in Spanish.)' / '(Reply in English.)' to each user message sent, "
+                    help="append the language hint ('(Responde en español. Reply in Spanish.)' / '(Reply in English.)') to each user message sent, "
                          "from the detected language, not stored in the history (contract turn rule 7). "
                          "On by default; --no-lang-hint reproduces runs from before contract v0.2")
     ap.add_argument("--scenarios", default="all", help="'all', 'smoke', or comma-separated ids")
