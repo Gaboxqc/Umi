@@ -276,7 +276,7 @@ async def main_async(args) -> int:
     async with websockets.connect(args.url, max_size=None) as ws:
         talk = Talk(ws)
         receiver = asyncio.create_task(talk.receive())
-        await talk.send(type="hello", client="main", contract="0.5")
+        await talk.send(type="hello", client="main", contract="0.6")
         await asyncio.sleep(0.3)
         try:
             return await {"tell": tell, "ask": ask, "tools": tools, "list": list_step,

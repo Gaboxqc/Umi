@@ -1,4 +1,4 @@
-# Umi contracts (v0.5)
+# Umi contracts (v0.6)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -48,6 +48,35 @@ avatar's expression and motion and the voice's tone.
 The core sends `listening` at speech start, `thinking` when a turn begins, `speaking` (with the
 segment's emotion) on each `playback.started`, `idle` when the last segment finished or a turn
 ended without audio, and `sleeping` in sleep mode (which also turns the mic off).
+The app shows them with the state's bank (below) and where she looks: idle glances around near you,
+`listening` and speaking look at you, `thinking` looks up and to the side, `sleeping` looks down with heavy
+eyes. A state change while her voice plays waits until she is quiet.
+
+**Banks (since v0.6, Stage D).** The model folder's optional `banks.json` says what plays for each emotion
+and state (the OpenAmika format, so its Setup page and models work as they are):
+
+```jsonc
+{ "config": { "display_name": "…", "scale": 0.85, "mouth_open_param": "ParamMouthOpenY",
+              "mouth_form_param": "ParamMouthForm" },
+  "banks":  { "happy": { "emotes":    [{ "name": "smile", "likelihood": 80 }],
+                         "movements": [{ "name": "casual_happy", "likelihood": 100 }] },
+              "__idle__": { "movements": [{ "name": "idle1", "likelihood": 100 }] } } }
+```
+
+- The card's `avatar.banks` file (section 5), when it is not the model's own `banks.json`, goes on top of
+  it key by key and field by field: an entry that gives only `emotes` keeps the model's motions. That is
+  how Umi's choices for a model live outside the model's folder.
+- Keys: the ten emotions, and the states `__idle__`, `__listening__`, `__thinking__`, `__sleeping__`.
+  `emotes` are expressions (`*.exp3.json`), `movements` motions (`*.motion3.json`), by file name without
+  the extension. `likelihood` is an independent 0-100 roll per entry.
+- An emotion missing from `banks.json` falls back, in order, to the entry of its OpenAmika key there (the
+  table above: `casual_happy`, so OpenAmika's own `banks.json` works as it is), to motions named after it
+  (`happy`, `happy.2`…), then to motions named after its OpenAmika key (`casual_happy`…). A state missing
+  from `banks.json` uses motions starting with `idle`, `listen`, `think` or `sleep`. `__listening__`, `__thinking__` and
+  `__sleeping__` with nothing found use `__idle__`. An unknown emotion uses `neutral`.
+- Timing: a sentence's emotion is applied when its audio starts playing (the moment the client sends
+  `playback.started`), never when the text arrives, so face, motion and voice begin together. Motions
+  chain while she speaks; idle resumes shortly after her last sentence.
 
 ---
 
@@ -112,6 +141,17 @@ audio waited for the whole first sentence (2.5-4.6 s on the PC in B5). Chunks st
 into it. If a chunk runs out before the next one arrives, the client waits for it (a short gap)
 rather than skipping; it may also hold a sentence's first chunk until it has about 1 s buffered or the
 `last` chunk, to avoid gaps while the GPU is busy.
+
+**HTTP (since v0.6, Stage D).** Next to `/ws` the core serves:
+
+| Request | Answer |
+| --- | --- |
+| `GET /health` | `{"status": "ok" \| "loading", "contract", "voice", "hearing", "memory"}` |
+| `GET /avatar` | `{"ok": true, "name", "model3_url", "config", "banks", "motions": [names], "expressions": [names]}` for the card's model (section 5), `banks` filled with the fallbacks of section 1; or `{"ok": false, "reason"}` when there is no model or it can't be read. The app then shows a plain face and the reason |
+| `GET /avatar/files/<path>` | A file of the model folder, never outside it (403). A `*.model3.json` without `Motions` / `Expressions` gets the folder's motion and expression files added, or pixi-live2d-display would ignore them |
+
+These answers allow the app's origins (`http://localhost:1420`, `http://tauri.localhost`,
+`tauri://localhost`) through CORS; the core listens on 127.0.0.1 only.
 
 ### Client → core
 
@@ -186,7 +226,12 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,
    language hint. Never stored in history. (Until v0.4 the time was in the system prompt, fixed when
-   the core started, so it went stale while the core ran.)
+   the core started, so it went stale while the core ran.) Since v0.6 the note goes only with a message
+   that asks about the time or date, sets a timer or names a weekday (time, hour, clock, date, "what day",
+   timer, remind, minutes, a clock time, a weekday; hora, fecha, "qué día", temporizador, recuérdame…; the
+   list is `_TIME_WORDS` in `backend/umi/turns.py`), which includes her timer note. Sent with every
+   message, the model brought the day up in about one reply in three and noted it as a fact; with words
+   like "now", "hoy" or "buenas noches" in the list it still did (Stage D gate).
 
 ---
 
@@ -209,7 +254,7 @@ YAML file, one per character: `backend/prompts/<id>.card.yaml`. Fields:
 | `emotions` | list | yes | Must equal the ten emotions in section 1 |
 | `default_emotion` | string | yes | `neutral` |
 | `voice` | map | yes | `engine`, `design_prompt_en`, `refs_dir` (reference clips, section 1; since v0.3) |
-| `avatar` | map | yes | `type` (`live2d`), `model`, `banks` |
+| `avatar` | map | yes | `type` (`live2d`), `model` (a model folder holding one `*.model3.json`, or that file; relative to the repo root), `banks` (optional, on top of `<model folder>/banks.json`, section 1; since v0.6) |
 | `examples` | list of `{user, reply}` | no | Few-shot pairs, in the reply format |
 
 The system prompt template (`backend/prompts/system_prompt.md`) reads the card through
@@ -283,7 +328,8 @@ space, so a Spanish message finds an English fact. If it doesn't load, the core 
 
 **Writing** (rule 6, after the turn is protected and fully generated). For each `#remember` fact that
 passes the filter (Stage C task C2: nothing about the time or date, about Umi herself, or copied from
-the system prompt, nor several facts summed up in one, C6):
+the system prompt, nor several facts summed up in one, C6, nor a weekday the user didn't say that turn,
+which came from the time note, Stage D gate):
 
 1. Embed it and find the nearest stored fact by raw cosine.
 2. If that is `memory.duplicate_threshold` (default 0.75) or more, the old fact takes the new text,
@@ -346,7 +392,8 @@ timer word or a time or number in them (`timer`, `temporizador`, `alarma`, `recu
 `remind`, minutes, a digit, ...), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
 ...). A proactive turn never runs a tool, and a timer with the same label as one already set is
 ignored. A tool line that fails this check is logged and ignored. When the user's words hold one clock
-time (`18:30`) and her `timer` argument is a duration instead, the user's time is used (C7).
+time (`18:30`) and her `timer` argument is a duration or a different clock time (`6:30`), the user's time
+is used (C7, Stage D gate).
 
-Time and date need no tool: rule 9 puts them in every request. A malformed or unknown `#tool` line is
+Time and date need no tool: rule 9 puts them in every request that asks about them. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).

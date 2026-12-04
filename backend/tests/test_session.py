@@ -89,7 +89,7 @@ class Client:
             await self.session.handle_audio(frame)
 
     async def start(self):
-        await self.say(type="hello", client="main", contract="0.5")
+        await self.say(type="hello", client="main", contract="0.6")
         await self.say(type="mic.set", on=True)
 
     def of(self, kind, **match):
@@ -307,7 +307,7 @@ def test_cancelling_stops_the_stream_mid_sentence():
 def test_text_only_protects_on_the_first_segment():
     async def main():
         c = Client(R_EN, voice=False, hearing=False)
-        await c.say(type="hello", client="main", contract="0.5")
+        await c.say(type="hello", client="main", contract="0.6")
         assert c.of("error")[0]["code"] == "voice_unavailable"
         await c.say(type="mic.set", on=True)
         assert c.of("error")[-1]["code"] == "voice_unavailable" and not c.session.mic_on
@@ -386,10 +386,10 @@ def receive_until(ws, kind, limit=50):
 def test_app_typed_turn_over_the_websocket():
     box = {}
     with TestClient(create_app(plain_settings(), loader=fake_loader(box))) as client:
-        assert client.get("/health").json() == {"status": "ok", "contract": "0.5", "voice": True,
+        assert client.get("/health").json() == {"status": "ok", "contract": "0.6", "voice": True,
                                                 "hearing": True, "memory": False}
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.5"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.6"})
             assert ws.receive_json() == {"type": "state", "state": "idle", "emotion": "neutral"}
             ws.send_json({"type": "user.text", "turn_id": "t1", "text": "Hi Umi"})
             got = receive_until(ws, "turn.end")
@@ -409,7 +409,7 @@ def test_app_spoken_turn_over_the_websocket():
     box = {}
     with TestClient(create_app(plain_settings(), loader=fake_loader(box))) as client:
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.5"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.6"})
             ws.receive_json()
             ws.send_json({"type": "mic.set", "on": True})
             for frame in frames(tone(640) + quiet(1200)):
@@ -438,7 +438,7 @@ def test_app_runs_text_only_when_the_voice_fails(monkeypatch):
     with TestClient(create_app(settings, loader=fake_llm_loader)) as client:
         assert client.get("/health").json()["voice"] is False
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.5"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.6"})
             first = ws.receive_json()
             assert first["type"] == "error" and first["code"] == "voice_unavailable"
             assert "voice: false" in first["message"]
@@ -470,3 +470,19 @@ def test_the_llm_waits_until_the_first_sentence_is_voiced():
         assert c.llm.requests[1][-1] == {"role": "assistant", "content": '[happy]"Hey, good to see you!"'}
         await c.session.close()
     run(main())
+
+
+def test_the_timing_line_gives_words_to_first_audio_for_a_spoken_turn(caplog):
+    async def main():
+        c = Client(R_EN, heard=["Hello Umi"])
+        await c.start()
+        await c.talk(tone(640) + quiet(600))       # her speculative reply speaks before the commit
+        await c.session.drain()
+        await c.talk(quiet(600))
+        await c.session.drain()
+        await c.session.close()
+    with caplog.at_level("INFO", logger="umi.session"):
+        run(main())
+    lines = [r.getMessage() for r in caplog.records if ": " in r.getMessage() and "LLM first sentence" in r.getMessage()]
+    print(lines)
+    assert lines and "words→first audio" in lines[0]

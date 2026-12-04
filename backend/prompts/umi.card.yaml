@@ -43,8 +43,8 @@ voice:
 
 avatar:
   type: live2d
-  model: avatar/placeholder/model3.json  # placeholder until Umi's own model exists
-  banks: avatar/placeholder/banks.json
+  model: avatar/placeholder          # folder with one *.model3.json; placeholder until Umi's own model exists
+  banks: avatar/placeholder/umi_banks.json   # on top of the model's banks.json (contract section 1); written by tools/stage_d/setup_avatar.py
 
 # Alternate English and Spanish, English first, so the model learns that the reply language
 # follows the user's message. Include sad moments in both languages: no teasing there.

@@ -92,6 +92,31 @@ describe("VoicePlayer", () => {
     await advance(0);
     expect(sent.map((m) => m.type)).toEqual(["playback.started", "playback.finished"]);
   });
+
+  it("tells the face when each sentence starts and when she is quiet (Stage D)", async () => {
+    const events: string[] = [];
+    player.hooks = { onStart: (e, t, s) => events.push(`start ${t}:${s} ${e}`), onQuiet: () => events.push("quiet") };
+    player.push(chunk("t", 0, 0, 5, true, 1));
+    player.push({ ...chunk("t", 1, 0, 5, true, 2), emotion: "sad" });
+    await flush();
+    await advance(0);
+    expect(events).toEqual(["start t:0 happy"]);
+    await advance(0.5);
+    expect(events).toEqual(["start t:0 happy"]);          // the next sentence is still waiting: not quiet
+    await advance(0.2);
+    expect(events).toEqual(["start t:0 happy", "start t:1 sad"]);
+    await advance(0.5);
+    expect(events.at(-1)).toBe("quiet");
+  });
+
+  it("a stopped turn makes her quiet at once", async () => {
+    const events: string[] = [];
+    player.hooks = { onQuiet: () => events.push("quiet") };
+    player.push(chunk("t", 0, 0, 5, false, 1));
+    await flush();
+    player.stopTurn("t");
+    expect(events).toEqual(["quiet"]);
+  });
 });
 
 describe("lastWords", () => {

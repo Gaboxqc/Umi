@@ -18,7 +18,9 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Awaitable, Callable
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 
 from umi import CONTRACT_VERSION
 from umi.session import Engines, VoiceSession
@@ -33,6 +35,8 @@ if not _umi_log.handlers:                 # uvicorn configures its own loggers, 
     _umi_log.setLevel(logging.INFO)
 
 Loader = Callable[[Settings], Awaitable[Engines]]
+APP_ORIGINS = ("http://localhost:1420", "http://127.0.0.1:1420", "http://tauri.localhost",
+               "https://tauri.localhost", "tauri://localhost")
 
 
 async def load_engines(settings: Settings) -> Engines:
@@ -118,6 +122,41 @@ def create_app(settings: Settings | None = None, loader: Loader = load_engines) 
 
     app = FastAPI(title="Umi core", lifespan=lifespan)
     app.state.settings = settings
+    # Contract section 3 (HTTP): the app's own origins may read the avatar; the core listens on 127.0.0.1.
+    app.add_middleware(CORSMiddleware, allow_origins=list(APP_ORIGINS), allow_methods=["GET", "HEAD"],
+                       allow_headers=["*"])
+
+    def avatar_model():
+        from umi.avatar import AvatarModel
+        from umi.prompt import card_path, load_card
+
+        return AvatarModel.from_card(load_card(card_path(settings.card)))
+
+    @app.get("/avatar")
+    async def avatar() -> dict:
+        """Her Live2D model and banks (Stage D), looked up on each request so a model installed while the
+        core runs shows up on the app's next load."""
+        from umi.avatar import AvatarError
+
+        try:
+            return (await asyncio.to_thread(avatar_model)).summary()
+        except (AvatarError, OSError, ValueError) as err:
+            return {"ok": False, "reason": str(err)}
+
+    @app.api_route("/avatar/files/{rel:path}", methods=["GET", "HEAD"])
+    async def avatar_file(rel: str):
+        from umi.avatar import AvatarError
+
+        try:
+            model = await asyncio.to_thread(avatar_model)
+            target, doc = await asyncio.to_thread(model.file, rel)
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="outside the model folder") from None
+        except (AvatarError, FileNotFoundError) as err:
+            raise HTTPException(status_code=404, detail=str(err) or "not found") from None
+        if doc is not None:
+            return JSONResponse(doc)
+        return FileResponse(target)
 
     @app.get("/health")
     async def health() -> dict:

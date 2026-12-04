@@ -343,3 +343,18 @@ def test_what_is_not_a_fact_about_the_user_is_dropped(fact, reason):
 def test_is_greeting(text, greeting):
     from umi.memory import is_greeting
     assert is_greeting(text, ("Umi", "Gabox")) is greeting
+
+
+def test_a_weekday_the_user_never_said_came_from_the_time_note():
+    from umi.memory import check_fact
+    def kept(fact, said):
+        return check_fact(fact, user_name="Gabox", assistant_name="Umi", said=said)
+    # D gate run, on a Friday: "What did I tell you about my job?" → "#remember: User works on Fridays"
+    assert kept("User works on Fridays", "What did I tell you about my job?") == "a day from the time note"
+    assert kept("User has an exam on Friday.", "Tengo un examen el viernes") is None
+    assert kept("User has an exam on Friday.", "I have an exam on Friday") is None
+    assert kept("User has an exam on Friday.", None) is None              # words unknown: as before
+    assert kept("Gabox tiene un examen el viernes", "Hoy estudié cálculo") == "a day from the time note"
+    assert kept("User asked what to do this weekend in December 2026", "¿Qué hago este fin de semana?") \
+        == "a date from the time note"
+    assert kept("User's birthday is on March 14.", "Mi cumpleaños es el 14 de marzo") is None
