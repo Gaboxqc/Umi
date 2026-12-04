@@ -113,7 +113,8 @@ nothing is saved from a cancelled turn.
 
 - [x] Compare against the gate below and log the decision in `docs/DECISIONS.md`. *(automatic checks pass
       except one honesty slip in two runs; waiting for Gabox's rating)*
-- [ ] If it passed: set "Current stage" in `CLAUDE.md` to Stage D and ask for `docs/STAGE_D_TASKS.md`.
+- [x] If it passed: set "Current stage" in `CLAUDE.md` to Stage D and ask for `docs/STAGE_D_TASKS.md`.
+      *(2026-12-04: passed on the automatic checks; Gabox skipped his rating for now. Stage D drafted.)*
 - [ ] If it failed: write down which checks failed and what to try next. Don't start Stage D.
 
 ---
