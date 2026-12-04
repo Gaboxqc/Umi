@@ -323,7 +323,8 @@ space, so a Spanish message finds an English fact. If it doesn't load, the core 
 
 **Writing** (rule 6, after the turn is protected and fully generated). For each `#remember` fact that
 passes the filter (Stage C task C2: nothing about the time or date, about Umi herself, or copied from
-the system prompt, nor several facts summed up in one, C6):
+the system prompt, nor several facts summed up in one, C6, nor a weekday the user didn't say that turn,
+which came from the time note, Stage D gate):
 
 1. Embed it and find the nearest stored fact by raw cosine.
 2. If that is `memory.duplicate_threshold` (default 0.75) or more, the old fact takes the new text,

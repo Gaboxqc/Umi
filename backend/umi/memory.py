@@ -333,6 +333,7 @@ def memory_block(facts: list[str], user_name: str) -> str:
 # and notes small talk ("User said hello"). Only lasting facts about the user are kept.
 
 _WEEKDAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+_WEEKDAYS_ES = "lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|weekend|fin de semana"
 _TIME_OR_DATE = re.compile(
     r"\b\d{1,2}:\d{2}\b"                                        # 11:47
     r"|\b(?:the\s+)?(?:current\s+)?(?:time|date|day|year)\s+(?:is|was)\b"
@@ -375,8 +376,10 @@ def is_greeting(text: str, names: tuple[str, ...] = ()) -> bool:
     return bool(words) and len(words) <= 10 and all(w in _GREETING_WORDS for w in words)
 
 
-def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt: str = "") -> str | None:
-    """Why a ``#remember`` fact isn't kept, or None to keep it (contract section 7, task C2)."""
+def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt: str = "",
+               said: str | None = None) -> str | None:
+    """Why a ``#remember`` fact isn't kept, or None to keep it (contract section 7, task C2).
+    ``said`` is the user's own words that turn, when known: a weekday they didn't say came from the time note."""
     fact = " ".join(text.split())
     words = _WORD.findall(fact)
     if len(words) < 3:
@@ -387,6 +390,9 @@ def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt:
     user, umi = user_name.lower(), assistant_name.lower()
     if _TIME_OR_DATE.search(fact):
         return "about the time or date"
+    if said is not None and re.search(rf"\b(?:{_WEEKDAYS})s?\b", low) \
+            and not re.search(rf"\b(?:{_WEEKDAYS}|{_WEEKDAYS_ES})s?\b", said.lower()):
+        return "a day from the time note"        # D gate run: "User works on Fridays" on a Friday
     if _SMALL_TALK.search(fact):
         return "small talk"
     if _PROMPT_STATE.search(fact):

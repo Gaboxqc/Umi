@@ -455,7 +455,7 @@ class VoiceSession:
     async def _on_metadata(self, turn: Turn, remember: list[str], tools: list[str]) -> None:
         """Turn rule 6: called once, only for a protected, fully generated turn."""
         if remember and self.engines.memory is not None:
-            self._spawn(self._remember(turn.turn_id, remember))
+            self._spawn(self._remember(turn.turn_id, remember, turn.text if turn.source != "proactive" else None))
         for line in tools[:1]:                       # contract section 8: zero or one per reply
             await self._run_tool(turn, line)
 
@@ -559,11 +559,11 @@ class VoiceSession:
             turn = await self.turns.proactive(note)
             log.info("turn %s: proactive turn: %r", turn.turn_id[:8], note)
 
-    async def _remember(self, turn_id: str, facts: list[str]) -> None:
+    async def _remember(self, turn_id: str, facts: list[str], said: str | None = None) -> None:
         for fact in facts:
             reason = check_fact(fact, user_name=self.settings.user_name,
                                 assistant_name=self.engines.assistant_name,
-                                system_prompt=self.engines.system_prompt)
+                                system_prompt=self.engines.system_prompt, said=said)
             if reason:
                 log.info("turn %s: not remembered (%s): %r", turn_id[:8], reason, fact)
                 continue
