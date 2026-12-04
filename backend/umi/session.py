@@ -47,7 +47,8 @@ from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_cl
                        timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
-from umi.turns import CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager
+from umi.turns import (CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager,
+                       asks_to_recall)
 
 log = logging.getLogger("umi.session")
 
@@ -560,6 +561,11 @@ class VoiceSession:
             log.info("turn %s: proactive turn: %r", turn.turn_id[:8], note)
 
     async def _remember(self, turn_id: str, facts: list[str], said: str | None = None) -> None:
+        if said and asks_to_recall(said):
+            # A question about what she remembers tells her nothing new (Stage E0: "¿Te acuerdas de cómo se
+            # llama mi gato?" → "#remember: User has a cat named Toby", from the dog in her notes).
+            log.info("turn %s: not remembered (a memory question): %r", turn_id[:8], facts)
+            return
         for fact in facts:
             reason = check_fact(fact, user_name=self.settings.user_name,
                                 assistant_name=self.engines.assistant_name,

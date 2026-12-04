@@ -486,3 +486,20 @@ def test_the_timing_line_gives_words_to_first_audio_for_a_spoken_turn(caplog):
     lines = [r.getMessage() for r in caplog.records if ": " in r.getMessage() and "LLM first sentence" in r.getMessage()]
     print(lines)
     assert lines and "words→first audio" in lines[0]
+
+
+def test_a_memory_question_writes_no_memory():
+    from umi.session import VoiceSession
+    saved = []
+
+    class Store:
+        def add(self, fact, turn_id):
+            saved.append(fact)
+
+    async def main():
+        s = VoiceSession.__new__(VoiceSession)
+        s.engines = type("E", (), {"memory": Store(), "assistant_name": "Umi", "system_prompt": ""})()
+        s.settings = plain_settings()
+        await s._remember("t1", ["User has a cat named Toby"], said="¿Te acuerdas de cómo se llama mi gato?")
+    run(main())
+    assert saved == []

@@ -212,11 +212,10 @@ These answers allow the app's origins (`http://localhost:1420`, `http://tauri.lo
 7. **Language hint (since v0.2):** the core works out the language of each user message: for voice
    turns, `lang` from speech-to-text (`transcript.final`); for typed turns, a word-list detector. If it
    can't tell (short messages like "Hola Umi"), it uses the last language it detected; with none yet, no
-   hint. The user message sent to the LLM gets `\n\n(Responde en español. Reply in Spanish.)` or
-   `\n\n(Reply in English.)` appended, after any rule-5 interruption prefix. History stores the user's own
-   words without the hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`.
-   The Spanish one is also in Spanish since Stage E0: with English notes in the message she still
-   answered Spanish in English about once in 100-150 replies.)
+   hint. The user message sent to the LLM gets `\n\n(Reply in Spanish.)` or `\n\n(Reply in English.)`
+   appended, after any rule-5 interruption prefix. History stores the user's own words without the
+   hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`. A Spanish-worded
+   hint was tried in Stage E0 and didn't help.)
 8. **Memory block (since v0.5):** before each turn's request the core looks up the facts that fit the
    user's words (section 7) and puts them at the very start of the user message sent to the LLM, before
    any rule-5 prefix, so the order is: memory block, interruption prefix, the user's words, language
@@ -335,9 +334,12 @@ space, so a Spanish message finds an English fact. If it doesn't load, the core 
 `memory_unavailable` and she talks without memory.
 
 **Writing** (rule 6, after the turn is protected and fully generated). For each `#remember` fact that
-passes the filter (Stage C task C2: nothing about the time or date, about Umi herself, or copied from
+passes the filter (Stage C task C2: nothing
+about the time or date, about Umi herself, or copied from
 the system prompt, nor several facts summed up in one, C6, nor a weekday the user didn't say that turn,
-which came from the time note, Stage D gate):
+which came from the time note, Stage D gate;
+nor any fact from a turn that only asks what she remembers, Stage E0: asked about a cat, she answered with
+the dog's name and noted "User has a cat named Toby"):
 
 1. Embed it and find the nearest stored fact by raw cosine.
 2. If that is `memory.duplicate_threshold` (default 0.75) or more, the old fact takes the new text,
@@ -362,7 +364,7 @@ normalized again. This spreads out scores that raw cosine squashes together. Up 
 
 ¿Cómo está Toby?
 
-(Responde en español. Reply in Spanish.)
+(Reply in Spanish.)
 ```
 
 **Conversation across restarts** (task C5). The last `memory.history_turns` (default 10) exchanges, as

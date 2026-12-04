@@ -105,7 +105,7 @@ def test_build_request_appends_hint_without_touching_history():
     history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": R_EN}]
     msgs = build_request(SYSTEM, history, "¿Qué haces?", "es")
     assert msgs[0] == {"role": "system", "content": SYSTEM}
-    assert msgs[-1] == {"role": "user", "content": "¿Qué haces?\n\n(Responde en español. Reply in Spanish.)"}
+    assert msgs[-1] == {"role": "user", "content": "¿Qué haces?\n\n(Reply in Spanish.)"}
     assert history[-1]["role"] == "assistant" and len(history) == 2
 
 
@@ -195,8 +195,8 @@ def test_language_hint_per_message_and_reuse_when_unknown():
     run(go())
     last = [r[-1]["content"] for r in h.llm.requests]
     assert last[0] == "Hola Umi"                                   # unknown, nothing seen yet: no hint
-    assert last[1].endswith("\n\n(Responde en español. Reply in Spanish.)")
-    assert last[2] == "Hola Umi\n\n(Responde en español. Reply in Spanish.)"            # unknown: reuses the last language
+    assert last[1].endswith("\n\n(Reply in Spanish.)")
+    assert last[2] == "Hola Umi\n\n(Reply in Spanish.)"            # unknown: reuses the last language
     assert last[3].endswith("\n\n(Reply in English.)")
     assert all("Reply in" not in m["content"] for m in h.tm.history())
 
@@ -212,8 +212,8 @@ def test_voice_turn_uses_the_stt_language():
         await h.tm.wait_idle()
 
     run(go())
-    assert h.llm.requests[0][-1]["content"] == "okay\n\n(Responde en español. Reply in Spanish.)"
-    assert h.llm.requests[1][-1]["content"] == "the weather\n\n(Responde en español. Reply in Spanish.)"
+    assert h.llm.requests[0][-1]["content"] == "okay\n\n(Reply in Spanish.)"
+    assert h.llm.requests[1][-1]["content"] == "the weather\n\n(Reply in Spanish.)"
 
 
 def test_lang_hint_can_be_turned_off():
@@ -754,4 +754,4 @@ def test_the_honesty_note_reaches_the_request():
         return h
     h = run(go())
     sent = h.llm.requests[0][-1]["content"]
-    assert "is asking what you remember" in sent and sent.endswith("(Responde en español. Reply in Spanish.)")
+    assert "is asking what you remember" in sent and sent.endswith("(Reply in Spanish.)")

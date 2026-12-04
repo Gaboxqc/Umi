@@ -26,7 +26,7 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
       measure it with the persona test (3 runs).
 - [ ] She sometimes answers Spanish in English (about 1 reply in 100-150): find the pattern in the
       persona transcripts (memory block in English? a tool line?) and fix it.
-- [ ] "I have to wake up at 6 tomorrow" gave `timer 6h wake up`, and the tool gate let it through: a
+- [x] "I have to wake up at 6 tomorrow" gave `timer 6h wake up`, and the tool gate let it through: a
       clock time said as a bare hour ("a las 6", "at 6") should become `06:00`, and only a real request
       ("remind me", "despiértame", "pon una alarma") sets a timer.
 - [ ] The persona probe gate ("all 27") flakes at temperature 0.8 (25-27 per run all day on 2026-12-04):

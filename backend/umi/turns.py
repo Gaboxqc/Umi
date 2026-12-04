@@ -49,9 +49,7 @@ from umi.reply_parser import Segment, ReplyParser
 
 log = logging.getLogger("umi")
 
-# Stage E0: the Spanish hint is also written in Spanish. With English notes (memory block, #remember, tools) in
-# the same message she still answered Spanish in English about once in 100-150 replies (Stage D persona runs).
-LANG_HINTS = {"es": "(Responde en español. Reply in Spanish.)", "en": "(Reply in English.)"}
+LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
 
 QUEUED, GENERATING, DONE = "queued", "generating", "done"
 CANCELLED, INTERRUPTED, ERROR = "cancelled", "interrupted", "error"
