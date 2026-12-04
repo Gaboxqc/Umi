@@ -281,7 +281,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         facts = [] if is_greeting(turn["text"], ("Umi", args.user_name)) else turn.get("memory", [])
         block = memory_block(facts, args.user_name)
         if asks_to_recall(turn["text"]):             # rule 8 (Stage E0): the honesty note, as the core adds it
-            block = f"{block}\n{recall_note(args.user_name)}".strip()
+            block = f"{block}\n{recall_note(args.user_name, bool(block))}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
         payload = {

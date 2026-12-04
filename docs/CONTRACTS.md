@@ -226,9 +226,10 @@ These answers allow the app's origins (`http://localhost:1420`, `http://tauri.lo
    in `backend/umi/memory.py`) gets no block either, so she doesn't open with a list of her notes.
    A message that asks what she remembers ("What did I tell you about my job?", "¿Te acuerdas de…?";
    `asks_to_recall` in `backend/umi/turns.py`) also gets, at the end of the block (or alone),
-   `(<user> is asking what you remember. Answer only from your notes above and this conversation; if it
-   isn't there, you don't know it: say so honestly and ask. Never guess.)` (Stage E0: she invented a job
-   now and then).
+   `(<user> is asking what you remember. If <user> told you, it is in your notes above or earlier in this
+   conversation: answer it. If it isn't there, you don't know it: say so honestly and ask. Never guess or
+   make it up.)` ("your notes above or" only when there is a block). Stage E0: she invented a job now and
+   then; the first wording, "answer only from your notes", made her forget things said a few turns before.
 9. **Time note (since v0.5):** the user message sent to the LLM also gets
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,

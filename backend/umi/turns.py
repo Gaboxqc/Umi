@@ -126,9 +126,12 @@ def asks_to_recall(text: str) -> bool:
     return _RECALL.search(text or "") is not None
 
 
-def recall_note(user_name: str) -> str:
-    return (f"({user_name} is asking what you remember. Answer only from your notes above and this conversation; "
-            "if it isn't there, you don't know it: say so honestly and ask. Never guess.)")
+def recall_note(user_name: str, notes: bool = False) -> str:
+    """E0 run: "answer only from your notes" made her say "I don't remember" about things said a few turns
+    earlier, so the note points at both places and says to answer when it's there."""
+    where = "your notes above or earlier in this conversation" if notes else "earlier in this conversation"
+    return (f"({user_name} is asking what you remember. If {user_name} told you, it is in {where}: answer it. "
+            "If it isn't there, you don't know it: say so honestly and ask. Never guess or make it up.)")
 
 
 def with_memory(content: str, memory: str) -> str:
@@ -484,7 +487,7 @@ class TurnManager:
                 return
             memory = memory_block(turn.memory, self.user_name)
         if asks_to_recall(turn.text):
-            memory = f"{memory}\n{recall_note(self.user_name)}".strip()
+            memory = f"{memory}\n{recall_note(self.user_name, bool(memory))}".strip()
         messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)
