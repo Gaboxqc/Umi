@@ -46,12 +46,12 @@ folder removed.
 
 ## D2. Emotions on her face
 
-- [ ] Map each of the ten emotions to motions and expressions through `banks.json` (contract section 1:
+- [x] Map each of the ten emotions to motions and expressions through `banks.json` (contract section 1:
       the OpenAmika key column for the placeholder; Umi's own `banks.json` later). Unknown emotion →
       `neutral`, never a crash.
-- [ ] Apply the emotion when that sentence's audio starts playing (the same moment the app sends
+- [x] Apply the emotion when that sentence's audio starts playing (the same moment the app sends
       `playback.started`), not when the text arrives: face, motion and voice begin together.
-- [ ] Motions chain while she speaks; idle resumes shortly after the last sentence.
+- [x] Motions chain while she speaks; idle resumes shortly after the last sentence.
 
 **Done when:** in a spoken exchange each sentence's face matches its `[emotion]` tag and changes when
 its audio starts (checked on the PC, and with a unit test on the timing).
