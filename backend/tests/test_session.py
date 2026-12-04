@@ -470,3 +470,19 @@ def test_the_llm_waits_until_the_first_sentence_is_voiced():
         assert c.llm.requests[1][-1] == {"role": "assistant", "content": '[happy]"Hey, good to see you!"'}
         await c.session.close()
     run(main())
+
+
+def test_the_timing_line_gives_words_to_first_audio_for_a_spoken_turn(caplog):
+    async def main():
+        c = Client(R_EN, heard=["Hello Umi"])
+        await c.start()
+        await c.talk(tone(640) + quiet(600))       # her speculative reply speaks before the commit
+        await c.session.drain()
+        await c.talk(quiet(600))
+        await c.session.drain()
+        await c.session.close()
+    with caplog.at_level("INFO", logger="umi.session"):
+        run(main())
+    lines = [r.getMessage() for r in caplog.records if ": " in r.getMessage() and "LLM first sentence" in r.getMessage()]
+    print(lines)
+    assert lines and "words→first audio" in lines[0]

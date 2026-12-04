@@ -418,6 +418,8 @@ class VoiceSession:
             parts.append(f"voice queue {t['tts'] - t['segment']:.2f} s")
         if end is not None and t["audio"] > end:
             parts.append(f"words→first audio {t['audio'] - end:.2f} s")
+        else:                                   # say why there is no voice-to-voice figure
+            parts.append("no end of speech yet" if end is None else f"audio {end - t['audio']:.2f} s before the end of speech")
         log.info("turn %s: %s", turn_id[:8], " · ".join(parts))
         if len(self._times) > 50:
             for old in list(self._times)[:-20]:
