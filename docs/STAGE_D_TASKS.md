@@ -27,7 +27,7 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 - [x] Pick how the Live2D runtime is bundled *(decided: plain scripts in `frontend/public/live2d/`, DECISIONS.md)*: PixiJS 6.5.8 (legacy) + pixi-live2d-display 0.4.0 (both
       MIT) as the renderer. The Cubism Core (`live2dcubismcore.min.js`) is Live2D's proprietary,
       redistributable code: keep it out of git and copy it in with a setup script, offline after that.
-- [ ] A setup script copies the placeholder model and the Cubism Core into place (from
+- [x] A setup script copies the placeholder model and the Cubism Core into place (from
       `reference/OpenAmika` or a folder Gabox points to) and checks the model's files.
 
 **Done when:** the choices are in `docs/DECISIONS.md`, `THIRD_PARTY_NOTICES.md` lists the renderer and
@@ -35,11 +35,11 @@ the Cubism Core, and the setup script installs the model on the PC.
 
 ## D1. Show the model
 
-- [ ] Port the parts of OpenAmika's `ui/live2d-engine.js` that Umi needs into `frontend/` (TypeScript,
+- [x] Port the parts of OpenAmika's `ui/live2d-engine.js` that Umi needs into `frontend/` (TypeScript,
       OpenAmika header): load one model from the card's `avatar.model`, place and scale it from
       `banks.json` → `config`, idle motions while nothing happens. No CDN: everything is served by the app.
-- [ ] The window shows her in place of the emoji face; subtitles, typing, mic, memories panel stay.
-- [ ] Without a model (or with a broken one) the app falls back to the emoji face and says why.
+- [x] The window shows her in place of the emoji face; subtitles, typing, mic, memories panel stay.
+- [x] Without a model (or with a broken one) the app falls back to the emoji face and says why.
 
 **Done when:** `npm run tauri dev` on the PC shows her idling, and the app still works with the model
 folder removed.
