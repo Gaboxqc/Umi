@@ -233,7 +233,7 @@ export default function App() {
       <aside className="w-2/5 min-w-[240px] max-w-[520px] border-r border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950">
         <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
       {memOpen ? (
         <section className="max-h-64 overflow-y-auto border-b border-slate-800 bg-slate-900 px-4 py-3 text-sm">
           <div className="mb-2 text-slate-400">What Umi remembers about you</div>
@@ -278,16 +278,18 @@ export default function App() {
         ))}
         <div ref={bottom} />
       </main>
+      {/* Notices float over the chat so the row (and her face) never changes height. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 space-y-2 px-4 pb-2">
+        {notice ? (
+          <div className="pointer-events-auto rounded bg-rose-900/90 px-3 py-2 text-sm shadow" onClick={() => setNotice(null)}>
+            {notice}
+          </div>
+        ) : null}
+        {toast ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm text-slate-300 shadow">{toast}</div> : null}
+        {spike ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm shadow">{spike}</div> : null}
       </div>
       </div>
-
-      {notice ? (
-        <div className="mx-4 mb-2 rounded bg-rose-900/60 px-3 py-2 text-sm" onClick={() => setNotice(null)}>
-          {notice}
-        </div>
-      ) : null}
-      {toast ? <div className="mx-4 mb-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-300">{toast}</div> : null}
-      {spike ? <div className="mx-4 mb-2 rounded bg-slate-800 px-3 py-2 text-sm">{spike}</div> : null}
+      </div>
 
       <footer className="flex items-center gap-2 border-t border-slate-800 px-4 py-3">
         <button

@@ -121,3 +121,21 @@ def test_a_banks_json_made_for_openamika_works_as_it_is(tmp_path):
     banks = AvatarModel.from_card(card(), tmp_path).summary()["banks"]
     assert names(banks["happy"]) == ["happy1", "happy1.1"] and banks["happy"]["emotes"][0]["name"] == "Blush"
     assert names(banks["__idle__"]) == ["idle1"]
+
+
+def test_the_cards_banks_file_goes_on_top_field_by_field(tmp_path):
+    make_model(tmp_path / "avatar/placeholder", motions=["sad1", "idle1"], expressions=["Tears", "Blush"],
+               banks={"config": {"display_name": "Doll", "scale": 0.8},
+                      "banks": {"casual_sad": {"emotes": [], "movements": [{"name": "sad1", "likelihood": 100}]}}})
+    (tmp_path / "avatar/placeholder/umi_banks.json").write_text(json.dumps({
+        "config": {"scale": 0.7},
+        "banks": {"sad": {"emotes": [{"name": "Tears", "likelihood": 100}]},
+                  "__idle__": {"movements": [{"name": "idle1", "likelihood": 50}]}, "nonsense": {}}}), encoding="utf-8")
+    s = AvatarModel.from_card(card(banks="avatar/placeholder/umi_banks.json"), tmp_path).summary()
+    assert s["config"] == {"display_name": "Doll", "scale": 0.7}
+    assert s["banks"]["sad"] == {"emotes": [{"name": "Tears", "likelihood": 100.0}],
+                                 "movements": [{"name": "sad1", "likelihood": 100.0}]}   # the model's motions stay
+    assert s["banks"]["__idle__"]["movements"] == [{"name": "idle1", "likelihood": 50.0}]
+    assert "nonsense" not in s["banks"]
+    missing = AvatarModel.from_card(card(banks="avatar/placeholder/nope.json"), tmp_path).summary()
+    assert missing["banks"]["sad"]["emotes"] == [] and missing["config"]["scale"] == 0.8

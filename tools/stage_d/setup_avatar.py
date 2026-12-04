@@ -21,6 +21,7 @@ Usage (PowerShell, from the repo root, backend venv active):
     python tools\\stage_d\\setup_avatar.py --accept-license
     python tools\\stage_d\\setup_avatar.py --from D:\\Live2D\\Hiyori\\runtime
     python tools\\stage_d\\setup_avatar.py --check            # only report what is installed
+    python tools\\stage_d\\setup_avatar.py --banks-only       # only rewrite umi_banks.json (her expressions)
 """
 from __future__ import annotations
 
@@ -126,6 +127,27 @@ def shrink_textures(size: int) -> None:
         print(f"  ok  {png.relative_to(TARGET)}: {old[0]}x{old[1]} -> {small.size[0]}x{small.size[1]}")
 
 
+# Umi's own choices for the placeholder (written to avatar\placeholder\umi_banks.json, which the card names):
+# one clear expression per emotion. The model's banks.json gives only 3 of them one, and on the PC (2026-12-04)
+# her face barely changed between sentences. Only names the model has are written.
+UMI_EXPRESSIONS = {
+    "happy": "Mouth_Happy", "excited": "StarEyes", "teasing": "Mouth_wwww", "affectionate": "Blush",
+    "flustered": "Blush", "surprised": "Shocked", "sad": "Tears", "worried": "Mouth_slightsad",
+    "annoyed": "MouthPuffCheek",
+}
+
+
+def write_umi_banks() -> None:
+    have = {p.name[: -len(".exp3.json")] for p in TARGET.rglob("*.exp3.json")}
+    banks = {emotion: {"emotes": [{"name": name, "likelihood": 100}]}
+             for emotion, name in UMI_EXPRESSIONS.items() if name in have}
+    path = TARGET / "umi_banks.json"
+    path.write_text(json.dumps({"config": {}, "banks": banks}, indent=2), encoding="utf-8")
+    print(f"  ok  umi_banks.json: an expression for {len(banks)} of her emotions"
+          + (f" (missing in this model: {', '.join(sorted(set(UMI_EXPRESSIONS) - set(banks)))})"
+             if len(banks) < len(UMI_EXPRESSIONS) else ""))
+
+
 def check() -> int:
     models = sorted(TARGET.glob("*.model3.json")) if TARGET.is_dir() else []
     print(f"model:   {models[0].relative_to(REPO) if models else 'none in avatar/placeholder'}")
@@ -152,10 +174,14 @@ def main() -> int:
     ap.add_argument("--accept-license", action="store_true", help="accept the model's personal-use license")
     ap.add_argument("--texture-size", type=int, default=4096, help="largest texture side; 0 keeps them")
     ap.add_argument("--check", action="store_true", help="only report what is installed")
+    ap.add_argument("--banks-only", action="store_true", help="only (re)write avatar\\placeholder\\umi_banks.json")
     args = ap.parse_args()
     os.chdir(REPO)
     if args.check:
         return check()
+    if args.banks_only:
+        write_umi_banks()
+        return 0
 
     print("Live2D runtime -> frontend\\public\\live2d")
     runtime_ok = install_runtime()
@@ -171,6 +197,7 @@ def main() -> int:
             return 1
         download_model()
     shrink_textures(args.texture_size)
+    write_umi_banks()
     print()
     return check() or (0 if runtime_ok else 1)
 

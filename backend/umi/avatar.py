@@ -102,17 +102,28 @@ class AvatarModel:
 
     # ------------------------------------------------------------------ banks (contract section 1)
 
+    @staticmethod
+    def _read_banks(path: Path) -> tuple[dict, dict]:
+        if not path.is_file():
+            return {}, {}
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            log.warning("avatar: unreadable %s, using motion names", path)
+            return {}, {}
+        if not isinstance(raw, dict):
+            return {}, {}
+        config = raw.get("config") if isinstance(raw.get("config"), dict) else {}
+        banks = raw.get("banks") if isinstance(raw.get("banks"), dict) else {}
+        return config, banks
+
     def banks_doc(self) -> dict:
-        doc = {"config": {}, "banks": {}}
-        if self.banks_path.is_file():
-            try:
-                raw = json.loads(self.banks_path.read_text(encoding="utf-8-sig"))
-                if isinstance(raw, dict):
-                    doc["config"] = raw.get("config") if isinstance(raw.get("config"), dict) else {}
-                    doc["banks"] = raw.get("banks") if isinstance(raw.get("banks"), dict) else {}
-            except (OSError, ValueError):
-                log.warning("avatar: unreadable %s, using motion names", self.banks_path)
-        given, banks = doc["banks"], {}
+        """The model's own ``banks.json``, then the card's banks file on top of it, key by key and field by
+        field (contract section 1), then the fallbacks."""
+        config, given = self._read_banks(self.folder / "banks.json")
+        over_config, over = ({}, {}) if self.banks_path == self.folder / "banks.json" else self._read_banks(self.banks_path)
+        doc = {"config": {**config, **over_config}, "banks": {}}
+        banks = {}
         for emotion in EMOTIONS:
             entry = given.get(emotion)
             if not isinstance(entry, dict):
@@ -136,6 +147,11 @@ class AvatarModel:
                 banks[state] = {"emotes": [], "movements": list(banks["__idle__"]["movements"])}
         if not any(banks["neutral"].values()):
             banks["neutral"] = {"emotes": [], "movements": list(banks["__idle__"]["movements"])}
+        for key, entry in over.items():                   # the card's file: only the fields it gives
+            if key in banks and isinstance(entry, dict):
+                for part in ("emotes", "movements"):
+                    if part in entry:
+                        banks[key][part] = _clean(entry[part])
         doc["banks"] = banks
         return doc
 

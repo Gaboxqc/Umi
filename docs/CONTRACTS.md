@@ -60,6 +60,9 @@ and state (the OpenAmika format, so its Setup page and models work as they are):
               "__idle__": { "movements": [{ "name": "idle1", "likelihood": 100 }] } } }
 ```
 
+- The card's `avatar.banks` file (section 5), when it is not the model's own `banks.json`, goes on top of
+  it key by key and field by field: an entry that gives only `emotes` keeps the model's motions. That is
+  how Umi's choices for a model live outside the model's folder.
 - Keys: the ten emotions, and the states `__idle__`, `__listening__`, `__thinking__`, `__sleeping__`.
   `emotes` are expressions (`*.exp3.json`), `movements` motions (`*.motion3.json`), by file name without
   the extension. `likelihood` is an independent 0-100 roll per entry.
@@ -243,7 +246,7 @@ YAML file, one per character: `backend/prompts/<id>.card.yaml`. Fields:
 | `emotions` | list | yes | Must equal the ten emotions in section 1 |
 | `default_emotion` | string | yes | `neutral` |
 | `voice` | map | yes | `engine`, `design_prompt_en`, `refs_dir` (reference clips, section 1; since v0.3) |
-| `avatar` | map | yes | `type` (`live2d`), `model` (a model folder holding one `*.model3.json`, or that file; relative to the repo root), `banks` (optional, default `<model folder>/banks.json`; since v0.6) |
+| `avatar` | map | yes | `type` (`live2d`), `model` (a model folder holding one `*.model3.json`, or that file; relative to the repo root), `banks` (optional, on top of `<model folder>/banks.json`, section 1; since v0.6) |
 | `examples` | list of `{user, reply}` | no | Few-shot pairs, in the reply format |
 
 The system prompt template (`backend/prompts/system_prompt.md`) reads the card through

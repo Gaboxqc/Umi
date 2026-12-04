@@ -50,6 +50,7 @@ export class Live2DStage implements Rig {
   private mouth: Mouth = { open: 0, form: 0 };
   /** True while her audio plays: then the mouth follows it, otherwise the motions move it. */
   talking = false;
+  private expression = false;                        // an expression is on: it owns the mouth's shape
   private resize = new ResizeObserver(() => this.place());
   frames = 0;                                          // drawn frames, for the fps check (D5)
 
@@ -109,13 +110,17 @@ export class Live2DStage implements Rig {
   setExpressions(names: string[]): void {
     const em = this.model?.internalModel?.motionManager?.expressionManager;
     if (!em) return;
+    this.expression = false;
     if (!names.length) {
       try { em.resetExpression(); } catch { /* no expression yet */ }
       return;
     }
     const defs: { Name?: string; File?: string }[] = em.definitions ?? [];
     const idx = defs.findIndex((d) => d.Name === names[0] || (d.File ?? "").endsWith(`${names[0]}.exp3.json`));
-    if (idx >= 0) em.setExpression(idx);
+    if (idx >= 0) {
+      em.setExpression(idx);
+      this.expression = true;
+    }
   }
 
   // ------------------------------------------------------------------ drawing
@@ -130,7 +135,7 @@ export class Live2DStage implements Rig {
     im.on("beforeModelUpdate", () => {
       if (!this.lips || (!this.talking && this.mouth.open < 0.01)) return;
       core.setParameterValueById(openId, this.mouth.open);
-      if (hasForm) core.setParameterValueById(formId, this.mouth.form);
+      if (hasForm && !this.expression) core.setParameterValueById(formId, this.mouth.form);   // keep a smile or pout
     });
   }
 
