@@ -48,6 +48,9 @@ avatar's expression and motion and the voice's tone.
 The core sends `listening` at speech start, `thinking` when a turn begins, `speaking` (with the
 segment's emotion) on each `playback.started`, `idle` when the last segment finished or a turn
 ended without audio, and `sleeping` in sleep mode (which also turns the mic off).
+The app shows them with the state's bank (below) and where she looks: idle glances around near you,
+`listening` and speaking look at you, `thinking` looks up and to the side, `sleeping` looks down with heavy
+eyes. A state change while her voice plays waits until she is quiet.
 
 **Banks (since v0.6, Stage D).** The model folder's optional `banks.json` says what plays for each emotion
 and state (the OpenAmika format, so its Setup page and models work as they are):

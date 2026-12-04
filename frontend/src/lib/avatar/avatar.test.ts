@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Banks } from "./banks";
 import { pickMotion, rollEmotes } from "./banks";
-import { AvatarDirector, type Rig } from "./director";
+import { AvatarDirector, GAZE, type Rig } from "./director";
 import { LipSync, vowelOf } from "./lipsync";
 
 const entry = (...names: string[]) => names.map((name) => ({ name, likelihood: 100 }));
@@ -21,6 +21,10 @@ class FakeRig implements Rig {
   played: string[] = [];
   faces: string[][] = [];
   playing = false;
+  looks: [number, number][] = [];
+  eyes: (number | null)[] = [];
+  look(x: number, y: number) { this.looks.push([x, y]); }
+  setEyes(open: number | null) { this.eyes.push(open); }
   playMotion(name: string) { this.played.push(name); this.playing = true; return true; }
   motionPlaying() { return this.playing; }
   setExpressions(names: string[]) { this.faces.push(names); }
@@ -91,6 +95,44 @@ describe("AvatarDirector", () => {
     expect(rig.played.at(-1)).toBe("neutral1");
     d.setState("speaking");                              // ignored: speak() follows the audio
     expect(d.speaking).toBe("neutral");
+  });
+});
+
+describe("AvatarDirector gaze (D4)", () => {
+  let rig: FakeRig, d: AvatarDirector;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    rig = new FakeRig();
+    d = new AvatarDirector(rig, BANKS, { rng: () => 0.9, wanderTicks: [5, 5] });
+  });
+  afterEach(() => { d.stop(); vi.useRealTimers(); });
+
+  it("idle glances around, listening looks at you, thinking looks away, sleeping looks down with heavy eyes", () => {
+    const first = rig.looks.length;
+    vi.advanceTimersByTime(5 * 200);
+    expect(rig.looks.length).toBeGreaterThan(first);   // a new glance while idle
+    d.setState("listening");
+    expect(rig.looks.at(-1)).toEqual(GAZE.listening);
+    const held = rig.looks.length;
+    vi.advanceTimersByTime(5000);
+    expect(rig.looks.length).toBe(held);                 // no wandering while you talk
+    d.setState("thinking");
+    expect(rig.looks.at(-1)).toEqual(GAZE.thinking);
+    d.setState("sleeping");
+    expect(rig.looks.at(-1)).toEqual(GAZE.sleeping);
+    expect(rig.eyes.at(-1)).toBeLessThan(0.5);
+    d.speak("happy");                                    // she speaks: eyes her own, looking at you
+    expect(rig.eyes.at(-1)).toBeNull();
+    expect(rig.looks.at(-1)).toEqual(GAZE.speaking);
+  });
+
+  it("the thinking look waits until her voice is done", () => {
+    d.speak("happy");
+    d.setState("thinking");
+    expect(rig.looks.at(-1)).toEqual(GAZE.speaking);
+    d.quiet();
+    vi.advanceTimersByTime(400);
+    expect(rig.looks.at(-1)).toEqual(GAZE.thinking);
   });
 });
 

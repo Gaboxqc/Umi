@@ -70,8 +70,8 @@ eye on the PC, and by a test that the mouth value follows the analyser).
 
 - [ ] Show the core's states (contract section 1: `idle`, `listening`, `thinking`, `speaking`,
       `sleeping`): for example she looks at you while you talk, a thinking motion while she writes, a
-      sleepy idle in sleep mode. Which motion each uses comes from `banks.json` *(to decide: keys for
-      the states)*.
+      sleepy idle in sleep mode. Which motion each uses comes from `banks.json` *(decided: the keys `__idle__`, `__listening__`,
+      `__thinking__`, `__sleeping__`, plus where she looks; DECISIONS.md)*.
 - [ ] A short reaction before speech is allowed only while nothing is playing (never during her voice).
 
 **Done when:** each state is visible in a spoken exchange on the PC.

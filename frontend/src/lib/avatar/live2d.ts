@@ -51,6 +51,7 @@ export class Live2DStage implements Rig {
   /** True while her audio plays: then the mouth follows it, otherwise the motions move it. */
   talking = false;
   private expression = false;                        // an expression is on: it owns the mouth's shape
+  private eyes: number | null = null;                 // held eyelids (sleepy), or null for her own blinks
   private resize = new ResizeObserver(() => this.place());
   frames = 0;                                          // drawn frames, for the fps check (D5)
 
@@ -123,6 +124,15 @@ export class Live2DStage implements Rig {
     }
   }
 
+  look(x: number, y: number): void {
+    // pixi-live2d-display turns the focus into head, eyes and body angles, easing there on its own.
+    this.model?.internalModel?.focusController?.focus(x, y);
+  }
+
+  setEyes(open: number | null): void {
+    this.eyes = open;
+  }
+
   // ------------------------------------------------------------------ drawing
 
   private hookMouth(): void {
@@ -131,8 +141,10 @@ export class Live2DStage implements Rig {
     const openId = this.info.config.mouth_open_param ?? "ParamMouthOpenY";
     const formId = this.info.config.mouth_form_param ?? "ParamMouthForm";
     const hasForm = core.getParameterIndex?.(formId) >= 0;
+    const lids = ["ParamEyeLOpen", "ParamEyeROpen"].filter((id) => core.getParameterIndex?.(id) >= 0);
     // After motions, before the model updates: the audio's mouth wins over the motion's while she speaks.
     im.on("beforeModelUpdate", () => {
+      if (this.eyes !== null) for (const id of lids) core.setParameterValueById(id, this.eyes);
       if (!this.lips || (!this.talking && this.mouth.open < 0.01)) return;
       core.setParameterValueById(openId, this.mouth.open);
       if (hasForm && !this.expression) core.setParameterValueById(formId, this.mouth.form);   // keep a smile or pout

@@ -25,7 +25,23 @@ export function Avatar(props: {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fps, setFps] = useState<{ now: number; speaking: number | null } | null>(null);
   const { httpBase, analyser, handle } = props;
+
+  // D5: frames per second, now and the lowest second while she spoke (shown in `npm run tauri dev` only).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    let last = -1, low: number | null = null;
+    const timer = setInterval(() => {
+      const stage = handle.current.stage;
+      if (!stage) return;
+      const now = last < 0 ? 0 : stage.frames - last;
+      last = stage.frames;
+      if (stage.talking && now > 0) low = low === null ? now : Math.min(low, now);
+      setFps({ now, speaking: low });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [handle]);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,6 +75,11 @@ export function Avatar(props: {
   return (
     <div ref={area} className="relative h-full w-full overflow-hidden" title={problem ?? undefined}>
       <canvas ref={canvas} className={problem ? "hidden" : "absolute inset-0"} />
+      {fps && !problem ? (
+        <span className="absolute bottom-1 left-2 text-[10px] text-slate-500" title="frames per second (dev build only)">
+          {fps.now} fps{fps.speaking !== null ? ` · lowest while speaking ${fps.speaking}` : ""}
+        </span>
+      ) : null}
       {problem || loading ? (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
           <span className="text-7xl" aria-label={props.emotion}>{FACES[props.emotion] ?? "🙂"}</span>

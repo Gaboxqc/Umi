@@ -128,22 +128,24 @@ def shrink_textures(size: int) -> None:
 
 
 # Umi's own choices for the placeholder (written to avatar\placeholder\umi_banks.json, which the card names):
-# one clear expression per emotion. The model's banks.json gives only 3 of them one, and on the PC (2026-12-04)
+# one clear expression per emotion, and for the thinking and sleeping states. The model's banks.json gives only 3 of them one, and on the PC (2026-12-04)
 # her face barely changed between sentences. Only names the model has are written.
 UMI_EXPRESSIONS = {
     "happy": "Mouth_Happy", "excited": "StarEyes", "teasing": "Mouth_wwww", "affectionate": "Blush",
     "flustered": "Blush", "surprised": "Shocked", "sad": "Tears", "worried": "Mouth_slightsad",
     "annoyed": "MouthPuffCheek",
+    "__thinking__": "Loading",          # the model's own busy_expression; she also looks up and away (D4)
+    "__sleeping__": "Sleepy",           # with her sleepy* motions and heavy eyes
 }
 
 
 def write_umi_banks() -> None:
     have = {p.name[: -len(".exp3.json")] for p in TARGET.rglob("*.exp3.json")}
-    banks = {emotion: {"emotes": [{"name": name, "likelihood": 100}]}
-             for emotion, name in UMI_EXPRESSIONS.items() if name in have}
+    banks = {key: {"emotes": [{"name": name, "likelihood": 100}]}
+             for key, name in UMI_EXPRESSIONS.items() if name in have}
     path = TARGET / "umi_banks.json"
     path.write_text(json.dumps({"config": {}, "banks": banks}, indent=2), encoding="utf-8")
-    print(f"  ok  umi_banks.json: an expression for {len(banks)} of her emotions"
+    print(f"  ok  umi_banks.json: an expression for {len(banks)} of her emotions and states"
           + (f" (missing in this model: {', '.join(sorted(set(UMI_EXPRESSIONS) - set(banks)))})"
              if len(banks) < len(UMI_EXPRESSIONS) else ""))
 
