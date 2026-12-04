@@ -354,3 +354,4 @@ def test_a_weekday_the_user_never_said_came_from_the_time_note():
     assert kept("User has an exam on Friday.", "Tengo un examen el viernes") is None
     assert kept("User has an exam on Friday.", "I have an exam on Friday") is None
     assert kept("User has an exam on Friday.", None) is None              # words unknown: as before
+    assert kept("Gabox tiene un examen el viernes", "Hoy estudié cálculo") == "a day from the time note"

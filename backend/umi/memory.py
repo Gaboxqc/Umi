@@ -390,7 +390,7 @@ def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt:
     user, umi = user_name.lower(), assistant_name.lower()
     if _TIME_OR_DATE.search(fact):
         return "about the time or date"
-    if said is not None and re.search(rf"\b(?:{_WEEKDAYS})s?\b", low) \
+    if said is not None and re.search(rf"\b(?:{_WEEKDAYS}|{_WEEKDAYS_ES})s?\b", low) \
             and not re.search(rf"\b(?:{_WEEKDAYS}|{_WEEKDAYS_ES})s?\b", said.lower()):
         return "a day from the time note"        # D gate run: "User works on Fridays" on a Friday
     if _SMALL_TALK.search(fact):
