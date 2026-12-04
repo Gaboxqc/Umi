@@ -58,21 +58,21 @@ its audio starts (checked on the PC, and with a unit test on the timing).
 
 ## D3. Lip sync
 
-- [ ] Drive the mouth (`ParamMouthOpenY`, plus `ParamMouthForm` when the model has it; names from
+- [x] Drive the mouth (`ParamMouthOpenY`, plus `ParamMouthForm` when the model has it; names from
       `banks.json` → `config`) from the audio the player is actually playing (volume and formants, as in
       OpenAmika), so it stays in sync after a stop or a barge-in.
-- [ ] The mouth closes when her audio stops, is stopped, or is cut off by your voice.
+- [x] The mouth closes when her audio stops, is stopped, or is cut off by your voice.
 
 **Done when:** her mouth moves with her words in both languages and is closed in silence (checked by
 eye on the PC, and by a test that the mouth value follows the analyser).
 
 ## D4. Avatar states
 
-- [ ] Show the core's states (contract section 1: `idle`, `listening`, `thinking`, `speaking`,
+- [x] Show the core's states (contract section 1: `idle`, `listening`, `thinking`, `speaking`,
       `sleeping`): for example she looks at you while you talk, a thinking motion while she writes, a
       sleepy idle in sleep mode. Which motion each uses comes from `banks.json` *(decided: the keys `__idle__`, `__listening__`,
       `__thinking__`, `__sleeping__`, plus where she looks; DECISIONS.md)*.
-- [ ] A short reaction before speech is allowed only while nothing is playing (never during her voice).
+- [x] A short reaction before speech is allowed only while nothing is playing (never during her voice).
 
 **Done when:** each state is visible in a spoken exchange on the PC.
 
