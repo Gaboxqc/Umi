@@ -90,6 +90,25 @@ def time_note(now: dt.datetime) -> str:
     return f"(It is {days[now.weekday()]} {now.day} {months[now.month - 1]} {now.year}, {now:%H:%M}.)"
 
 
+# Rule 9 (Stage D gate): the time note goes only with messages that could need it. Sent with every message,
+# a 9B model brought the day up in ~1 reply in 3 ("Perfect Friday for it!") and noted it as a fact.
+_TIME_WORDS = re.compile(
+    r"\d{1,2}(?::\d{2}|\s*(?:am|pm|h)\b)|\b(?:"
+    r"time|hour|hours|clock|o'clock|date|day|days|today|tonight|tomorrow|yesterday|week|weekend|month|year"
+    r"|morning|afternoon|evening|night|late|early|now|when|minutes?|seconds?|timer|alarm|remind|ago|soon|birthday"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|good\s+(?:morning|afternoon|evening|night)"
+    r"|hora|horas|reloj|fecha|d[ií]a|d[ií]as|hoy|ma[ñn]ana|ayer|anoche|semana|finde|mes|a[ñn]o|tarde|noche|madrugada"
+    r"|temprano|ahora|cu[aá]ndo|minutos?|segundos?|temporizador|alarma|recu[eé]rdame|av[ií]same|hace|pronto|cumple\w*"
+    r"|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)"
+    r")\b", re.IGNORECASE)
+
+
+def wants_time(content: str) -> bool:
+    """Rule 9: does this user message get the time note? Only words about time or dates (her timer
+    note says "timer", so it gets one too)."""
+    return _TIME_WORDS.search(content) is not None
+
+
 def with_memory(content: str, memory: str) -> str:
     """Rule 8: the memory block starts the user message."""
     return f"{memory}\n\n{content}" if memory else content
@@ -98,11 +117,11 @@ def with_memory(content: str, memory: str) -> str:
 def build_request(system_prompt: str, history: list[dict], content: str,
                   lang: str | None, memory: str = "", now: dt.datetime | None = None) -> list[dict]:
     """Messages for one LLM request: system prompt, history, then the new user message with the
-    memory block (rule 8), the time note (rule 9, when ``now`` is given) and the language hint
+    memory block (rule 8), the time note (rule 9, when ``now`` is given and the words want it) and the language hint
     (rule 7). ``history`` is never modified, so none of them lands in it."""
     def finish(text: str) -> str:
         text = with_memory(text, memory)
-        if now is not None:
+        if now is not None and wants_time(content):
             text = f"{text}\n\n{time_note(now)}"
         return with_lang_hint(text, lang)
 

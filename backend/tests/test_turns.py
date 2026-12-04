@@ -714,3 +714,20 @@ def test_build_request_with_a_block_on_a_joined_user_message():
     msgs = build_request(SYSTEM, history, "two", "en", BLOCK)
     assert msgs[-1] == {"role": "user", "content": f"{BLOCK}\n\none\ntwo\n\n(Reply in English.)"}
     assert history == [{"role": "user", "content": "one"}]
+
+
+def test_the_time_note_goes_only_with_words_about_time():
+    import datetime as dt
+    from umi.tools import timer_note
+    from umi.turns import build_request, wants_time
+    for text in ("Hey, what time is it right now?", "¿Y qué día es hoy?", "Mañana es el gran día, qué nervios.",
+                 "Ponme un temporizador de 10 minutos", "Remind me at 18:30", "Buenas noches, Umi",
+                 "Good morning!", "I have an exam on Friday", timer_note("pasta", "Gabox")):
+        assert wants_time(text), text
+    for text in ("What did I tell you about my job?", "Dime la capital de Australia.", "Hola Umi",
+                 "Mi perro está enfermo, me siento mal", "What is 17 times 23?"):
+        assert not wants_time(text), text
+    now = dt.datetime(2026, 12, 4, 12, 8)
+    asks = build_request("sys", [], "What time is it?", "en", now=now)[-1]["content"]
+    plain = build_request("sys", [], "Tell me about cats", "en", now=now)[-1]["content"]
+    assert "(It is Friday 4 December 2026, 12:08.)" in asks and "It is Friday" not in plain

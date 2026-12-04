@@ -226,7 +226,11 @@ These answers allow the app's origins (`http://localhost:1420`, `http://tauri.lo
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,
    language hint. Never stored in history. (Until v0.4 the time was in the system prompt, fixed when
-   the core started, so it went stale while the core ran.)
+   the core started, so it went stale while the core ran.) Since v0.6 the note goes only with a message
+   whose words are about time or dates (time, day, today, tomorrow, morning, night, a weekday, a clock time,
+   timer, hora, hoy, mañana, noche…; the list is `_TIME_WORDS` in `backend/umi/turns.py`), which includes
+   her timer note. Sent with every message, the model brought the day up in about one reply in three and
+   noted it as a fact (Stage D gate).
 
 ---
 
@@ -389,5 +393,5 @@ timer word or a time or number in them (`timer`, `temporizador`, `alarma`, `recu
 ignored. A tool line that fails this check is logged and ignored. When the user's words hold one clock
 time (`18:30`) and her `timer` argument is a duration instead, the user's time is used (C7).
 
-Time and date need no tool: rule 9 puts them in every request. A malformed or unknown `#tool` line is
+Time and date need no tool: rule 9 puts them in every request that asks about them. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).
