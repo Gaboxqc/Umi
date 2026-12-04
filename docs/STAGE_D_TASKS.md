@@ -87,8 +87,8 @@ eye on the PC, and by a test that the mouth value follows the analyser).
 
 ## D6. Gate review
 
-- [ ] Compare against the gate below and log the decision in `docs/DECISIONS.md`.
-- [ ] If it passed: set "Current stage" in `CLAUDE.md` to Stage E and draft `docs/STAGE_E_TASKS.md`.
+- [x] Compare against the gate below and log the decision in `docs/DECISIONS.md`.
+- [x] If it passed: set "Current stage" in `CLAUDE.md` to Stage E and draft `docs/STAGE_E_TASKS.md`.
 - [ ] If it failed: write down which checks failed and what to try next. Don't start Stage E.
 
 ---

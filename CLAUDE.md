@@ -11,11 +11,11 @@ OpenAmika (MIT). Lessons from the earlier companion attempt are kept under "Know
 
 ## Current stage
 
-**Stage D** (task list `docs/STAGE_D_TASKS.md`, a draft written without `docs/BUILD_SPEC.md`: review it against
-the spec once exported). Stage C (let her remember) passed on 2026-12-04: every automatic check passed
-(persona 27/27, 2.22 s voice-to-voice, 10.9 GB VRAM); Gabox skipped his chat rating for now. Stage B (give her
-a voice) passed on 2026-11-29: 2.3 s voice-to-voice, Gabox rated the voice 4/5; Stage A (prove the brain)
-passed on 2026-11-28 with Qwen3.5-9B. See `docs/DECISIONS.md`.
+**Stage E** (task list `docs/STAGE_E_TASKS.md`, a draft written without `docs/BUILD_SPEC.md`: review it against
+the spec once exported). Stage D (give her a face) passed on 2026-12-04: Live2D face with emotions, lip sync and
+states, 2.31 s voice-to-voice, 59 fps, her models 9.7 GB VRAM; Gabox rated it 4-5/5. Stage C (let her remember)
+passed on 2026-12-04, Stage B (give her a voice) on 2026-11-29 (voice 4/5), Stage A (prove the brain) on
+2026-11-28 with Qwen3.5-9B. See `docs/DECISIONS.md`.
 Update this line when a stage gate passes (A → B → C → D → E).
 
 Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; never mix the two.
