@@ -13,7 +13,11 @@ export interface Rig {
   setExpressions(names: string[]): void;          // [] = back to her default face
   look(x: number, y: number): void;                // where she looks: -1..1, (0, 0) = at you, y up
   setEyes(open: number | null): void;              // hold her eyelids (0 shut .. 1 open); null = her own blinks
+  pose(kind: PoseKind, feel: Emotion | null): void;  // her body language on top of the motions (live2d.ts)
+  nod(): void;                                     // a small nod, while listening
 }
+
+export type PoseKind = "idle" | "listening" | "thinking" | "speaking" | "sleeping";
 
 /** Where each state looks (D4). Idle wanders around the middle; listening and speaking look at you. */
 export const GAZE: Record<"listening" | "thinking" | "sleeping" | "speaking", [number, number]> = {
@@ -27,12 +31,13 @@ const SLEEPY_EYES = 0.15;
 export interface DirectorOptions {
   rng?: () => number;
   tickMs?: number;                                  // how often a finished motion is replaced
-  quietMs?: number;                                 // after her last sentence, before the state's loop
+  quietMs?: number;                                 // her face lingers this long after her last sentence
   wanderTicks?: [number, number];                   // idle: a new glance every this many ticks (min, max)
 }
 
 export class AvatarDirector {
-  private emotion: Emotion | null = null;          // set while she is speaking
+  private emotion: Emotion | null = null;          // set while she is speaking, and while her face lingers
+  private audible = false;                          // her voice is playing right now
   private state: Exclude<AvatarState, "speaking"> = "idle";
   private last: string | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -44,7 +49,7 @@ export class AvatarDirector {
 
   constructor(private rig: Rig, private banks: Partial<Banks>, opts: DirectorOptions = {}) {
     this.rng = opts.rng ?? Math.random;
-    this.quietMs = opts.quietMs ?? 400;
+    this.quietMs = opts.quietMs ?? 1800;
     this.wander = opts.wanderTicks ?? [15, 35];
     this.timer = setInterval(() => this.tick(), opts.tickMs ?? 200);
     this.enterState();
@@ -59,22 +64,26 @@ export class AvatarDirector {
     this.clearQuiet();
     const em: Emotion = this.banks[emotion] ? emotion : "neutral";      // unknown → neutral, never a crash
     this.emotion = em;
+    this.audible = true;
     this.rig.setEyes(null);
     this.rig.look(...GAZE.speaking);
+    this.rig.pose("speaking", em);
     const bank = bankFor(this.banks, em);
     this.rig.setExpressions(rollEmotes(bank, this.rng));
     this.last = null;
     this.next(bank.movements);
   }
 
-  /** Her audio ended or was stopped: back to the state's loop shortly after. */
+  /** Her audio ended or was stopped: her face lingers a moment, then the state's loop. */
   quiet(): void {
+    this.audible = false;
     if (this.emotion === null || this.quietTimer) return;
-    this.quietTimer = setTimeout(() => {
-      this.quietTimer = null;
-      this.emotion = null;
-      this.enterState();
-    }, this.quietMs);
+    this.quietTimer = setTimeout(() => this.endLinger(), this.quietMs);
+  }
+
+  /** The user's words arrived (a transcript): she nods if she is listening. */
+  heard(): void {
+    if (this.emotion === null && this.state === "listening") this.rig.nod();
   }
 
   /** The core's avatar state. "speaking" is ignored: speak() follows her audio itself. */
@@ -82,6 +91,7 @@ export class AvatarDirector {
     if (state === "speaking" || state === this.state) return;
     this.state = state;
     if (this.emotion === null) this.enterState();
+    else if (!this.audible) this.endLinger();       // she was only lingering: the new state shows now
   }
 
   stop(): void {
@@ -90,7 +100,14 @@ export class AvatarDirector {
     this.timer = null;
   }
 
+  private endLinger(): void {
+    this.clearQuiet();
+    this.emotion = null;
+    this.enterState();
+  }
+
   private enterState(): void {
+    this.rig.pose(this.state, null);
     this.rig.setEyes(this.state === "sleeping" ? SLEEPY_EYES : null);
     if (this.state === "idle") this.glance();
     else this.rig.look(...GAZE[this.state]);

@@ -25,6 +25,10 @@ class FakeRig implements Rig {
   eyes: (number | null)[] = [];
   look(x: number, y: number) { this.looks.push([x, y]); }
   setEyes(open: number | null) { this.eyes.push(open); }
+  poses: string[] = [];
+  nods = 0;
+  pose(kind: string, feel: string | null) { this.poses.push(feel ? `${kind}:${feel}` : kind); }
+  nod() { this.nods++; }
   playMotion(name: string) { this.played.push(name); this.playing = true; return true; }
   motionPlaying() { return this.playing; }
   setExpressions(names: string[]) { this.faces.push(names); }
@@ -46,7 +50,7 @@ describe("AvatarDirector", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     rig = new FakeRig();
-    d = new AvatarDirector(rig, BANKS, { rng: () => 0 });
+    d = new AvatarDirector(rig, BANKS, { rng: () => 0, quietMs: 400 });
   });
   afterEach(() => { d.stop(); vi.useRealTimers(); });
 
@@ -103,7 +107,7 @@ describe("AvatarDirector gaze (D4)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     rig = new FakeRig();
-    d = new AvatarDirector(rig, BANKS, { rng: () => 0.9, wanderTicks: [5, 5] });
+    d = new AvatarDirector(rig, BANKS, { rng: () => 0.9, wanderTicks: [5, 5], quietMs: 400 });
   });
   afterEach(() => { d.stop(); vi.useRealTimers(); });
 
@@ -133,6 +137,43 @@ describe("AvatarDirector gaze (D4)", () => {
     d.quiet();
     vi.advanceTimersByTime(400);
     expect(rig.looks.at(-1)).toEqual(GAZE.thinking);
+  });
+});
+
+describe("AvatarDirector body language", () => {
+  let rig: FakeRig, d: AvatarDirector;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    rig = new FakeRig();
+    d = new AvatarDirector(rig, BANKS, { rng: () => 0 });       // the app's default linger
+  });
+  afterEach(() => { d.stop(); vi.useRealTimers(); });
+
+  it("her face lingers after she speaks, unless you start talking", () => {
+    d.speak("happy");
+    expect(rig.poses.at(-1)).toBe("speaking:happy");
+    d.quiet();
+    vi.advanceTimersByTime(1500);
+    expect(d.speaking).toBe("happy");                   // still smiling a moment after her voice
+    expect(rig.faces.at(-1)).toEqual(["Blush"]);
+    d.setState("listening");                             // you talk: she switches to listening now
+    expect(d.speaking).toBeNull();
+    expect(rig.poses.at(-1)).toBe("listening");
+  });
+
+  it("goes back to idle after the linger, and nods at your words while listening", () => {
+    d.speak("sad");
+    d.quiet();
+    vi.advanceTimersByTime(1800);
+    expect(rig.poses.at(-1)).toBe("idle");
+    expect(rig.faces.at(-1)).toEqual([]);
+    d.heard();
+    expect(rig.nods).toBe(0);                            // not listening: no nod
+    d.setState("listening");
+    d.heard();
+    expect(rig.nods).toBe(1);
+    d.setState("thinking");
+    expect(rig.poses.at(-1)).toBe("thinking");
   });
 });
 

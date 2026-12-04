@@ -97,12 +97,16 @@ _SAID_CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])")
 
 def keep_said_clock(argument: str, user_words: str) -> str:
     """C7 runs: "Remind me at 18:30" came out as ``timer 3h25m call mom``, a few minutes off. When the
-    user's words hold one clock time and her argument is a duration, the user's time wins."""
+    user's words hold one clock time and her argument is a duration, the user's time wins. Stage D run:
+    "18:30" came out as ``timer 6:30 call mom``: a different clock time loses to the user's too."""
     said = {m.group(0) for m in _SAID_CLOCK.finditer(user_words or "")}
     first, _, rest = argument.strip().partition(" ")
-    if len(said) != 1 or _CLOCK.match(first):
+    if len(said) != 1:
         return argument
-    return f"{said.pop()} {rest}".strip()
+    clock = said.pop()
+    if _CLOCK.match(first) and first.zfill(5) == clock.zfill(5):
+        return argument
+    return f"{clock} {rest}".strip()
 
 
 def timer_note(label: str, user_name: str) -> str:

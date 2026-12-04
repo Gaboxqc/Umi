@@ -90,16 +90,17 @@ def time_note(now: dt.datetime) -> str:
     return f"(It is {days[now.weekday()]} {now.day} {months[now.month - 1]} {now.year}, {now:%H:%M}.)"
 
 
-# Rule 9 (Stage D gate): the time note goes only with messages that could need it. Sent with every message,
-# a 9B model brought the day up in ~1 reply in 3 ("Perfect Friday for it!") and noted it as a fact.
+# Rule 9 (Stage D gate): the time note goes only with messages that ask about the time or date, set a timer
+# or name a weekday. Sent with every message, a 9B model brought the day up in ~1 reply in 3 ("Perfect Friday
+# for it!") and noted it as a fact; a wider list ("now", "hoy", "buenas noches") still leaked (DECISIONS.md).
 _TIME_WORDS = re.compile(
     r"\d{1,2}(?::\d{2}|\s*(?:am|pm|h)\b)|\b(?:"
-    r"time|hour|hours|clock|o'clock|date|day|days|today|tonight|tomorrow|yesterday|week|weekend|month|year"
-    r"|morning|afternoon|evening|night|late|early|now|when|minutes?|seconds?|timer|alarm|remind|ago|soon|birthday"
-    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|good\s+(?:morning|afternoon|evening|night)"
-    r"|hora|horas|reloj|fecha|d[ií]a|d[ií]as|hoy|ma[ñn]ana|ayer|anoche|semana|finde|mes|a[ñn]o|tarde|noche|madrugada"
-    r"|temprano|ahora|cu[aá]ndo|minutos?|segundos?|temporizador|alarma|recu[eé]rdame|av[ií]same|hace|pronto|cumple\w*"
-    r"|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)"
+    r"time|hour|hours|clock|o'clock|date|calendar|timer|alarm|remind|minutes?|seconds?"
+    r"|what\s+day|which\s+day|day\s+is\s+it"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    r"|hora|horas|reloj|fecha|calendario|temporizador|alarma|recu[eé]rdame|av[ií]same|minutos?|segundos?"
+    r"|qu[eé]\s+d[ií]a|cu[aá]l\s+d[ií]a"
+    r"|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo"
     r")\b", re.IGNORECASE)
 
 

@@ -139,15 +139,32 @@ UMI_EXPRESSIONS = {
 }
 
 
+# And more motions per emotion, so she doesn't repeat the same few while she talks (Gabox, 3.5/5: "more
+# body movement and more variety"). Motion name prefixes from the placeholder; only names it has are written.
+UMI_MOTIONS = {
+    "neutral": ("neutral", "firm"), "happy": ("happy1", "happy2", "relieved", "relived"),
+    "excited": ("happy3", "proud", "awe"), "teasing": ("playful", "tsun", "pout"),
+    "affectionate": ("caring", "shy1"), "flustered": ("shy", "embarrased", "embarrrased"),
+    "surprised": ("surprise", "awe"), "sad": ("sad", "lonely"), "worried": ("worried", "anxiety", "fear1"),
+    "annoyed": ("annoyed", "pout", "tsun", "angry1"),
+}
+
+
 def write_umi_banks() -> None:
     have = {p.name[: -len(".exp3.json")] for p in TARGET.rglob("*.exp3.json")}
+    motions = sorted(p.name[: -len(".motion3.json")] for p in TARGET.rglob("*.motion3.json"))
     banks = {key: {"emotes": [{"name": name, "likelihood": 100}]}
              for key, name in UMI_EXPRESSIONS.items() if name in have}
+    for key, prefixes in UMI_MOTIONS.items():
+        moves = [m for m in motions if m.lower().startswith(prefixes)]
+        if moves:
+            banks.setdefault(key, {})["movements"] = [{"name": m, "likelihood": 100} for m in moves]
     path = TARGET / "umi_banks.json"
     path.write_text(json.dumps({"config": {}, "banks": banks}, indent=2), encoding="utf-8")
-    print(f"  ok  umi_banks.json: an expression for {len(banks)} of her emotions and states"
+    print(f"  ok  umi_banks.json: {sum('emotes' in b for b in banks.values())} expressions, "
+          f"{sum(len(b.get('movements', [])) for b in banks.values())} motions for her emotions and states"
           + (f" (missing in this model: {', '.join(sorted(set(UMI_EXPRESSIONS) - set(banks)))})"
-             if len(banks) < len(UMI_EXPRESSIONS) else ""))
+             if not set(UMI_EXPRESSIONS) <= set(banks) else ""))
 
 
 def check() -> int:

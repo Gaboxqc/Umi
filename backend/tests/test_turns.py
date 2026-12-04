@@ -720,12 +720,14 @@ def test_the_time_note_goes_only_with_words_about_time():
     import datetime as dt
     from umi.tools import timer_note
     from umi.turns import build_request, wants_time
-    for text in ("Hey, what time is it right now?", "¿Y qué día es hoy?", "Mañana es el gran día, qué nervios.",
-                 "Ponme un temporizador de 10 minutos", "Remind me at 18:30", "Buenas noches, Umi",
-                 "Good morning!", "I have an exam on Friday", timer_note("pasta", "Gabox")):
+    for text in ("Hey, what time is it right now?", "¿Y qué día es hoy?", "¿Qué hora es?",
+                 "Ponme un temporizador de 10 minutos", "Remind me at 18:30", "Tengo examen el viernes",
+                 "I have an exam on Friday", timer_note("pasta", "Gabox")):
         assert wants_time(text), text
     for text in ("What did I tell you about my job?", "Dime la capital de Australia.", "Hola Umi",
-                 "Mi perro está enfermo, me siento mal", "What is 17 times 23?"):
+                 "Mi perro está enfermo, me siento mal", "What is 17 times 23?", "Ok, ahora volvamos al español",
+                 "Cool. I need to go now", "Hola Umi, ¿cómo estás hoy?", "Gracias, Umi. Buenas noches",
+                 "Mañana es el gran día, qué nervios.", "How was your day?"):
         assert not wants_time(text), text
     now = dt.datetime(2026, 12, 4, 12, 8)
     asks = build_request("sys", [], "What time is it?", "en", now=now)[-1]["content"]

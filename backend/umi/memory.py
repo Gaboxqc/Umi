@@ -333,6 +333,8 @@ def memory_block(facts: list[str], user_name: str) -> str:
 # and notes small talk ("User said hello"). Only lasting facts about the user are kept.
 
 _WEEKDAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+_MONTHS = ("january|february|march|april|may|june|july|august|september|october|november|december"
+           "|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre")
 _WEEKDAYS_ES = "lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|weekend|fin de semana"
 _TIME_OR_DATE = re.compile(
     r"\b\d{1,2}:\d{2}\b"                                        # 11:47
@@ -390,9 +392,13 @@ def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt:
     user, umi = user_name.lower(), assistant_name.lower()
     if _TIME_OR_DATE.search(fact):
         return "about the time or date"
-    if said is not None and re.search(rf"\b(?:{_WEEKDAYS}|{_WEEKDAYS_ES})s?\b", low) \
-            and not re.search(rf"\b(?:{_WEEKDAYS}|{_WEEKDAYS_ES})s?\b", said.lower()):
-        return "a day from the time note"        # D gate run: "User works on Fridays" on a Friday
+    if said is not None:
+        heard = said.lower()
+        if re.search(rf"\b(?:{_WEEKDAYS}|{_WEEKDAYS_ES})s?\b", low) \
+                and not re.search(rf"\b(?:{_WEEKDAYS}|{_WEEKDAYS_ES})s?\b", heard):
+            return "a day from the time note"    # D gate run: "User works on Fridays" on a Friday
+        if re.search(rf"\b(?:{_MONTHS})\b|\b20\d\d\b", low) and not re.search(rf"\b(?:{_MONTHS})\b|\b20\d\d\b", heard):
+            return "a date from the time note"   # "User asked what to do this weekend on Friday 4 December 2026"
     if _SMALL_TALK.search(fact):
         return "small talk"
     if _PROMPT_STATE.search(fact):

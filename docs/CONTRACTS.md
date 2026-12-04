@@ -227,10 +227,11 @@ These answers allow the app's origins (`http://localhost:1420`, `http://tauri.lo
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,
    language hint. Never stored in history. (Until v0.4 the time was in the system prompt, fixed when
    the core started, so it went stale while the core ran.) Since v0.6 the note goes only with a message
-   whose words are about time or dates (time, day, today, tomorrow, morning, night, a weekday, a clock time,
-   timer, hora, hoy, mañana, noche…; the list is `_TIME_WORDS` in `backend/umi/turns.py`), which includes
-   her timer note. Sent with every message, the model brought the day up in about one reply in three and
-   noted it as a fact (Stage D gate).
+   that asks about the time or date, sets a timer or names a weekday (time, hour, clock, date, "what day",
+   timer, remind, minutes, a clock time, a weekday; hora, fecha, "qué día", temporizador, recuérdame…; the
+   list is `_TIME_WORDS` in `backend/umi/turns.py`), which includes her timer note. Sent with every
+   message, the model brought the day up in about one reply in three and noted it as a fact; with words
+   like "now", "hoy" or "buenas noches" in the list it still did (Stage D gate).
 
 ---
 
@@ -391,7 +392,8 @@ timer word or a time or number in them (`timer`, `temporizador`, `alarma`, `recu
 `remind`, minutes, a digit, ...), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
 ...). A proactive turn never runs a tool, and a timer with the same label as one already set is
 ignored. A tool line that fails this check is logged and ignored. When the user's words hold one clock
-time (`18:30`) and her `timer` argument is a duration instead, the user's time is used (C7).
+time (`18:30`) and her `timer` argument is a duration or a different clock time (`6:30`), the user's time
+is used (C7, Stage D gate).
 
 Time and date need no tool: rule 9 puts them in every request that asks about them. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).
