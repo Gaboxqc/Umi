@@ -77,6 +77,7 @@ export default function App() {
           break;
         case "transcript.partial":
         case "transcript.final":
+          face.current.director?.heard();               // she nods at your words
           setLines((ls) => upsert(ls, { who: "you", turnId: "you:" + m.turn_id, seq: 0, text: m.text,
                                         partial: m.type === "transcript.partial" }, true));
           break;
