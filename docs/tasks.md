@@ -22,7 +22,7 @@ vitest, audits, gitleaks) and `docs/CONTRACTS.md` updated in the same PR when a 
 - [x] Bring the E0 branch (`claude/project-thread-ou0qtw`) up to date with `main`; CI green (PR 11).
 - [ ] Find why she still invents memories (2 in the last run) and answers Spanish in English (4/297):
       read the persona transcripts, change the prompt or the memory block, one change per run.
-- [ ] Decide and log the persona gate rule (per run, or over 3 runs).
+- [x] Decide and log the persona gate rule: over 3 runs, at most one miss per run, no probe failing twice.
 
 **Done when (PC check):** a 3-run persona test shows no invented memory and no wrong-language reply, at
 least 78/81 probes (Stage D's best); the wake-up line sets a timer only when asked (E1-E3).

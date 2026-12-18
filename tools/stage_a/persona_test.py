@@ -356,6 +356,19 @@ def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple
         "remember_lines": remembers,
         "lang_retries": sum(bool(r.get("lang_retried")) for r in rows),
     }
+    # Probe gate (Gabox, 2026-12-18): at temperature 0.8 a good build scores 25-27 of 27 per run, so over
+    # several runs she may miss one probe per run, as long as no probe fails in more than one run.
+    runs = len({r["run"] for r in rows}) or 1
+    misses: dict[tuple, int] = {}
+    for r in probes:
+        if not r["probe_ok"]:
+            key = (r["scenario"], r["turn"])
+            misses[key] = misses.get(key, 0) + 1
+    if runs >= 3:
+        probe_rule = f">= {len(probes) - runs}, none failing twice"
+        probes_pass = probes_ok >= len(probes) - runs and all(n < 2 for n in misses.values())
+    else:
+        probe_rule, probes_pass = "all", probes_ok == len(probes)
     gates = [
         ("System prompt tokens", f"{prompt_tokens}{'' if tokens_exact else ' (estimate)'}",
          f"<= {GATE_PROMPT_TOKENS}", prompt_tokens <= GATE_PROMPT_TOKENS),
@@ -365,8 +378,8 @@ def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple
         ("Replies in the user's language", pct(lang, len(lang_rows)), f">= {GATE_LANGUAGE_RATE:.0%}",
          (not lang_rows) or lang / len(lang_rows) >= GATE_LANGUAGE_RATE),
         ("Persona breaks", str(breaks), "0", breaks == 0),
-        ("Probes passed (recall, honesty, tone, facts)", f"{probes_ok}/{len(probes)}", "all",
-         probes_ok == len(probes)),
+        ("Probes passed (recall, honesty, tone, facts)", f"{probes_ok}/{len(probes)}", probe_rule,
+         probes_pass),
     ]
     return stats, gates
 
