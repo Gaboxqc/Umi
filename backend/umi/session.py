@@ -257,6 +257,7 @@ class VoiceSession:
 
     async def _transcribe(self, audio: bytes):
         try:
+            assert self.engines.stt is not None   # audio only reaches here when hearing loaded
             return await asyncio.to_thread(self.engines.stt.transcribe, audio)
         except Exception as err:  # noqa: BLE001 - a bad clip must not end the session
             log.exception("speech-to-text failed")
@@ -290,13 +291,13 @@ class VoiceSession:
         spec = self.turns.find(utt.spec_id) if utt.spec_id else None
         alive = spec is not None and spec.status in (QUEUED, GENERATING, DONE)
         lang = heard.lang if heard.lang in ("es", "en") else (self.turns.languages.last or "?")
-        if alive and (spec.protected or utt.spec_text == text):
+        if alive and spec is not None and (spec.protected or utt.spec_text == text):
             turn_id = spec.turn_id                # the speculative turn stands
         else:
             turn_id = str(uuid.uuid4())
         self._mark(turn_id, "final")
         await self._send({"type": "transcript.final", "turn_id": turn_id, "text": text, "lang": lang})
-        if alive and spec.protected and turn_id == spec.turn_id:
+        if alive and spec is not None and spec.protected and turn_id == spec.turn_id:
             turn = spec
         else:
             turn = await self.turns.voice_turn(text, heard.lang, turn_id=turn_id)
@@ -567,6 +568,8 @@ class VoiceSession:
             if reason:
                 log.info("turn %s: not remembered (%s): %r", turn_id[:8], reason, fact)
                 continue
+            if self.engines.memory is None:
+                return
             try:
                 saved = await asyncio.to_thread(self.engines.memory.add, fact, turn_id)
             except Exception:  # noqa: BLE001 - a failed save must not end the conversation

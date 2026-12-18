@@ -635,8 +635,8 @@ def test_continuation_grammar_only_changes_the_root():
     g = load_grammar()
     c = continuation_grammar(g)
     assert 'root ::= (" " segment){0,3} meta*' in c
-    assert [l for l in c.splitlines() if not l.startswith("root")] == \
-        [l for l in g.splitlines() if not l.split("::=")[0].strip() == "root"]
+    assert [ln for ln in c.splitlines() if not ln.startswith("root")] == \
+        [ln for ln in g.splitlines() if not ln.split("::=")[0].strip() == "root"]
     assert continuation_grammar(None) is None
 
 

@@ -34,7 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "backend"))
 
 from umi.engines.stt import SAMPLE_RATE, WhisperSTT, pcm16_to_float  # noqa: E402
-from umi.engines.vad import FRAME_BYTES, SPEECH_END, SPEECH_PAUSE, SPEECH_START, SileroVAD  # noqa: E402
+from umi.engines.vad import FRAME_BYTES, SPEECH_END, SPEECH_PAUSE, SileroVAD  # noqa: E402
 from umi.settings import Settings  # noqa: E402
 
 LINES = {

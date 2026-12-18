@@ -1,6 +1,7 @@
-fastapi>=0.115
-uvicorn[standard]>=0.30
-pyyaml>=6.0
-pytest>=8.0
-httpx>=0.27
-numpy
+# Core (no GPU). Exact versions from backend\.venv on the PC (2026-12-18), so a fresh venv matches it.
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pyyaml==6.0.4
+pytest==9.2.0
+httpx==0.29.0
+numpy==2.5.5

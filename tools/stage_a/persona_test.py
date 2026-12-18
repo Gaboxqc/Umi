@@ -33,7 +33,7 @@ import urllib.request
 from pathlib import Path
 
 try:
-    import yaml
+    import yaml  # noqa: F401  (checked early: the card loader needs it)
 except ImportError:  # pragma: no cover
     sys.exit("PyYAML is missing: pip install pyyaml")
 

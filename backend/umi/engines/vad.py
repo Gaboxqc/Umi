@@ -222,6 +222,7 @@ class SileroVAD:
 
     def _audio(self) -> bytes:
         """The utterance up to its last speech plus ``tail_ms`` of what followed."""
+        assert self._utterance is not None    # only called while an utterance is open
         return b"".join(self._utterance[: self._last_speech + 1 + self._tail_windows])
 
     def _end(self, *, forced: bool) -> VadEvent:

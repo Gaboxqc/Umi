@@ -211,7 +211,8 @@ class QwenTTS:
     def _guarded(self, gen, cancel: threading.Event | None) -> Iterator[AudioClip]:
         """Pass chunks on, but stop on cancel or after a long silence once speech has started;
         silent chunks are held back until speech resumes, so trailing silence is dropped."""
-        heard, held, held_s = False, [], 0.0
+        heard, held_s = False, 0.0
+        held: list[AudioClip] = []
         for chunk, sr, *_ in gen:
             if cancel is not None and cancel.is_set():
                 return

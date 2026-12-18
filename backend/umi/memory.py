@@ -21,10 +21,12 @@ A lock makes the store safe to use from more than one thread.
 """
 from __future__ import annotations
 
+import builtins
 import datetime as dt
 import re
 import sqlite3
 import threading
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
@@ -180,7 +182,7 @@ class MemoryStore:
             return
         vecs = self._embed([t for _, t in rows])
         db.executemany("UPDATE facts SET vector = ?, model = ? WHERE id = ?",
-                       [(v.tobytes(), self.model, i) for (i, _), v in zip(rows, vecs)])
+                       [(v.tobytes(), self.model, i) for (i, _), v in zip(rows, vecs, strict=True)])
         db.commit()
 
     def _load_vectors(self) -> None:
@@ -205,6 +207,12 @@ class MemoryStore:
         with self._lock:
             row = self._conn().execute(f"SELECT {COLUMNS} FROM facts WHERE id = ?", (fact_id,)).fetchone()
         return self._row(row) if row else None
+
+    def _fact(self, fact_id: int) -> Fact:
+        """A fact this store just wrote (it is there: the lock is held)."""
+        fact = self.get(fact_id)
+        assert fact is not None
+        return fact
 
     def list(self) -> list[Fact]:
         """Every fact, newest first (by when it was saved)."""
@@ -235,13 +243,15 @@ class MemoryStore:
                            "WHERE id = ?", (text, vec.tobytes(), self.model, now, turn_id, nearest))
                 db.commit()
                 self._set_vector(nearest, vec)
-                return Saved(self.get(nearest), updated=True, replaced=old.text if old else None,
+                return Saved(self._fact(nearest), updated=True, replaced=old.text if old else None,
                              similarity=sim)
             cur = db.execute("INSERT INTO facts (text, vector, model, saved_at, updated_at, turn_id) "
                              "VALUES (?, ?, ?, ?, ?, ?)", (text, vec.tobytes(), self.model, now, now, turn_id))
             db.commit()
-            self._set_vector(cur.lastrowid, vec)
-            return Saved(self.get(cur.lastrowid), updated=False, similarity=sim)
+            new_id = cur.lastrowid
+            assert new_id is not None              # an INSERT always sets it
+            self._set_vector(new_id, vec)
+            return Saved(self._fact(new_id), updated=False, similarity=sim)
 
     def update(self, fact_id: int, text: str, turn_id: str | None = None) -> Fact | None:
         """Rewrite one fact by id. None if there is no such fact."""
@@ -288,13 +298,14 @@ class MemoryStore:
             if not self._ids or not text.strip():
                 return None, 0.0
             fact_id, sim = self._nearest(self._embed([text])[0])
-            return self.get(fact_id), sim
+            return (self.get(fact_id) if fact_id is not None else None), sim
 
-    def scores(self, text: str) -> list[tuple[int, float]]:
+    def scores(self, text: str) -> builtins.list[tuple[int, float]]:
         """Centered cosine of ``text`` against every fact, best first (for checks and tuning)."""
         with self._lock:
             if not self._ids:
                 return []
+            assert self._fact_centre is not None and self._query_centre is not None   # set with the first fact
             q = _unit(self._embed([text])[0] - self._query_centre)
             facts = _unit(self._vecs - self._fact_centre)
             sims = facts @ q
@@ -302,7 +313,7 @@ class MemoryStore:
             return [(self._ids[k], float(sims[k])) for k in order]
 
     def search(self, text: str, top_k: int | None = None, floor: float | None = None,
-               touch: bool = True) -> list[Hit]:
+               touch: bool = True) -> builtins.list[Hit]:
         """The facts that fit the user's words: at most ``top_k``, scoring ``floor`` or more, best
         first. ``touch`` sets their ``last_used_at`` (they went into a request)."""
         top_k = self.settings.top_k if top_k is None else top_k
@@ -316,7 +327,7 @@ class MemoryStore:
                 self._conn().executemany("UPDATE facts SET last_used_at = ? WHERE id = ?",
                                          [(now, i) for i, _ in best])
                 self._conn().commit()
-            return [Hit(self.get(i), s) for i, s in best]
+            return [Hit(fact, s) for i, s in best if (fact := self.get(i)) is not None]
 
 
 def memory_block(facts: list[str], user_name: str) -> str:
@@ -354,7 +365,7 @@ _STOP = {
 }
 
 
-def _content_words(text: str, extra_stop: set[str] = frozenset()) -> set[str]:
+def _content_words(text: str, extra_stop: AbstractSet[str] = frozenset()) -> set[str]:
     words = {w.lower().strip("'") for w in _WORD.findall(text)}
     return {w for w in words if w and w not in _STOP and w not in extra_stop}
 

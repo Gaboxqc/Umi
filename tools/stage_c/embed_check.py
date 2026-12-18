@@ -25,7 +25,6 @@ from __future__ import annotations
 import argparse
 import gc
 import json
-import os
 import statistics
 import subprocess
 import sys
@@ -186,7 +185,8 @@ def scoring(fact_vecs: np.ndarray, query_vecs: np.ndarray, never_vecs: np.ndarra
         "centered": (norm(query_vecs - qmean) @ fc.T, norm(never_vecs - qmean) @ fc.T),
     }
     raw_q, raw_n = ways["raw"]
-    z = lambda m: (m - m.mean(1, keepdims=True)) / m.std(1, keepdims=True)
+    def z(m):
+        return (m - m.mean(1, keepdims=True)) / m.std(1, keepdims=True)
     ways["z"] = (z(raw_q), z(raw_n))
     out = {}
     for name, (qs, ns) in ways.items():
@@ -293,7 +293,7 @@ def check(name: str, device: str, models_dir: Path) -> dict:
             hits.append({"message": text, "want": FACTS[want], "got": FACTS[order[0]], "rank": rank,
                          "sim_want": round(float(sims[want]), 3), "sim_got": round(float(sims[order[0]]), 3)})
     never = []
-    for lang, text in NEVER_SAID:
+    for _lang, text in NEVER_SAID:
         sims = facts @ emb.embed([qp + text])[0]
         never.append((float(sims.max()), text, FACTS[int(sims.argmax())]))
 
@@ -305,7 +305,7 @@ def check(name: str, device: str, models_dir: Path) -> dict:
     def pair_sims(pairs):
         out = []
         for a, b in pairs:
-            va, vb = emb.embed([pp + a, pp + b])
+            va, vb = emb.embed([pp + a, pp + b])  # noqa: F821  (check() deletes emb only later)
             out.append(round(float(va @ vb), 3))
         return out
     same, diff = pair_sims(SAME), pair_sims(DIFFERENT)

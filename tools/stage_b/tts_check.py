@@ -275,7 +275,7 @@ def speak_fast(args) -> int:
         ra, rt = ref(lang, emotion)
         t0 = time.perf_counter()
         first, parts, sr = None, [], 24000
-        for chunk, sr, _timing in model.generate_voice_clone_streaming(
+        for chunk, sr, _timing in model.generate_voice_clone_streaming(  # noqa: B007  (sr is used after the loop)
                 text=text, language=LANG_NAMES[lang], ref_audio=ra, ref_text=rt, chunk_size=args.chunk):
             if first is None:
                 first = time.perf_counter() - t0

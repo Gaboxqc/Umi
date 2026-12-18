@@ -44,7 +44,8 @@ Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; ne
 
 ```
 backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
-  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy
+  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy (exact versions, as on the PC)
+  requirements-dev.txt   ruff, mypy, pip-audit (settings in the root pyproject.toml)
   requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   prompts/               Character card, system prompt template, reply grammar
   umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
@@ -85,6 +86,8 @@ avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
 reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
+.github/workflows/ci.yml CI on every push to main and PR: ruff, mypy, pytest, tsc, vitest, pip/npm audit, gitleaks
+pyproject.toml           Lint and type-check settings only (Umi is not a package)
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
 voice/samples/           Listening samples from the check scripts (local, gitignored)
 ```
@@ -144,6 +147,12 @@ python tools\stage_d\setup_avatar.py --check
 
 # Tests
 python -m pytest backend\tests -q
+
+# Lint, type check, dependency audit (CI runs these too: .github/workflows/ci.yml)
+pip install -r backend\requirements-dev.txt
+ruff check
+mypy
+pip-audit -r backend\requirements.txt
 ```
 
 ```powershell
@@ -184,6 +193,6 @@ npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
 ## Definition of done (any task)
 
 - Its "done when" check in the stage task file passes.
-- `python -m pytest backend\tests -q` passes.
+- `python -m pytest backend\tests -q` passes, and so do `ruff check` and `mypy` (CI checks all three).
 - Contracts are unchanged, or `docs/CONTRACTS.md` was updated in the same change.
 - Ported code carries the OpenAmika header and its tests.
