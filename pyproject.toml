@@ -1,0 +1,17 @@
+# Lint and type-check settings only (Umi isn't a package). CI runs both; see .github/workflows/ci.yml.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["reference", "models", "tools/llama.cpp", "frontend"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear: real mistakes, not style churn
+select = ["E", "F", "W", "B"]
+ignore = ["E501"]                       # long lines are the house style (tables, prompts, data)
+
+[tool.mypy]
+python_version = "3.12"
+files = ["backend/umi"]
+ignore_missing_imports = true          # the GPU libraries ship no type hints
+platform = "win32"                     # Umi runs on Windows (os.add_dll_directory etc.)

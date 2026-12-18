@@ -180,7 +180,7 @@ async def tell(talk: Talk) -> int:
 
 
 async def ask(talk: Talk) -> int:
-    used = recalled = invented = 0
+    recalled = 0
     firsts = []
     for text, words, should in ASK:
         print(f"\n> {text}")

@@ -113,9 +113,8 @@ class AvatarModel:
             return {}, {}
         if not isinstance(raw, dict):
             return {}, {}
-        config = raw.get("config") if isinstance(raw.get("config"), dict) else {}
-        banks = raw.get("banks") if isinstance(raw.get("banks"), dict) else {}
-        return config, banks
+        config, banks = raw.get("config"), raw.get("banks")
+        return (config if isinstance(config, dict) else {}), (banks if isinstance(banks, dict) else {})
 
     def banks_doc(self) -> dict:
         """The model's own ``banks.json``, then the card's banks file on top of it, key by key and field by

@@ -167,6 +167,13 @@ def create_app(settings: Settings | None = None, loader: Loader = load_engines) 
 
     @app.websocket("/ws")
     async def ws(socket: WebSocket) -> None:
+        # Contract section 3: a browser always sends Origin, so a page on any other site is refused
+        # here (CORS doesn't cover WebSockets). Scripts send none and may connect.
+        origin = socket.headers.get("origin")
+        if origin is not None and origin not in APP_ORIGINS:
+            log.warning("ws: refused a connection from origin %r", origin)
+            await socket.close(code=1008)
+            return
         await socket.accept()
         await ready.wait()
         lock = asyncio.Lock()

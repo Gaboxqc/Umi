@@ -150,8 +150,15 @@ rather than skipping; it may also hold a sentence's first chunk until it has abo
 | `GET /avatar` | `{"ok": true, "name", "model3_url", "config", "banks", "motions": [names], "expressions": [names]}` for the card's model (section 5), `banks` filled with the fallbacks of section 1; or `{"ok": false, "reason"}` when there is no model or it can't be read. The app then shows a plain face and the reason |
 | `GET /avatar/files/<path>` | A file of the model folder, never outside it (403). A `*.model3.json` without `Motions` / `Expressions` gets the folder's motion and expression files added, or pixi-live2d-display would ignore them |
 
-These answers allow the app's origins (`http://localhost:1420`, `http://tauri.localhost`,
-`tauri://localhost`) through CORS; the core listens on 127.0.0.1 only.
+These answers allow the app's origins (`http://localhost:1420`, `http://127.0.0.1:1420`,
+`http://tauri.localhost`, `https://tauri.localhost`, `tauri://localhost`) through CORS; the core listens on
+127.0.0.1 only.
+
+**Who may open `/ws` (since 2026-12-18).** CORS doesn't protect WebSockets, so the core checks the
+`Origin` header itself: a connection whose `Origin` is not one of the app's origins above is refused
+before it is accepted (HTTP 403, close code 1008). A connection with no `Origin` (the Python scripts
+in `tools/`) is allowed, since browsers always send one. Without this, any web page open on the PC could
+read her memories, make her forget or talk to her. No message changes, so the version stays v0.6.
 
 ### Client → core
 

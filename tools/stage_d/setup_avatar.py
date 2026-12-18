@@ -114,7 +114,7 @@ def shrink_textures(size: int) -> None:
     try:
         from PIL import Image
     except ImportError:
-        print(f"  !!  Pillow isn't installed: textures kept at full size (pip install pillow, then run again)")
+        print("  !!  Pillow isn't installed: textures kept at full size (pip install pillow, then run again)")
         return
     for png in sorted(TARGET.rglob("*.png")):
         with Image.open(png) as im:
