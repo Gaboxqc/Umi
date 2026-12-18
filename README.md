@@ -58,9 +58,10 @@ Umi is built in lettered stages, each with a gate that has to pass on the real P
 | B | Give her a voice (speech in and out, barge-in) | Passed 2026-11-29 |
 | C | Let her remember (memory, history, timers, forgetting) | Passed 2026-12-04 |
 | D | Give her a face (Live2D, emotions, lip sync) | Passed 2026-12-04 |
-| E | Let her live on the desktop (transparent window, tray, sleep and gaming modes, wake word, start with Windows) | In progress |
+| E | Let her live on the desktop (transparent window, tray, sleep and gaming modes, wake word, start with Windows) | Next, after the PC control version |
+| Next version | She runs your PC: open, close and switch apps, volume, mic mute, shutdown, pause while you game | In progress |
 
-See [`docs/STAGE_E_TASKS.md`](docs/STAGE_E_TASKS.md) for what is next and
+See [`docs/tasks.md`](docs/tasks.md) for the current work ([requirements](docs/requirements.md), [design](docs/design.md)) and
 [`docs/DECISIONS.md`](docs/DECISIONS.md) for how each stage went.
 
 ## Running it
@@ -109,7 +110,7 @@ cd frontend; npm test
 CI (GitHub Actions, Windows runners) runs ruff, mypy, pytest, the TypeScript build, vitest, `pip-audit`,
 `npm audit` and gitleaks on every push to `main` and every pull request. GPU checks stay manual on the PC.
 
-Ground rules for changes live in [`CLAUDE.md`](CLAUDE.md): everything stays local, all models must fit in
+Ground rules for changes live in [`AGENTS.md`](AGENTS.md): everything stays local, all models must fit in
 about 11 GB of VRAM together, and any change to emotions, the reply format, WebSocket messages or the
 character card updates [`docs/CONTRACTS.md`](docs/CONTRACTS.md) first.
 
