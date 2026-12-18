@@ -1,44 +1,17 @@
 # Umi: local AI companion (personal use)
 
-Umi is a fully offline anime AI companion for one Windows PC. She talks, listens, remembers,
-reacts with a Live2D avatar, and lives on the desktop. It is a new project started on 2026-11-28
-(FastAPI + WebSockets backend, React + Tauri frontend later) and ports selected parts of
-OpenAmika (MIT). Lessons from the earlier companion attempt are kept under "Known gotchas".
+@AGENTS.md
 
-- Full spec: `docs/BUILD_SPEC.md` (read the section you need; don't load all of it every time)
-- Contracts (source of truth for formats and messages): `docs/CONTRACTS.md`
-- Decisions log: `docs/DECISIONS.md`
+The rules, conventions and "never" list are in `AGENTS.md` (imported above). This file adds the repo map,
+every command and the known gotchas.
 
 ## Current stage
 
-**Stage E** (task list `docs/STAGE_E_TASKS.md`, a draft written without `docs/BUILD_SPEC.md`: review it against
-the spec once exported). Stage D (give her a face) passed on 2026-12-04: Live2D face with emotions, lip sync and
-states, 2.31 s voice-to-voice, 59 fps, her models 9.7 GB VRAM; Gabox rated it 4-5/5. Stage C (let her remember)
-passed on 2026-12-04, Stage B (give her a voice) on 2026-11-29 (voice 4/5), Stage A (prove the brain) on
-2026-11-28 with Qwen3.5-9B. See `docs/DECISIONS.md`.
-Update this line when a stage gate passes (A → B → C → D → E).
-
-Stages are lettered A–E. The earlier attempt's "Phases 1–12" are history; never mix the two.
-
-## Hard rules
-
-1. **Fully local.** No cloud model APIs, no API keys, no telemetry. Internet is allowed only to
-   download models, plus optional extras (weather, Google) that stay off by default.
-2. **Target PC:** NVIDIA 12 GB VRAM, 16 GB system RAM, Windows 11. All models loaded together must
-   fit in about 11 GB of VRAM. Don't move a model to the CPU without asking: system RAM is tight.
-3. **Python 3.12** for the backend. Not 3.13 (it broke Coqui TTS and pipwin before).
-4. **Contracts first.** If a change touches the emotion list, reply format, WebSocket events or the
-   character card, update `docs/CONTRACTS.md` first, then the code, in the same change.
-5. **OpenAmika is reference only.** It lives in `reference/OpenAmika/` (gitignored). Never import
-   from it. When porting, copy into `backend/` and start the file with:
-   `# Adapted from OpenAmika <original path> (MIT, (c) 2026 MekaHime Inc.)`
-   Bring the matching tests from `reference/OpenAmika/tests/` and keep `THIRD_PARTY_NOTICES.md` current.
-6. **No borrowed identities.** Never put Amika's or Hana's names, art or voice into Umi's code,
-   prompts or committed assets. A placeholder avatar may live in `avatar/placeholder/` (gitignored).
-7. **Prompts use `{{placeholders}}` filled with `str.replace`**, never `str.format()`: prompts
-   contain JSON-like braces.
-8. Models, binaries and results never go into git: `models/`, `tools/llama.cpp/`, `reference/`,
-   `avatar/placeholder/`, `tools/stage_a/results/`, `tools/stage_c/results/`. Her memory in `data/` stays local too.
+**Next version: she runs your PC** (app control and a game pause). Tasks in `docs/tasks.md`, spec in
+`docs/requirements.md` and `docs/design.md` (approved 2026-12-18; they replace the never-exported
+BUILD_SPEC.md). Earlier stages: A (brain) 2026-11-28, B (voice) 2026-11-29, C (memory) and D (face)
+2026-12-04; Stage E (desktop life) comes after this version, then the phone app. See `docs/DECISIONS.md`.
+Start each session by stating the next unchecked task in `docs/tasks.md`.
 
 ## Repo map
 
@@ -75,7 +48,7 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust); window, icons, permissions
-docs/                    BUILD_SPEC, CONTRACTS, DECISIONS, STAGE_*_TASKS
+docs/                    requirements, design, tasks (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
                          voice_client)
@@ -88,6 +61,7 @@ reference/OpenAmika/     Read-only clone of github.com/zeekk0/OpenAmika
 models/                  GGUF and other model files
 .github/workflows/ci.yml CI on every push to main and PR: ruff, mypy, pytest, tsc, vitest, pip/npm audit, gitleaks
 pyproject.toml           Lint and type-check settings only (Umi is not a package)
+AGENTS.md                Rules, conventions, never list (CLAUDE.md imports it)
 voice/refs/              Umi's reference clips, one per emotion and language (local, gitignored)
 voice/samples/           Listening samples from the check scripts (local, gitignored)
 ```
@@ -164,16 +138,6 @@ npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
 ```
 
-## Working style
-
-- Start each session by stating the current stage and the next unchecked task in its task file.
-- Do one task at a time. When a task's "done when" check passes, tick it in the task file.
-- Before changing code, read the relevant part of `docs/CONTRACTS.md` and the existing module.
-- When showing code in chat, show complete files rather than fragments.
-- Gabox writes in Spanish or English; answer in the language he used.
-- Windows paths and PowerShell commands.
-- Log any real decision (a model choice, a changed threshold, a dropped feature) in `docs/DECISIONS.md`.
-
 ## Known gotchas (from the earlier companion attempt)
 
 - `str.format()` breaks on JSON braces inside prompts: use `{{name}}` + `str.replace`.
@@ -189,10 +153,3 @@ npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
 - Qwen3-TTS samples, so a short line can occasionally run to `max_new_tokens`: always cap it by text length.
 - Qwen3.5 has a thinking mode: always send `chat_template_kwargs: {"enable_thinking": false}`
   for chat turns, and strip any `<think>...</think>` defensively.
-
-## Definition of done (any task)
-
-- Its "done when" check in the stage task file passes.
-- `python -m pytest backend\tests -q` passes, and so do `ruff check` and `mypy` (CI checks all three).
-- Contracts are unchanged, or `docs/CONTRACTS.md` was updated in the same change.
-- Ported code carries the OpenAmika header and its tests.

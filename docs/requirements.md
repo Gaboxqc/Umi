@@ -1,6 +1,6 @@
 # Umi requirements: next version ("she runs your PC")
 
-Status: draft for Gabox's approval (Phase 2, step 1). Replaces the missing `docs/BUILD_SPEC.md` for this
+Status: approved by Gabox on 2026-12-18 (Phase 2, step 1). Replaces the missing `docs/BUILD_SPEC.md` for this
 version. Formats and messages stay in `docs/CONTRACTS.md`; decisions in `docs/DECISIONS.md`.
 
 ## Problem

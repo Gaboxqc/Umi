@@ -1,6 +1,6 @@
 # Umi design: next version ("she runs your PC")
 
-Status: draft for Gabox's approval (Phase 2, step 2). Implements `docs/requirements.md` (A = commands,
+Status: approved by Gabox on 2026-12-18 (Phase 2, step 2). Implements `docs/requirements.md` (A = commands,
 G = game pause, E = E0 fix). Message formats land in `docs/CONTRACTS.md` (v0.7) with the code that uses them.
 
 ## Architecture

@@ -1,5 +1,7 @@
 # Umi tasks: next version ("she runs your PC")
 
+Status: approved by Gabox on 2026-12-18 (Phase 2, step 3).
+
 Implements `docs/requirements.md` with `docs/design.md`. Do the tasks in order, one PR each unless noted.
 Tick a box only when its "Done when" passes. Every task also needs CI green (pytest, ruff, mypy, tsc,
 vitest, audits, gitleaks) and `docs/CONTRACTS.md` updated in the same PR when a message or tool changes.
