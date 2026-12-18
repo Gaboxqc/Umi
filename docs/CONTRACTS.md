@@ -1,4 +1,4 @@
-# Umi contracts (v0.6)
+# Umi contracts (v0.7)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -222,7 +222,11 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    hint. The user message sent to the LLM gets `\n\n(Reply in Spanish.)` or `\n\n(Reply in English.)`
    appended, after any rule-5 interruption prefix. History stores the user's own words without the
    hint. (Without it the model locks into one language; Stage A, `docs/DECISIONS.md`. A Spanish-worded
-   hint was tried in Stage E0 and didn't help.)
+   hint was tried in Stage E0 and didn't help.) **Since v0.7:** when the hint names a language and her
+   first segment comes out clearly in the other one (the same word-list detector), that segment is
+   neither sent nor spoken: the core drops the request and sends the same one again, once, inside the same
+   `turn.begin` / `turn.end`. The second try stands whatever its language. Setting `turns.lang_retry`
+   (default on). Cost: the wait for her first sentence, about 1 reply in 100.
 8. **Memory block (since v0.5):** before each turn's request the core looks up the facts that fit the
    user's words (section 7) and puts them at the very start of the user message sent to the LLM, before
    any rule-5 prefix, so the order is: memory block, interruption prefix, the user's words, language
@@ -233,9 +237,11 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    A message that asks what she remembers ("What did I tell you about my job?", "¿Te acuerdas de…?";
    `asks_to_recall` in `backend/umi/turns.py`) also gets, at the end of the block (or alone),
    `(<user> is asking what you remember. If <user> told you, it is in your notes above or earlier in this
-   conversation: answer it. If it isn't there, you don't know it: say so honestly and ask. Never guess or
-   make it up.)` ("your notes above or" only when there is a block). Stage E0: she invented a job now and
-   then; the first wording, "answer only from your notes", made her forget things said a few turns before.
+   conversation: answer it. If it isn't there, you don't know it: say so honestly and ask. A note about
+   something else (a dog when asked about a cat) doesn't answer it. Never guess or make it up.)` ("your
+   notes above or" only when there is a block). Stage E0: she invented a job now and then; the first
+   wording, "answer only from your notes", made her forget things said a few turns before. The dog/cat
+   sentence (v0.7): asked her cat's name with only "a dog named Toby" in her notes, she said "Toby".
 9. **Time note (since v0.5):** the user message sent to the LLM also gets
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,

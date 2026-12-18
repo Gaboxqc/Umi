@@ -100,7 +100,7 @@ class VoiceSession:
         self.turns = TurnManager(engines.llm, engines.system_prompt, grammar=engines.grammar,
                                  max_tokens=settings.llm.max_tokens, emit=self._turn_event,
                                  on_segment=self._on_segment, on_metadata=self._on_metadata,
-                                 lang_hint=settings.turns.lang_hint,
+                                 lang_hint=settings.turns.lang_hint, lang_retry=settings.turns.lang_retry,
                                  split_sentences=settings.turns.split_sentences,
                                  recall=self._recall, user_name=settings.user_name, past=past,
                                  clock=datetime.now if settings.turns.time_note else None,

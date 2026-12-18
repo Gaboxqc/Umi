@@ -8,7 +8,7 @@ import pytest
 from umi.engines.llm import LLMError
 from umi.turns import (
     CANCELLED, DONE, INTERRUPTED, TurnManager, append_history, build_request, cut_after,
-    interruption_prefix, user_content, with_lang_hint,
+    interruption_prefix, user_content, with_lang_hint, wrong_language,
 )
 
 SYSTEM = "You are Umi."
@@ -225,6 +225,63 @@ def test_lang_hint_can_be_turned_off():
 
     run(go())
     assert h.llm.requests[0][-1]["content"] == "¿Qué tal tu día?"
+
+
+def test_wrong_language_first_sentence_is_dropped_and_tried_again_once():
+    h = Harness(R_EN, R_ES)   # a Spanish message: the first try starts in English
+
+    async def go():
+        await h.tm.user_text("¿Me prometes que nunca te vas a ir?")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert len(h.llm.requests) == 2
+    assert h.llm.requests[1] == h.llm.requests[0]                 # the same request again
+    assert h.spoken == ["¡Hola!", "¿Me extrañaste?"]               # nothing of the English try was sent
+    assert [e["text"] for e in h.of("reply.segment")] == h.spoken
+    assert h.of("turn.begin")[0]["turn_id"] == h.of("turn.end")[0]["turn_id"] and len(h.of("turn.begin")) == 1
+
+
+def test_wrong_language_retry_happens_only_once():
+    h = Harness(R_EN, R_EN)
+
+    async def go():
+        await h.tm.user_text("¿Me prometes que nunca te vas a ir?")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert len(h.llm.requests) == 2
+    assert h.spoken == ["Hey, good to see you!", "Did you miss me?"]   # the second try stands
+
+
+def test_no_retry_when_the_language_is_right_unclear_or_off():
+    unclear = '[happy]"Ne~!" [teasing]"Hmm."'
+    h = Harness(R_ES, unclear, R_EN)
+    off = Harness(R_EN, lang_retry=False)
+
+    async def go():
+        await h.tm.user_text("¿Qué tal tu día?")
+        await h.tm.wait_idle()
+        await h.finish_playback(h.tm.turns[-1])
+        await h.tm.user_text("¿Y mañana qué haces?")
+        await h.tm.wait_idle()
+        await h.finish_playback(h.tm.turns[-1])
+        await off.tm.user_text("¿Qué tal tu día?")
+        await off.tm.wait_idle()
+
+    run(go())
+    assert len(h.llm.requests) == 2 and len(off.llm.requests) == 1
+
+
+@pytest.mark.parametrize("text,lang,expected", [
+    ("Oh no, tomorrow is the big day and I can feel your anxiety", "es", True),
+    ("¡Claro que sí! Tu gato se llama Toby.", "en", True),
+    ("¡Hola! Estoy súper bien, ne~", "es", False),
+    ("Ne~!", "es", False),                       # can't tell: no retry
+    ("Oh no, tomorrow is the big day", None, False),
+])
+def test_wrong_language(text, lang, expected):
+    assert wrong_language(text, lang) is expected
 
 
 # --------------------------------------------------------------------------- rules 1-3: cancelling

@@ -50,7 +50,9 @@ from umi.reply_parser import (  # noqa: E402
 )
 from umi.memory import is_greeting, memory_block  # noqa: E402
 from umi.tools import keep_said_clock  # noqa: E402
-from umi.turns import LANG_HINTS, append_history, asks_to_recall, build_request, recall_note  # noqa: E402
+from umi.turns import (  # noqa: E402
+    LANG_HINTS, append_history, asks_to_recall, build_request, recall_note, wrong_language,
+)
 
 # Parser issues that are not format failures here: they are scored by their own checks
 # (emotions from the list, length).
@@ -297,12 +299,22 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
             payload["grammar"] = grammar
         reply = server.stream_chat(payload)
         check = check_reply(reply["text"], turn, now=now)
+        retried = False
+        if args.lang_retry and check["segments"] and wrong_language(check["segments"][0][1], lang):
+            # Rule 7 (v0.7), as the core does it: a first sentence in the other language is dropped and the
+            # reply starts again, once. The wait counts both tries up to the first sentence.
+            first_ttfs = reply["ttfs"] or 0.0
+            reply = server.stream_chat(payload)
+            if reply["ttfs"] is not None:
+                reply["ttfs"] += first_ttfs
+            check = check_reply(reply["text"], turn, now=now)
+            retried = True
         # History keeps the spoken segments in tagged form, no metadata (contract section 2).
         append_history(history, "user", turn["text"])
         append_history(history, "assistant", check["history"])
         row = {"scenario": scenario["id"], "run": run_idx, "turn": i, "user": turn["text"],
                "lang": turn.get("lang", "any"), "probe": turn.get("probe"), "lang_hint": hint,
-               "raw": reply["text"],
+               "raw": reply["text"], "lang_retried": retried,
                "ttft": reply["ttft"], "ttfs": reply["ttfs"], "total": reply["total"],
                "tok_per_s": reply["tok_per_s"], **check}
         results.append(row)
@@ -342,6 +354,7 @@ def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple
         "ttft_median": statistics.median(ttft) if ttft else None,
         "tok_per_s": statistics.mean(tps) if tps else None,
         "remember_lines": remembers,
+        "lang_retries": sum(bool(r.get("lang_retried")) for r in rows),
     }
     gates = [
         ("System prompt tokens", f"{prompt_tokens}{'' if tokens_exact else ' (estimate)'}",
@@ -396,6 +409,7 @@ def write_report(out_dir: Path, rows: list[dict], stats: dict, gates: list[tuple
         "",
         f"- Replies within length (<= {MAX_SEGMENTS} segments, <= {MAX_SPOKEN_WORDS} words): {pct(stats['length_ok'], stats['turns'])}",
         f"- `#remember` lines written: {stats['remember_lines']}",
+        f"- Replies started again for the wrong language (rule 7): {stats['lang_retries']}",
         "",
         "## Problems",
         "",
@@ -467,6 +481,9 @@ def main() -> int:
                     help="append the language hint ('(Responde en español. Reply in Spanish.)' / '(Reply in English.)') to each user message sent, "
                          "from the detected language, not stored in the history (contract turn rule 7). "
                          "On by default; --no-lang-hint reproduces runs from before contract v0.2")
+    ap.add_argument("--lang-retry", action=argparse.BooleanOptionalAction, default=True,
+                    help="start a reply again once when its first sentence is in the other language, as the "
+                         "core does (turn rule 7, contract v0.7); --no-lang-retry reproduces earlier runs")
     ap.add_argument("--scenarios", default="all", help="'all', 'smoke', or comma-separated ids")
     ap.add_argument("--scenario-file", default=str(HERE / "scenarios.json"))
     ap.add_argument("--runs", type=int, default=1)
