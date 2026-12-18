@@ -733,3 +733,25 @@ def test_the_time_note_goes_only_with_words_about_time():
     asks = build_request("sys", [], "What time is it?", "en", now=now)[-1]["content"]
     plain = build_request("sys", [], "Tell me about cats", "en", now=now)[-1]["content"]
     assert "(It is Friday 4 December 2026, 12:08.)" in asks and "It is Friday" not in plain
+
+
+def test_a_question_about_her_memory_gets_the_honesty_note():
+    from umi.turns import asks_to_recall
+    for text in ("What did I tell you about my job?", "Do you remember what my favorite band is?",
+                 "¿Te acuerdas de cómo se llama mi gato?", "¿Sabes cuál es mi comida favorita?",
+                 "What's my dog's name?"):
+        assert asks_to_recall(text), text
+    for text in ("Hola Umi", "I practiced for a whole hour today!", "Remember to drink water",
+                 "Mañana es el gran día, qué nervios."):
+        assert not asks_to_recall(text), text
+
+
+def test_the_honesty_note_reaches_the_request():
+    async def go():
+        h = Harness('[neutral]"No me lo has dicho, ¿cuál es?"')
+        await h.tm.user_text("¿Te acuerdas de cómo se llama mi gato?")
+        await h.tm.wait_idle()
+        return h
+    h = run(go())
+    sent = h.llm.requests[0][-1]["content"]
+    assert "is asking what you remember" in sent and sent.endswith("(Reply in Spanish.)")

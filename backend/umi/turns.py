@@ -110,6 +110,28 @@ def wants_time(content: str) -> bool:
     return _TIME_WORDS.search(content) is not None
 
 
+# Rule 8 (Stage E0): a question about what she remembers gets an honesty note. Asked "What did I tell you about my
+# job?" with nothing about a job in her notes, the 9B still answered "marketing" or "a construction site" now and then.
+_RECALL = re.compile(
+    r"\b(?:remember|recall|forgot|forget)\b.*\?|\bdo you know (?:my|what|where|when|who|how)\b"
+    r"|\bwhat did i (?:tell|say)|\bwhat(?:'s| is) my\b|\bdid i (?:tell|mention)|\bi told you\b"
+    r"|\b(?:te acuerdas|recuerdas|acuerdas|record[aá]s|te dije|sabes (?:c[oó]mo|cu[aá]l|qu[eé]|d[oó]nde|cu[aá]ndo|qui[eé]n)"
+    r"|c[oó]mo se llama mi|cu[aá]l es mi)\b", re.IGNORECASE)
+
+
+def asks_to_recall(text: str) -> bool:
+    """Rule 8: is the user asking whether she remembers something about them?"""
+    return _RECALL.search(text or "") is not None
+
+
+def recall_note(user_name: str, notes: bool = False) -> str:
+    """E0 run: "answer only from your notes" made her say "I don't remember" about things said a few turns
+    earlier, so the note points at both places and says to answer when it's there."""
+    where = "your notes above or earlier in this conversation" if notes else "earlier in this conversation"
+    return (f"({user_name} is asking what you remember. If {user_name} told you, it is in {where}: answer it. "
+            "If it isn't there, you don't know it: say so honestly and ask. Never guess or make it up.)")
+
+
 def with_memory(content: str, memory: str) -> str:
     """Rule 8: the memory block starts the user message."""
     return f"{memory}\n\n{content}" if memory else content
@@ -462,6 +484,8 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             memory = memory_block(turn.memory, self.user_name)
+        if asks_to_recall(turn.text):
+            memory = f"{memory}\n{recall_note(self.user_name, bool(memory))}".strip()
         messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)
