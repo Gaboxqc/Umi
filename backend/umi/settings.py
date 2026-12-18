@@ -44,6 +44,7 @@ class TurnSettings:
     speculative_pause_ms: int = 500
     commit_pause_ms: int = 900
     lang_hint: bool = True
+    lang_retry: bool = True            # rule 7: start again once if her first sentence is in the other language
     split_sentences: bool = False      # speak a segment sentence by sentence (contract section 2, B7)
     pause_for_voice_ms: int = 4000     # stop the LLM after the first segment, at most this long (B7; 0 = off)
     pause_until: str = "sentence"      # ...until the voice has made: "first_chunk" or the whole "sentence"

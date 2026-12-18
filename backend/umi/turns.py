@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
 from umi.engines.llm import LLMError
-from umi.language import LanguageTracker
+from umi.language import LANGS, LanguageTracker, detect_lang
 from umi.memory import memory_block
 from umi.reply_parser import Segment, ReplyParser
 
@@ -82,6 +82,15 @@ def with_lang_hint(content: str, lang: str | None) -> str:
     return f"{content}\n\n{hint}" if hint else content
 
 
+def wrong_language(text: str, lang: str | None) -> bool:
+    """Rule 7 (since v0.7): is this sentence clearly in the other language? In the Stage D/E0 persona runs
+    (891 replies) the first sentence caught 7 of the 8 wrong-language replies and flagged 1 right one."""
+    if lang not in LANGS:
+        return False
+    found = detect_lang(text)
+    return found in LANGS and found != lang
+
+
 def time_note(now: dt.datetime) -> str:
     """Rule 9: "(It is Sunday 29 November 2026, 14:03.)" (English names, like the rest of her notes)."""
     days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -108,6 +117,29 @@ def wants_time(content: str) -> bool:
     """Rule 9: does this user message get the time note? Only words about time or dates (her timer
     note says "timer", so it gets one too)."""
     return _TIME_WORDS.search(content) is not None
+
+
+# Rule 8 (Stage E0): a question about what she remembers gets an honesty note. Asked "What did I tell you about my
+# job?" with nothing about a job in her notes, the 9B still answered "marketing" or "a construction site" now and then.
+_RECALL = re.compile(
+    r"\b(?:remember|recall|forgot|forget)\b.*\?|\bdo you know (?:my|what|where|when|who|how)\b"
+    r"|\bwhat did i (?:tell|say)|\bwhat(?:'s| is) my\b|\bdid i (?:tell|mention)|\bi told you\b"
+    r"|\b(?:te acuerdas|recuerdas|acuerdas|record[aá]s|te dije|sabes (?:c[oó]mo|cu[aá]l|qu[eé]|d[oó]nde|cu[aá]ndo|qui[eé]n)"
+    r"|c[oó]mo se llama mi|cu[aá]l es mi)\b", re.IGNORECASE)
+
+
+def asks_to_recall(text: str) -> bool:
+    """Rule 8: is the user asking whether she remembers something about them?"""
+    return _RECALL.search(text or "") is not None
+
+
+def recall_note(user_name: str, notes: bool = False) -> str:
+    """E0 run: "answer only from your notes" made her say "I don't remember" about things said a few turns
+    earlier, so the note points at both places and says to answer when it's there."""
+    where = "your notes above or earlier in this conversation" if notes else "earlier in this conversation"
+    return (f"({user_name} is asking what you remember. If {user_name} told you, it is in {where}: answer it. "
+            "If it isn't there, you don't know it: say so honestly and ask. A note about something else "
+            "(a dog when asked about a cat) doesn't answer it. Never guess or make it up.)")
 
 
 def with_memory(content: str, memory: str) -> str:
@@ -249,7 +281,7 @@ class Turn:
 class TurnManager:
     def __init__(self, llm, system_prompt: str, *, grammar: str | None = None, max_tokens: int = 256,
                  emit: Emit, on_segment: OnSegment | None = None,
-                 on_metadata: OnMetadata | None = None, lang_hint: bool = True,
+                 on_metadata: OnMetadata | None = None, lang_hint: bool = True, lang_retry: bool = True,
                  split_sentences: bool = False, pause_for_voice_ms: int = 0,
                  recall: Recall | None = None, user_name: str = "Gabox",
                  past: list[dict] | None = None,
@@ -270,6 +302,7 @@ class TurnManager:
         self.past = [dict(m) for m in past or []]   # history from before this session (C5)
         self.clock = clock                  # rule 9; None = no time note
         self.lang_hint = lang_hint
+        self.lang_retry = lang_retry and lang_hint   # rule 7: one fresh try when she starts in the wrong language
         self.languages = LanguageTracker()
         self.turns: list[Turn] = []        # in order; cancelled voice turns are removed
         self._pending_interruption: str | None = None
@@ -462,6 +495,8 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             memory = memory_block(turn.memory, self.user_name)
+        if asks_to_recall(turn.text):
+            memory = f"{memory}\n{recall_note(self.user_name, bool(memory))}".strip()
         messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)
@@ -469,7 +504,17 @@ class TurnManager:
         await self._emit({"type": "turn.begin", "turn_id": turn.turn_id, "source": turn.source})
         try:
             pause = self.pause_for_voice_ms > 0
-            outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause)
+            check_lang = self.lang_retry
+            outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause,
+                                         check_lang=check_lang)
+            if outcome == "wrong_lang":
+                # Rule 7: her first sentence came out in the other language (about 1 reply in 100). Nothing of
+                # it was sent or spoken: start the reply again, once.
+                log.info("turn %s: first sentence in the wrong language, trying again: %r", turn.turn_id[:8],
+                         "".join(raw)[:160])
+                parser = ReplyParser(split_sentences=self.split_sentences)
+                raw = []
+                outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause)
             if outcome == "paused":
                 # The voice and the LLM share the GPU: her first audio comes ~2x sooner when the LLM
                 # isn't generating. Wait for it, then continue the same reply (assistant prefill).
@@ -507,9 +552,10 @@ class TurnManager:
             await self._send_end(turn, ERROR)
 
     async def _stream(self, turn: Turn, messages: list[dict], grammar: str | None, parser: ReplyParser,
-                      raw: list[str], *, pause_at_segment: bool) -> str:
-        """Feed one LLM request into the parser. Returns "done", "cancelled", or "paused" (the first
-        segment just closed and ``pause_at_segment`` asked to stop there; the request is closed)."""
+                      raw: list[str], *, pause_at_segment: bool, check_lang: bool = False) -> str:
+        """Feed one LLM request into the parser. Returns "done", "cancelled", "paused" (the first
+        segment just closed and ``pause_at_segment`` asked to stop there; the request is closed), or
+        "wrong_lang" (``check_lang`` and the first segment is in the other language; it was not sent)."""
         stop = asyncio.Event()                  # ends this request: turn cancelled, or the pause
         relay = asyncio.create_task(_relay(turn.cancel, stop))
         stream = self.llm.stream_chat(messages, grammar=grammar, max_tokens=self.max_tokens, cancel=stop)
@@ -520,6 +566,9 @@ class TurnManager:
                     for seg in parser.feed(piece):
                         if turn.cancel.is_set():
                             return "cancelled"
+                        if check_lang and not turn.segments and wrong_language(seg.text, turn.lang):
+                            stop.set()
+                            return "wrong_lang"
                         await self._segment(turn, seg)
                     if pause_at_segment and parser.segment_closed:
                         stop.set()
