@@ -9,7 +9,7 @@ Gabox approves this page.
 
 | # | Criterion | Evidence | Status |
 | --- | --- | --- | --- |
-| A1 | Each command works spoken and typed, ES and EN, 2 phrasings each | Typed: the reader tests (`test_commands.py`, `test_audio.py`), plus typed core checks on the PC for every command (T2-T5). Spoken: `tools/pc/spoken_commands_check.py`, 32 phrasings in her synthetic voice: **25/32** on 2026-12-19. 6 misses were Whisper mishearing short Spanish lines ("cierra Brave" → "Sierra Braille"). 1 was a clipped "silenci", which the reader now accepts | Typed PASS; spoken FAIL with her voice, OPEN with Gabox's voice |
+| A1 | Each command works spoken and typed, ES and EN, 2 phrasings each | Typed: the reader tests (`test_commands.py`, `test_audio.py`), plus typed core checks on the PC for every command (T2-T5). Spoken: `tools/pc/spoken_commands_check.py`, 32 phrasings in her synthetic voice: **25/32** on 2026-12-19. 6 misses were Whisper mishearing short Spanish lines ("cierra Brave" → "Sierra Braille"). 1 was a clipped "silenci", which the reader now accepts. Gabox chose to judge A1 on his own voice: `--recording` takes one recording of the 32 phrasings read in order | Typed PASS; spoken FAIL with her voice, OPEN with Gabox's voice |
 | A2 | Only the user's words in that turn trigger an action; never a proactive turn | Tests: word gates, `forbid_tool` persona probes, a mention runs nothing (`test_commands.py`), and the core ignores her tool lines once it read a command | PASS |
 | A3 | Acts at once on open, close (not launchers), switch, minimize all, close all, volume, mute | PC typed checks (T2-T5), persona `pc` scenario (`t4g` 42/42, `t5` 56/57) | PASS |
 | A4 | Asks first before shutdown and closing Steam/Epic; yes runs, anything else cancels | Tests (`test_confirm.py`); PC: shutdown, then "no", dropped it. Closing Steam asked first in all 3 `t4g`/`t5` runs | PASS |
@@ -36,7 +36,7 @@ Gabox approves this page.
 
 | # | Criterion | Evidence | Status |
 | --- | --- | --- | --- |
-| E1 | 3-run persona test: no invented memory, no wrong language | `t1b` 80/81 (T1); `t4g` no invented memory. **`t8` (2026-12-19): in run 2 she invented a favorite band ("The Weeknd") and called the dog Toby "tu gato"**; language 99.7% | FAIL in `t8` |
+| E1 | 3-run persona test: no invented memory, no wrong language | `t1b` 80/81 (T1); `t4g` no invented memory. **`t8` (2026-12-19): in run 2 she invented a favorite band ("The Weeknd") and called the dog Toby "tu gato"**; language 99.7%. Fix (contract v0.12): the honesty note names what was asked, says plainly when she has no notes, and names the reply language; rerun as `t8b` | FAIL in `t8`, OPEN for `t8b` |
 | E2 | "I have to wake up at 6" sets no timer; "despiértame a las 6" sets 06:00 | Tests (`test_tools.py`), persona tool probes | PASS |
 | E3 | Persona gate rule written down | DECISIONS: over 3 runs, at most 1 miss a run, none twice; T4 onward judged on the `pc` scenario (Gabox's choice) | PASS |
 
