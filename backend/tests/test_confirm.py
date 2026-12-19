@@ -132,10 +132,11 @@ def test_her_yes_reply_cant_ask_again():
     assert d.shutdowns == [30] and c.session._pending is None
 
 
-def test_if_she_didnt_ask_the_core_makes_her():
-    c, d = talk(['[happy]"¡Apagando!"\n#tool: shutdown', '[worried]"¿Seguro?"'], "Umi, apaga la compu")
+def test_the_core_tells_her_to_ask_before_she_answers():
+    c, d = talk(['[worried]"¿Seguro?"'], "Umi, apaga la compu")
     assert d.shutdowns == []
-    assert last_user(c).startswith("(Nothing has happened yet: to turn off the PC you need a yes first.")
+    assert last_user(c).startswith("Umi, apaga la compu\n(Nothing has happened yet: to turn off the PC you need a yes")
+    assert [b["source"] for b in c.of("turn.begin")] == ["text"]          # no second turn to make her ask
 
 
 def test_the_words_alone_set_it_up_without_her_line():
@@ -199,9 +200,9 @@ def test_a_line_on_a_yes_needs_the_ask_one_turn_before():
     assert d.shutdowns == []
 
 
-def test_a_late_close_line_needs_her_question():
-    c, d = talk(['[happy]"Mmm."', '[happy]"Lo cierro."\n#tool: close Steam'], "cierra Steam", "sí")
-    assert "closed" not in d.__dict__
+def test_a_held_close_runs_on_a_yes_even_if_her_reply_missed_the_question():
+    c, d = talk(['[happy]"Mmm."', '[happy]"¡Listo!"'], "cierra Steam", "sí")
+    assert d.closed == [STEAM]
 
 
 def test_closing_steam_with_the_line_on_the_yes():

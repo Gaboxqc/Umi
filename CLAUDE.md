@@ -36,6 +36,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/tools.py        Her local tools: #tool: timer / forget / open / close / switch / minimize_all / close_all / shutdown (section 8)
   umi/apps.py         The Start menu's apps (Get-StartApps, cached) and finding one by the name said (T2, D3)
   umi/pc.py           Her hands on the PC: open, switch, close apps; minimize all, close all, shutdown (ctypes; T2-T4)
+  umi/commands.py     Reads PC commands from the user's words before she answers (open, close, switch, all, shutdown)
   umi/confirm.py      Actions that wait for a yes (shutdown, closing Steam/Epic): yes/cancel words, notes (T4, D2)
   umi/avatar.py       Her Live2D model for the app: GET /avatar, model files, banks with fallbacks (Stage D)
   umi/prompt.py       Card + template -> system prompt

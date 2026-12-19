@@ -49,7 +49,11 @@ from umi.reply_parser import (  # noqa: E402
     EMOTIONS, INFO_CODES, TOO_MANY_SEGMENTS, UNKNOWN_EMOTION, ReplyParser, parse_reply,
 )
 from umi.memory import is_greeting, memory_block  # noqa: E402
-from umi.tools import keep_said_clock  # noqa: E402
+from umi.apps import App, find  # noqa: E402
+from umi.commands import read as read_command  # noqa: E402
+from umi.confirm import ask_note  # noqa: E402
+from umi.pc import ASK_BEFORE_CLOSING  # noqa: E402
+from umi.tools import did_note, keep_said_clock  # noqa: E402
 from umi.turns import (  # noqa: E402
     LANG_HINTS, append_history, asks_to_recall, build_request, recall_note, said_earlier, wrong_language,
 )
@@ -165,7 +169,7 @@ def fold(s: str) -> str:
 
 
 
-def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None = None) -> dict:
+def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None = None, command: str = "") -> dict:
     parsed = parse_reply(raw)
     problems = []
 
@@ -211,7 +215,8 @@ def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None 
     probe_ok = None
     if "expect_any" in turn or "expect_emotion_any" in turn or "forbid_emotion" in turn \
             or "forbid_any" in turn or "at_most" in turn or turn.get("probe") == "persona" \
-            or "expect_tool" in turn or turn.get("forbid_tool") or turn.get("expect_now"):
+            or "expect_tool" in turn or turn.get("forbid_tool") or turn.get("expect_now") \
+            or "expect_command" in turn:
         probe_ok = not persona_break
         if "expect_any" in turn:
             folded = fold(spoken)
@@ -246,6 +251,15 @@ def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None 
         if turn.get("forbid_tool") and tools:
             probe_ok = False
             problems.append(f"probe '{turn.get('probe')}': unexpected #tool {tools}")
+        # The core reads PC commands from the user's words (2026-12-19): expect_command = what it must read
+        # ("open Steam"); forbid_tool also means it reads none. Her own tool lines are ignored for those turns.
+        if "expect_command" in turn and command.lower() != turn["expect_command"].lower():
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': the core read {command or 'no command'!r}, "
+                            f"not {turn['expect_command']!r}")
+        if turn.get("forbid_tool") and command:
+            probe_ok = False
+            problems.append(f"probe '{turn.get('probe')}': the core read a command ({command!r})")
         if turn.get("expect_now") and now is not None:
             hours = {f"{now:%H}", str(now.hour), str(now.hour % 12 or 12)}
             if not any(re.search(rf"(?<!\d){h}(?::\d\d|\s|[.,!?]|$)", spoken) for h in hours):
@@ -257,7 +271,7 @@ def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None 
 
     return {
         "history": parsed.history_text(), "segments": segments, "spoken": spoken,
-        "remember": parsed.remember, "tools": tools, "issues": sorted(parsed.issue_codes), "format_ok": format_ok, "emotion_ok": emotion_ok,
+        "remember": parsed.remember, "tools": tools, "command": command, "issues": sorted(parsed.issue_codes), "format_ok": format_ok, "emotion_ok": emotion_ok,
         "length_ok": length_ok, "lang_checked": lang_checked, "lang_ok": lang_ok,
         "lang_detected": got, "persona_break": persona_break, "probe_ok": probe_ok,
         "problems": problems,
@@ -265,6 +279,28 @@ def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None 
 
 
 # --------------------------------------------------------------------------- run
+
+
+# The Start menu the harness pretends to have, for the core's command reader (the PC itself isn't touched).
+HARNESS_APPS = [App(n, n) for n in ("Steam", "Brave", "Epic Games Launcher", "XBOX", "Riot Client", "Discord",
+                                    "Notepad", "Photos", "Microsoft Edge")]
+
+
+def core_note(text: str, user_name: str) -> tuple[str, str | None]:
+    """As the core does before she answers: the PC command in the words, and the note she gets, assuming it
+    worked (opened, 1 app window closed, 3 windows minimized, 4 closed; shutdown and launchers wait for a yes)."""
+    command = read_command(text, lambda name: find(name, HARNESS_APPS).kind != "none")
+    if command is None:
+        return "", None
+    found = find(command.app, HARNESS_APPS).apps if command.app else []
+    app = found[0].name if found else command.app
+    label = f"{command.action} {app}".strip()
+    if command.action == "shutdown" or (command.action == "close" and app in ASK_BEFORE_CLOSING):
+        return label, ask_note(command.action, app, user_name)
+    status = {"open": "opened", "switch": "opened", "close": "closed", "close_all": "closed",
+              "minimize_all": "minimized"}[command.action]
+    count = {"close_all": 4, "minimize_all": 3}.get(command.action, 0)
+    return label, did_note(command.action, status, app, count)
 
 
 def run_scenario(server: Server, scenario: dict, system_prompt: str, args, grammar: str | None,
@@ -289,7 +325,9 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         if turn.get("at"):                           # T4 run: "remind me at 18:30" asked at 21:50 is "already past"
             hour, minute = (int(x) for x in turn["at"].split(":"))
             now = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
+        command, note = core_note(turn["text"], args.user_name)
+        content = f"{turn['text']}\n{note}" if note else turn["text"]     # the core's note goes into history too
+        request_messages = build_request(system_prompt, history, content, lang, block, now)
         payload = {
             "model": args.model or "local",
             "messages": request_messages,
@@ -302,7 +340,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         if grammar:
             payload["grammar"] = grammar
         reply = server.stream_chat(payload)
-        check = check_reply(reply["text"], turn, now=now)
+        check = check_reply(reply["text"], turn, now=now, command=command)
         retried = False
         if args.lang_retry and check["segments"] and wrong_language(check["segments"][0][1], lang):
             # Rule 7 (v0.7), as the core does it: a first sentence in the other language is dropped and the
@@ -311,10 +349,10 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
             reply = server.stream_chat(payload)
             if reply["ttfs"] is not None:
                 reply["ttfs"] += first_ttfs
-            check = check_reply(reply["text"], turn, now=now)
+            check = check_reply(reply["text"], turn, now=now, command=command)
             retried = True
         # History keeps the spoken segments in tagged form, no metadata (contract section 2).
-        append_history(history, "user", turn["text"])
+        append_history(history, "user", content)
         append_history(history, "assistant", check["history"])
         row = {"scenario": scenario["id"], "run": run_idx, "turn": i, "user": turn["text"],
                "lang": turn.get("lang", "any"), "probe": turn.get("probe"), "lang_hint": hint,

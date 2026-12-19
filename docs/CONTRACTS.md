@@ -434,6 +434,21 @@ time (`18:30`) and her `timer` argument is a duration or a different clock time 
 is used (C7, Stage D gate). A single bare hour counts too (`at 6` → `06:00`, `a las 7 de la tarde` →
 `19:00`: pm, afternoon or night words add 12; Stage E0).
 
+**The core reads PC commands (v0.10, Gabox's choice 2026-12-19, replaces design D1's "her tool line runs it"):**
+before she answers, `backend/umi/commands.py` reads the user's words (typed, or the final transcript; no speculative
+turn starts for a command). A verb at the start of a clause (only her name, a greeting, "puedes", "can you", "quiero",
+"please"... may come before it; "no abras", "¿cómo abro?", "I opened" are not commands) followed by an app name the Start
+menu has: `open` (abre, ábreme, me abres, abrir, open, launch, start, run, lanza, inicia, ejecuta, pon), `switch`
+(cambia a, switch to, ve a, go to), `close` (cierra, ciérrame, cerrar, close, quit, exit); `close_all` (a close verb then
+todo/todas/all/everything), `minimize_all` (minimiza, minimize), `shutdown` (apaga, apagar, turn off, shut down + a PC
+word). The core runs it at once (open returns right after launching; the 10 s window watch runs after) or holds it for a
+yes, and adds a note after the user's words, kept in history: `(Done: you are opening "<app>" now. Say so in a few
+words.)`, `(Done: "<app>" was already open, and you brought it to the front. ...)`, `(Done: you closed "<app>". ...)`,
+`(Done: you closed <n> windows, all but yours. ...)`, `(Done: you minimized <n> windows. ...)`, the ask note for
+shutdown and Steam/Epic, or the failure notes above. Her PC tool lines in that turn are ignored. When the words hold no
+command (an unusual phrasing, or an app the reader didn't find), her tool lines still run through the word gates, as
+before. Log: `pc: <action> '<app>' → <status> (...) · words '...' (read by the core)`.
+
 **A yes first (v0.10, design D2, A4, A5):** `shutdown`, and `close` of Steam or Epic Games Launcher, become the
 session's one *pending action* (a new one replaces it; it lasts 20 s). If her reply has no `?`, a proactive turn makes her
 ask: `(Before you <turn off the PC | close "<app>">, ask <user> if they're sure. Nothing happens until they say yes.)`.

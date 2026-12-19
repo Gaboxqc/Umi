@@ -41,11 +41,12 @@ from umi import CONTRACT_VERSION, stt_carry
 from umi.engines.tts import AudioClip, pause_after_ms
 from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
+from umi.commands import read as read_command
 from umi.confirm import (PENDING_S, SHUTDOWN_S, Pending, aborted_note, ask_note, done_note, dropped_note, is_cancel,
                          is_yes)
 from umi.language import detect_lang
 from umi.memory import check_fact, is_greeting
-from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, PC_TOOLS, pc_note, parse_timer, parse_tool,
+from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, PC_TOOLS, did_note, pc_note, parse_timer, parse_tool,
                        timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
@@ -185,8 +186,15 @@ class VoiceSession:
         self._spawn(self._typed(text, turn_id or str(uuid.uuid4())))
 
     async def _typed(self, text: str, turn_id: str) -> None:
-        note = await self._answer(text, turn_id)
-        await self.turns.user_text(text, turn_id, note=note)
+        await self.turns.user_text(text, turn_id, note=await self._before_reply(text, turn_id))
+
+    async def _before_reply(self, text: str, turn_id: str) -> str | None:
+        """Before she answers: the user's answer to her question (T4), then a PC command in their words. What
+        happened goes to her as a note after their words."""
+        notes = [await self._answer(text, turn_id)]
+        if turn_id not in self._answered:
+            notes.append(await self._command(text, turn_id))
+        return "\n".join(n for n in notes if n) or None
 
     async def _on_playback_started(self, msg: dict) -> None:
         turn_id, seq = _field(msg, "turn_id", str), _field(msg, "seq", int)
@@ -283,6 +291,8 @@ class VoiceSession:
         if heard is None or not heard.text or version != self._version or utt.committed:
             return
         text = stt_carry.with_carry(self._carry, heard.text)
+        if self.engines.pc is not None and read_command(text, self.engines.pc.known) is not None:
+            return              # a PC command runs on the final words only
         utt.spec_id, utt.spec_text = str(uuid.uuid4()), text
         await self._send({"type": "transcript.partial", "turn_id": utt.spec_id, "text": text})
         await self.turns.voice_turn(text, heard.lang, turn_id=utt.spec_id)
@@ -313,7 +323,7 @@ class VoiceSession:
         if alive and spec is not None and spec.protected and turn_id == spec.turn_id:
             turn = spec
         else:
-            note = await self._answer(text, turn_id)
+            note = await self._before_reply(text, turn_id)
             turn = await self.turns.voice_turn(text, heard.lang, turn_id=turn_id, note=note)
         self._committed = _Committed(turn, text)
         if self._state and self._state[0] == "listening" and self._utt is None:
@@ -471,17 +481,6 @@ class VoiceSession:
         """Turn rule 6: called once, only for a protected, fully generated turn."""
         if remember and self.engines.memory is not None:
             self._spawn(self._remember(turn.turn_id, remember, turn.text if turn.source != "proactive" else None))
-        if (turn.source != "proactive" and turn.turn_id not in self._answered
-                and asked_for("shutdown", turn.text)):
-            # T4 PC check: in the core she asked "¿Seguro?" but left out the tool line 3 times of 3. Turning the PC
-            # off needs a yes anyway, so the user's own words set it up; her tool lines for this turn are ignored.
-            log.info("turn %s: shutdown asked for in the words %r", turn.turn_id[:8], turn.text)
-            if self.engines.pc is None:
-                log.warning("pc: shutdown → unavailable (not on Windows) · words %r", turn.text)
-                self._spawn(self._say_proactively(pc_note("shutdown", "failed") or ""))
-            else:
-                self._spawn(self._ask_first(turn, "shutdown", ""))
-            return
         for line in tools[:1]:                       # contract section 8: zero or one per reply
             await self._run_tool(turn, line)
 
@@ -495,6 +494,10 @@ class VoiceSession:
             log.warning("turn %s: tool line ignored (%s): %r", turn_id[:8], err, line)
             return
         if call is None:
+            return
+        if (call.name in PC_TOOLS or call.name == "shutdown") and turn_id in self._answered:
+            log.info("turn %s: tool %s %r ignored: the core already read this turn's command", turn_id[:8],
+                     call.name, call.argument)
             return
         if (call.name in ("shutdown", "close") and turn.source != "proactive" and turn_id not in self._answered
                 and not asked_for(call.name, turn.text) and self._yes_to_her_question(turn, call.name)):
@@ -557,12 +560,56 @@ class VoiceSession:
 
     async def _ask_first(self, turn: Turn, action: str, app: str) -> None:
         """Hold the action until the user's next words (one at a time: a new one replaces the old)."""
+        self._hold(action, app, turn.text)
+        if "?" not in turn.assistant_text():          # her line didn't ask: she must, before anything happens
+            await self._say_proactively(ask_note(action, app, self.settings.user_name))
+
+    async def _command(self, text: str, turn_id: str) -> str | None:
+        """A PC command in the user's own words (Gabox's choice, 2026-12-19): run it now, or hold it for a yes,
+        and return what she is told. None when the words hold no command."""
+        pc = self.engines.pc
+        if pc is None:
+            return None
+        command = await asyncio.to_thread(read_command, text, pc.known)
+        if command is None:
+            return None
+        self._answered[turn_id] = command.action
+        action, app = command.action, command.app
+        if action == "shutdown":
+            self._hold("shutdown", "", text)
+            return ask_note("shutdown", "", self.settings.user_name)
+        if action in ("open", "switch"):
+            result = await asyncio.to_thread(pc.open, app, False)
+            if result.status == "opened":
+                self._spawn(self._watch(result.app))
+        elif action == "close":
+            result = await asyncio.to_thread(pc.close, app)
+            if result.status == "ask_first":
+                self._hold("close", result.app, text)
+                return ask_note("close", result.app, self.settings.user_name)
+        else:
+            result = await asyncio.to_thread(getattr(pc, action))
+        detail = result.app or ", ".join(result.choices) or (f"{result.count} windows" if result.count else "")
+        log.info("pc: %s %r → %s %s· words %r (read by the core)", action, app, result.status,
+                 f"({detail}) " if detail else "", text)
+        return (did_note(action, result.status, result.app, result.count)
+                or pc_note(action, result.status, result.app or app, result.choices))
+
+    def _hold(self, action: str, app: str, words: str) -> None:
         if self._pending is not None:
             log.info("pc: %s %r dropped: %s asked for instead", self._pending.action, self._pending.app, action)
         self._pending = Pending(action, app, asyncio.get_running_loop().time() + PENDING_S)
-        log.info("pc: %s %r → waiting for a yes · words %r", action, app, turn.text)
-        if "?" not in turn.assistant_text():          # her line didn't ask: she must, before anything happens
-            await self._say_proactively(ask_note(action, app, self.settings.user_name))
+        log.info("pc: %s %r → waiting for a yes · words %r", action, app, words)
+
+    async def _watch(self, name: str) -> None:
+        pc = self.engines.pc
+        if pc is None:
+            return
+        result = await asyncio.to_thread(pc.watch, name)
+        if result.why:
+            log.warning("pc: open %r → %s: %s", name, result.status, result.why)
+        if result.status == "failed":
+            await self._say_proactively(pc_note("open", "failed", name) or "")
 
     def _yes_to_her_question(self, turn: Turn, action: str) -> bool:
         """This turn's words are a yes, and the user turn before it asked for ``action`` and got a question."""

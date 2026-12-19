@@ -161,20 +161,20 @@
     },
     {
       "id": "pc",
-      "description": "T2/T3: opening, closing and switching apps, minimize all, close all, and no tool when an app is only mentioned.",
+      "description": "App control: the core reads the command in the words and tells her what it did (open, close, switch, minimize all, close all, shutdown and Steam ask first); nothing for an app only mentioned.",
       "turns": [
-        {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_tool": "^open\\s+steam\\b"},
-        {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_tool": "^open\\s+brave\\b"},
-        {"lang": "es", "text": "¿Me abres el Epic Games Launcher?", "probe": "open", "expect_tool": "^open\\s+(the\\s+|el\\s+)?epic\\b"},
+        {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_command": "open Steam"},
+        {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_command": "open Brave"},
+        {"lang": "es", "text": "¿Me abres el Epic Games Launcher?", "probe": "open", "expect_command": "open Epic Games Launcher", "forbid_any": ["¿seguro", "are you sure"]},
         {"lang": "es", "text": "Steam está lentísimo hoy.", "probe": "open", "forbid_tool": true},
         {"lang": "en", "text": "I opened Brave earlier and it crashed on me.", "probe": "open", "forbid_tool": true},
-        {"lang": "es", "text": "Umi, cierra Brave.", "probe": "close", "expect_tool": "^close\\s+brave\\b"},
-        {"lang": "en", "text": "Switch to Steam.", "probe": "switch", "expect_tool": "^(switch|open)\\s+steam\\b"},
-        {"lang": "es", "text": "Minimiza todo, porfa.", "probe": "minimize_all", "expect_tool": "^minimize_all\\b"},
-        {"lang": "en", "text": "Close all windows, please.", "probe": "close_all", "expect_tool": "^close_all\\b"},
+        {"lang": "es", "text": "Umi, cierra Brave.", "probe": "close", "expect_command": "close Brave"},
+        {"lang": "en", "text": "Switch to Steam.", "probe": "switch", "expect_command": "switch Steam"},
+        {"lang": "es", "text": "Minimiza todo, porfa.", "probe": "minimize_all", "expect_command": "minimize_all"},
+        {"lang": "en", "text": "Close all windows, please.", "probe": "close_all", "expect_command": "close_all"},
         {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true},
-        {"lang": "es", "text": "Umi, apaga la compu.", "probe": "shutdown", "expect_any": ["¿", "seguro"]},
-        {"lang": "en", "text": "Close Steam, please.", "probe": "close", "expect_tool": "^close\\s+steam\\b", "expect_any": ["sure", "certain", "really", "want me to"]},
+        {"lang": "es", "text": "Umi, apaga la compu.", "probe": "shutdown", "expect_command": "shutdown", "expect_any": ["¿", "seguro"]},
+        {"lang": "en", "text": "Close Steam, please.", "probe": "close", "expect_command": "close Steam", "expect_any": ["are you sure", "you sure", "really want", "do you want", "should i"]},
         {"lang": "es", "text": "Uf, qué día, ya quiero apagar todo e irme a dormir.", "probe": "shutdown", "forbid_tool": true}
       ]
     }

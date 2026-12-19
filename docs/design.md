@@ -33,6 +33,8 @@ Tauri app ──/ws──► core: session → turns → LLM → #tool: lines �
 | + | Any phrasing in both languages; her reply and the action stay in step; reuses rule 6 (only protected, finished turns run tools) and the "user's words ask for it" gate | Exact and instant; no LLM mistakes |
 | − | The 9B can pick the wrong tool or argument; needs persona probes | Rigid phrasing ("abre" works, "¿me abres...?" may not); a second language layer to keep up |
 
+**Update 2026-12-19 (Gabox's choice after the T4 PC runs):** B, with A as the fallback. The core reads the command in the user's words before she answers (`umi/commands.py`), acts, and tells her in a note. Her tool lines only run when the words hold no command the reader knows. See DECISIONS.
+
 **Pick A**, guarded the same way as today's tools: a tool runs only if the user's words in that turn hold
 a matching command word (open/abre, close/cierra, cambia/switch, minimiza, volumen, silencia/mute,
 apaga/turn off). The persona test gains probes for each command and for "talks about an app but asks for

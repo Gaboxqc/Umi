@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Callable, Protocol
 
-from umi.apps import App, AppIndex, words
+from umi.apps import App, AppIndex, find, words
 
 log = logging.getLogger("umi.pc")
 
@@ -119,8 +119,17 @@ class PC:
             return Result(SEVERAL, choices=[app.name for app in found.apps])
         return found.apps[0]
 
-    def open(self, said: str) -> Result:
-        """Open the app the user named, or bring it to the front if it is already running (A6, A7)."""
+    def known(self, name: str) -> bool:
+        """Is ``name`` an app in the Start menu? (the cached list, never reloaded: commands.read asks often)"""
+        try:
+            return find(name, self.index.apps()).kind != "none"
+        except Exception:  # noqa: BLE001 - no list: no command; she still answers
+            return False
+
+    def open(self, said: str, watch: bool = True) -> Result:
+        """Open the app the user named, or bring it to the front if it is already running (A6, A7). With
+        ``watch=False`` it returns right after launching; call ``watch`` afterwards (the core reads commands
+        before she answers, and she shouldn't wait 10 s for a window)."""
         app = self._find(said)
         if isinstance(app, Result):
             return app
@@ -129,14 +138,27 @@ class PC:
             if running is not None and self.desktop.focus(running):
                 return Result(SWITCHED, app.name)
             self.desktop.launch(app.app_id)
-            if self.wait_s > 0 and not self._shows_up(app):
-                # T2 PC check: once, Brave never started and nothing said why. One more try, then say so in the log.
+        except Exception as err:  # noqa: BLE001 - Windows said no: she says so, the conversation goes on
+            log.exception("pc: opening %r failed", app.name)
+            return Result(FAILED, app.name, why=str(err))
+        if watch:
+            return self.watch(app.name)
+        return Result(OPENED, app.name)
+
+    def watch(self, name: str) -> Result:
+        """After a launch: wait for the app's window, launch once more if none shows up (T2 PC check: once,
+        Brave never started and nothing said why)."""
+        app = self._find(name)
+        if isinstance(app, Result) or self.wait_s <= 0:
+            return Result(OPENED, name)
+        try:
+            if not self._shows_up(app):
                 log.warning("pc: %r showed no window in %.0f s, launching it again", app.name, self.wait_s)
                 self.desktop.launch(app.app_id)
                 if not self._shows_up(app):
                     return Result(OPENED, app.name, why="no window yet after two launches")
-        except Exception as err:  # noqa: BLE001 - Windows said no: she says so, the conversation goes on
-            log.exception("pc: opening %r failed", app.name)
+        except Exception as err:  # noqa: BLE001
+            log.exception("pc: watching %r failed", app.name)
             return Result(FAILED, app.name, why=str(err))
         return Result(OPENED, app.name)
 

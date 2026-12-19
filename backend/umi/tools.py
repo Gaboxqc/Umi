@@ -179,6 +179,21 @@ def pc_note(action: str, status: str, said: str = "", choices: list[str] | None 
     return None
 
 
+def did_note(action: str, status: str, app: str = "", count: int = 0) -> str | None:
+    """The core read a command and ran it before she answers: what she is told it did (None: use ``pc_note``)."""
+    if status == "opened":
+        return f'(Done: you are opening "{app}" now. Say so in a few words.)'
+    if status == "switched":
+        return f'(Done: "{app}" was already open, and you brought it to the front. Say so in a few words.)'
+    if status == "closed" and action == "close":
+        return f'(Done: you closed "{app}". Say so in a few words.)'
+    if status == "closed":
+        return f"(Done: you closed {count} windows, all but yours. Say so in a few words.)"
+    if status == "minimized":
+        return f"(Done: you minimized {count} windows. Say so in a few words.)"
+    return None
+
+
 def open_note(status: str, said: str, choices: list[str] | None = None) -> str | None:
     return pc_note("open", status, said, choices)
 
