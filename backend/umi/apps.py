@@ -27,8 +27,10 @@ _NOISE = {"launcher", "app", "aplicacion", "the", "el", "la", "los", "las", "de"
 _SKIP = re.compile(r"\b(uninstall|desinstalar|readme|release notes|help|ayuda|manual|website)\b", re.I)
 _WORD = re.compile(r"[a-z0-9]+")
 # Fixed command: no user text ever reaches it (AGENTS.md: never pass user words to a shell).
+# UTF-8 output: Windows PowerShell otherwise writes in the console's code page, and a name like "Música" broke
+# the read on Gabox's PC (T2 PC check: 0 apps).
 GET_START_APPS = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                  "Get-StartApps | ConvertTo-Json -Compress"]
+                  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"]
 
 
 @dataclass(frozen=True)
@@ -93,9 +95,16 @@ def parse_start_apps(text: str) -> list[App]:
 def load_start_apps() -> list[App]:
     """The Start menu's apps (Windows only; about 1 s)."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    done = subprocess.run(GET_START_APPS, capture_output=True, text=True, encoding="utf-8", timeout=20,
-                          creationflags=flags, check=True)
-    return parse_start_apps(done.stdout)
+    done = subprocess.run(GET_START_APPS, capture_output=True, timeout=20, creationflags=flags, check=True)
+    apps = parse_start_apps(decode_output(done.stdout))
+    if not apps:                        # the Start menu is never empty: say so instead of "not found"
+        raise RuntimeError("Get-StartApps returned no apps")
+    return apps
+
+
+def decode_output(raw: bytes) -> str:
+    """PowerShell's output as text: UTF-8, its byte-order mark dropped, any bad byte replaced (never raises)."""
+    return raw.decode("utf-8-sig", errors="replace")
 
 
 class AppIndex:

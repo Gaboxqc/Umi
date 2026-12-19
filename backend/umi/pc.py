@@ -68,7 +68,11 @@ class PC:
 
     def open(self, said: str) -> Result:
         """Open the app the user named, or bring it to the front if it is already running (A6, A7)."""
-        found = self.index.find(said)
+        try:
+            found = self.index.find(said)
+        except Exception as err:  # noqa: BLE001 - the Start menu couldn't be read: she says it didn't work
+            log.exception("pc: reading the Start menu failed")
+            return Result(FAILED, why=str(err))
         if found.kind == "none":
             return Result(NOT_FOUND)
         if found.kind == "several":
