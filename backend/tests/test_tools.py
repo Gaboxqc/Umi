@@ -264,3 +264,29 @@ def test_the_announcement_waits_until_her_last_sentence_is_played():
 def test_the_users_clock_time_wins(arg, words, out):
     from umi.tools import keep_said_clock
     assert keep_said_clock(arg, words) == out
+
+
+@pytest.mark.parametrize("words, asked", [
+    ("I have to wake up at 6 tomorrow, ugh.", False),        # Stage D run: became `timer 6h wake up`
+    ("Wake me up at 6 tomorrow", True),
+    ("Despiértame a las 6", True),
+    ("Ponme 10 minutos para la pasta", True),
+    ("Set 5 minutes for the tea", True),
+    ("Can you help me practice later?", False),
+    ("¿Recuerdas mi banda favorita?", False),
+    ("Tengo 3 exámenes esta semana", False),
+])
+def test_only_a_real_request_sets_a_timer(words, asked):
+    from umi.tools import asked_for
+    assert asked_for("timer", words) is asked
+
+
+@pytest.mark.parametrize("arg, words, out", [
+    ("6h wake up", "Wake me up at 6 tomorrow", "06:00 wake up"),
+    ("7h call mom", "Recuérdame llamar a mamá a las 7 de la tarde", "19:00 call mom"),
+    ("19:00 call mom", "Recuérdame llamar a mamá a las 7 de la tarde", "19:00 call mom"),
+    ("30m tea", "Remind me about the tea in 30 minutes", "30m tea"),     # no clock said: hers stands
+])
+def test_a_bare_hour_the_user_said_wins(arg, words, out):
+    from umi.tools import keep_said_clock
+    assert keep_said_clock(arg, words) == out

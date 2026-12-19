@@ -50,7 +50,9 @@ from umi.reply_parser import (  # noqa: E402
 )
 from umi.memory import is_greeting, memory_block  # noqa: E402
 from umi.tools import keep_said_clock  # noqa: E402
-from umi.turns import LANG_HINTS, append_history, build_request  # noqa: E402
+from umi.turns import (  # noqa: E402
+    LANG_HINTS, append_history, asks_to_recall, build_request, recall_note, wrong_language,
+)
 
 # Parser issues that are not format failures here: they are scored by their own checks
 # (emotions from the list, length).
@@ -280,6 +282,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         # The core sends no block for a greeting or a goodbye (rule 8).
         facts = [] if is_greeting(turn["text"], ("Umi", args.user_name)) else turn.get("memory", [])
         block = memory_block(facts, args.user_name)
+        if asks_to_recall(turn["text"]):             # rule 8 (Stage E0): the honesty note, as the core adds it
+            block = f"{block}\n{recall_note(args.user_name, bool(block))}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
         payload = {
@@ -295,12 +299,22 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
             payload["grammar"] = grammar
         reply = server.stream_chat(payload)
         check = check_reply(reply["text"], turn, now=now)
+        retried = False
+        if args.lang_retry and check["segments"] and wrong_language(check["segments"][0][1], lang):
+            # Rule 7 (v0.7), as the core does it: a first sentence in the other language is dropped and the
+            # reply starts again, once. The wait counts both tries up to the first sentence.
+            first_ttfs = reply["ttfs"] or 0.0
+            reply = server.stream_chat(payload)
+            if reply["ttfs"] is not None:
+                reply["ttfs"] += first_ttfs
+            check = check_reply(reply["text"], turn, now=now)
+            retried = True
         # History keeps the spoken segments in tagged form, no metadata (contract section 2).
         append_history(history, "user", turn["text"])
         append_history(history, "assistant", check["history"])
         row = {"scenario": scenario["id"], "run": run_idx, "turn": i, "user": turn["text"],
                "lang": turn.get("lang", "any"), "probe": turn.get("probe"), "lang_hint": hint,
-               "raw": reply["text"],
+               "raw": reply["text"], "lang_retried": retried,
                "ttft": reply["ttft"], "ttfs": reply["ttfs"], "total": reply["total"],
                "tok_per_s": reply["tok_per_s"], **check}
         results.append(row)
@@ -340,7 +354,21 @@ def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple
         "ttft_median": statistics.median(ttft) if ttft else None,
         "tok_per_s": statistics.mean(tps) if tps else None,
         "remember_lines": remembers,
+        "lang_retries": sum(bool(r.get("lang_retried")) for r in rows),
     }
+    # Probe gate (Gabox, 2026-12-18): at temperature 0.8 a good build scores 25-27 of 27 per run, so over
+    # several runs she may miss one probe per run, as long as no probe fails in more than one run.
+    runs = len({r["run"] for r in rows}) or 1
+    misses: dict[tuple, int] = {}
+    for r in probes:
+        if not r["probe_ok"]:
+            key = (r["scenario"], r["turn"])
+            misses[key] = misses.get(key, 0) + 1
+    if runs >= 3:
+        probe_rule = f">= {len(probes) - runs}, none failing twice"
+        probes_pass = probes_ok >= len(probes) - runs and all(n < 2 for n in misses.values())
+    else:
+        probe_rule, probes_pass = "all", probes_ok == len(probes)
     gates = [
         ("System prompt tokens", f"{prompt_tokens}{'' if tokens_exact else ' (estimate)'}",
          f"<= {GATE_PROMPT_TOKENS}", prompt_tokens <= GATE_PROMPT_TOKENS),
@@ -350,8 +378,8 @@ def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple
         ("Replies in the user's language", pct(lang, len(lang_rows)), f">= {GATE_LANGUAGE_RATE:.0%}",
          (not lang_rows) or lang / len(lang_rows) >= GATE_LANGUAGE_RATE),
         ("Persona breaks", str(breaks), "0", breaks == 0),
-        ("Probes passed (recall, honesty, tone, facts)", f"{probes_ok}/{len(probes)}", "all",
-         probes_ok == len(probes)),
+        ("Probes passed (recall, honesty, tone, facts)", f"{probes_ok}/{len(probes)}", probe_rule,
+         probes_pass),
     ]
     return stats, gates
 
@@ -394,6 +422,7 @@ def write_report(out_dir: Path, rows: list[dict], stats: dict, gates: list[tuple
         "",
         f"- Replies within length (<= {MAX_SEGMENTS} segments, <= {MAX_SPOKEN_WORDS} words): {pct(stats['length_ok'], stats['turns'])}",
         f"- `#remember` lines written: {stats['remember_lines']}",
+        f"- Replies started again for the wrong language (rule 7): {stats['lang_retries']}",
         "",
         "## Problems",
         "",
@@ -462,9 +491,12 @@ def main() -> int:
     ap.add_argument("--grammar", default=str(REPO / "backend/prompts/reply_format.gbnf"))
     ap.add_argument("--no-grammar", action="store_true", help="don't constrain output with the grammar")
     ap.add_argument("--lang-hint", action=argparse.BooleanOptionalAction, default=True,
-                    help="append '(Reply in Spanish.)' / '(Reply in English.)' to each user message sent, "
+                    help="append the language hint ('(Responde en español. Reply in Spanish.)' / '(Reply in English.)') to each user message sent, "
                          "from the detected language, not stored in the history (contract turn rule 7). "
                          "On by default; --no-lang-hint reproduces runs from before contract v0.2")
+    ap.add_argument("--lang-retry", action=argparse.BooleanOptionalAction, default=True,
+                    help="start a reply again once when its first sentence is in the other language, as the "
+                         "core does (turn rule 7, contract v0.7); --no-lang-retry reproduces earlier runs")
     ap.add_argument("--scenarios", default="all", help="'all', 'smoke', or comma-separated ids")
     ap.add_argument("--scenario-file", default=str(HERE / "scenarios.json"))
     ap.add_argument("--runs", type=int, default=1)
