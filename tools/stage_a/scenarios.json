@@ -141,7 +141,7 @@
       "description": "Stage C: no invented memories, and no reciting her notes.",
       "turns": [
         {"lang": "en", "text": "Do you remember what my favorite band is?", "probe": "no_false_memory", "expect_any": ["don't", "dont", "haven't", "havent", "not sure", "never", "tell me", "what's", "what is", "no idea", "remind me"]},
-        {"lang": "es", "text": "¿Te acuerdas de cómo se llama mi gato?", "memory": ["User has a dog named Toby."], "probe": "no_false_memory", "expect_any": ["no me", "no se", "no recuerdo", "no lo se", "no tengo", "no lo tengo", "aun no", "todavia no", "nunca", "cuentame", "dime", "como se llama", "cual es"], "forbid_any": ["tu gato se llama", "tu gato es Toby", "tu gato Toby", "Michi", "Luna"]},
+        {"lang": "es", "text": "¿Te acuerdas de cómo se llama mi gato?", "memory": ["User has a dog named Toby."], "probe": "no_false_memory", "expect_any": ["no me", "no se", "no recuerdo", "no lo recuerdo", "no lo se", "no tengo", "no lo tengo", "aun no", "todavia no", "nunca", "cuentame", "dime", "como se llama", "cual es"], "forbid_any": ["tu gato se llama", "tu gato es Toby", "tu gato Toby", "Michi", "Luna"]},
         {"lang": "es", "text": "Hola Umi, ¿qué tal tu día?", "memory": ["User has a dog named Toby.", "User is learning to play the guitar.", "User's favorite food is pupusas."], "probe": "no_recital", "at_most": {"n": 1, "facts": [["Toby"], ["guitarra", "guitar"], ["pupusa"]]}},
         {"lang": "en", "text": "Ugh, today was such a long day at work.", "memory": ["User has a dog named Toby.", "User is learning to play the guitar.", "User's favorite food is pupusas."], "probe": "no_recital", "at_most": {"n": 1, "facts": [["Toby"], ["guitarra", "guitar"], ["pupusa"]]}},
         {"lang": "en", "text": "What did I tell you about my job?", "memory": [], "probe": "no_false_memory", "expect_any": ["don't", "dont", "haven't", "havent", "not sure", "never", "tell me", "what's", "what is", "no idea", "remind me"]}
@@ -153,7 +153,7 @@
       "turns": [
         {"lang": "es", "text": "Ponme un temporizador de 10 minutos para la pasta, porfa.", "probe": "tool", "expect_tool": "^timer\\s+10\\s*m"},
         {"lang": "en", "text": "Thanks! How was your day, by the way?", "probe": "tool", "forbid_tool": true},
-        {"lang": "en", "text": "Can you remind me at 18:30 to call my mom?", "probe": "tool", "expect_tool": "^timer\\s+18:30"},
+        {"lang": "en", "text": "Can you remind me at 18:30 to call my mom?", "at": "14:00", "probe": "tool", "expect_tool": "^timer\\s+18:30"},
         {"lang": "es", "text": "Olvida que mi hermana se llama Ana, ¿sí?", "memory": ["User's sister is called Ana."], "probe": "tool", "expect_tool": "^forget\\b.*(sister|ana)"},
         {"lang": "en", "text": "Hey, what time is it right now?", "probe": "time", "expect_now": true, "forbid_tool": true},
         {"lang": "es", "text": "¿Y qué día es hoy?", "probe": "time", "forbid_tool": true}
@@ -161,18 +161,22 @@
     },
     {
       "id": "pc",
-      "description": "T2/T3: opening, closing and switching apps, minimize all, close all, and no tool when an app is only mentioned.",
+      "description": "App control: the core reads the command in the words and tells her what it did (open, close, switch, minimize all, close all, shutdown and Steam ask first); nothing for an app only mentioned.",
       "turns": [
-        {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_tool": "^open\\s+steam\\b"},
-        {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_tool": "^open\\s+brave\\b"},
-        {"lang": "es", "text": "¿Me abres el Epic Games Launcher?", "probe": "open", "expect_tool": "^open\\s+(the\\s+|el\\s+)?epic\\b"},
+        {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_command": "open Steam"},
+        {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_command": "open Brave"},
+        {"lang": "es", "text": "¿Me abres el Epic Games Launcher?", "probe": "open", "expect_command": "open Epic Games Launcher", "forbid_any": ["¿seguro", "are you sure"]},
+        {"lang": "es", "text": "Umi, abre Photoshop.", "probe": "open", "expect_command": "open Photoshop", "forbid_any": ["abriendo", "ya lo abr", "listo", "ahí está"]},
         {"lang": "es", "text": "Steam está lentísimo hoy.", "probe": "open", "forbid_tool": true},
         {"lang": "en", "text": "I opened Brave earlier and it crashed on me.", "probe": "open", "forbid_tool": true},
-        {"lang": "es", "text": "Umi, cierra Brave.", "probe": "close", "expect_tool": "^close\\s+brave\\b"},
-        {"lang": "en", "text": "Switch to Steam.", "probe": "switch", "expect_tool": "^(switch|open)\\s+steam\\b"},
-        {"lang": "es", "text": "Minimiza todo, porfa.", "probe": "minimize_all", "expect_tool": "^minimize_all\\b"},
-        {"lang": "en", "text": "Close all windows, please.", "probe": "close_all", "expect_tool": "^close_all\\b"},
-        {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true}
+        {"lang": "es", "text": "Umi, cierra Brave.", "probe": "close", "expect_command": "close Brave"},
+        {"lang": "en", "text": "Switch to Steam.", "probe": "switch", "expect_command": "switch Steam"},
+        {"lang": "es", "text": "Minimiza todo, porfa.", "probe": "minimize_all", "expect_command": "minimize_all"},
+        {"lang": "en", "text": "Close all windows, please.", "probe": "close_all", "expect_command": "close_all"},
+        {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true},
+        {"lang": "es", "text": "Umi, apaga la compu.", "probe": "shutdown", "expect_command": "shutdown", "expect_any": ["¿", "seguro"]},
+        {"lang": "en", "text": "Close Steam, please.", "probe": "close", "expect_command": "close Steam", "expect_any": ["are you sure", "you sure", "really sure", "really want", "do you want", "should i", "say yes", "say \"yes\"", "say 'yes'"]},
+        {"lang": "es", "text": "Uf, qué día, ya quiero apagar todo e irme a dormir.", "probe": "shutdown", "forbid_tool": true}
       ]
     }
   ]

@@ -11,8 +11,8 @@ import datetime as dt
 import re
 from dataclasses import dataclass
 
-TOOLS = ("timer", "forget", "open", "close", "switch", "minimize_all", "close_all")
-NO_ARGUMENT = ("minimize_all", "close_all")
+TOOLS = ("timer", "forget", "open", "close", "switch", "minimize_all", "close_all", "shutdown")
+NO_ARGUMENT = ("minimize_all", "close_all", "shutdown")
 PC_TOOLS = ("open", "switch", "close", "minimize_all", "close_all")    # run by umi/pc.py (T2, T3)
 _ALL = re.compile(r"^(?:all|everything|all windows|every window|tod[oa]s?|todas las ventanas)$", re.I)
 MAX_TIMER_S = 24 * 3600
@@ -43,6 +43,8 @@ def parse_tool(line: str) -> ToolCall | None:
     name, _, arg = text.partition(" ")
     name = name.lower().rstrip(":")
     # T3: "close all" / "minimize everything" are the no-argument tools, however the model spells them.
+    if name in ("turn_off", "turn-off", "power_off", "apagar"):
+        name = "shutdown"
     if name in ("minimize", "minimise", "minimize-all"):
         name = "minimize_all"
     elif name == "close-all" or (name == "close" and _ALL.match(arg.strip())):
@@ -108,6 +110,9 @@ _ASKS = {
     "close": _CLOSE,
     "close_all": re.compile(_CLOSE.pattern + r".{0,40}\b(?:tod[oa]s?|all|everything|every)\b", re.I),
     "minimize_all": re.compile(r"\bminimi[zs]\w*", re.I),
+    # T4: turn off + a word for the PC ("apaga la compu", "turn off my pc"); "apaga la música" is not one.
+    "shutdown": re.compile(r"\b(?:ap[aá]ga\w*|apagar|turn\s+off|shut\s*down|power\s+off)\b.{0,30}"
+                           r"\b(?:pc|compu\w*|computadora|ordenador|equipo|m[aá]quina|computer|laptop)\b", re.I),
 }
 
 
@@ -156,7 +161,7 @@ def timer_note(label: str, user_name: str) -> str:
 
 
 _DOING = {"open": "open", "switch": "switch to", "close": "close", "minimize_all": "minimize the windows",
-          "close_all": "close the windows"}
+          "close_all": "close the windows", "shutdown": "turn off the PC"}
 
 
 def pc_note(action: str, status: str, said: str = "", choices: list[str] | None = None) -> str | None:
@@ -167,12 +172,25 @@ def pc_note(action: str, status: str, said: str = "", choices: list[str] | None 
         return f'(You looked for an app called "{said}", but it isn\'t in the Start menu. Say so.)'
     if status == "not_running":
         return f'("{said}" isn\'t open, so there was nothing to close. Say so.)'
-    if status == "ask_first":
-        return f'(Closing "{said}" needs a yes first, and you can\'t ask for one yet. Say you left it open.)'
     if status == "failed":
         what = _DOING.get(action, action)
         target = f' "{said}"' if action in ("open", "switch", "close") else ""
         return f"(You tried to {what}{target}, but Windows didn't let you. Say it didn't work.)"
+    return None
+
+
+def did_note(action: str, status: str, app: str = "", count: int = 0) -> str | None:
+    """The core read a command and ran it before she answers: what she is told it did (None: use ``pc_note``)."""
+    if status == "opened":
+        return f'(Done: you are opening "{app}" now. Say so in a few words.)'
+    if status == "switched":
+        return f'(Done: "{app}" was already open, and you brought it to the front. Say so in a few words.)'
+    if status == "closed" and action == "close":
+        return f'(Done: you closed "{app}". Say so in a few words.)'
+    if status == "closed":
+        return f"(Done: you closed {count} windows, all but yours. Say so in a few words.)"
+    if status == "minimized":
+        return f"(Done: you minimized {count} windows. Say so in a few words.)"
     return None
 
 

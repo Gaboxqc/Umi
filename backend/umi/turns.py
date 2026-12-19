@@ -50,6 +50,16 @@ from umi.reply_parser import Segment, ReplyParser
 log = logging.getLogger("umi")
 
 LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
+_LANG_NAMES = {"es": "Spanish", "en": "English"}
+
+
+def note_in_language(note: str, lang: str | None) -> str:
+    """A core note after the user's words (T4) also names the reply language: after a Spanish "(Done: ...)"
+    turn she answered "Open Brave, please." in Spanish 4 times in run t4f, even after the rule-7 retry."""
+    name = _LANG_NAMES.get(lang or "")
+    if not name or not note.endswith(")"):
+        return note
+    return "\n".join(line[:-1] + f" Reply in {name}.)" if line.endswith(")") else line for line in note.split("\n"))
 
 QUEUED, GENERATING, DONE = "queued", "generating", "done"
 CANCELLED, INTERRUPTED, ERROR = "cancelled", "interrupted", "error"
@@ -347,12 +357,14 @@ class TurnManager:
 
     # ------------------------------------------------------------------ user input
 
-    async def user_text(self, text: str, turn_id: str | None = None) -> Turn:
-        """A typed message (client ``user.text``). Rule 3: cancels every unprotected turn."""
+    async def user_text(self, text: str, turn_id: str | None = None, note: str | None = None) -> Turn:
+        """A typed message (client ``user.text``). Rule 3: cancels every unprotected turn. ``note`` (T4) is a
+        bracketed line the core adds after the user's words, kept in history: what their yes or cancel did."""
         lang = self.languages.resolve(text)
-        return await self._start("text", text, lang, turn_id)
+        return await self._start("text", text, lang, turn_id, note)
 
-    async def voice_turn(self, text: str, lang: str | None, turn_id: str | None = None) -> Turn:
+    async def voice_turn(self, text: str, lang: str | None, turn_id: str | None = None,
+                         note: str | None = None) -> Turn:
         """A transcript from speech-to-text, final or speculative (rule 4). ``lang`` is the STT
         language. If the user keeps talking, ``speech_started`` cancels a speculative turn.
         Committing with the same ``turn_id`` and text as a speculative turn that is still alive
@@ -363,7 +375,7 @@ class TurnManager:
                     and same.content == user_content(text, same.interrupted_words)):
                 return same
         lang = self.languages.resolve(text, lang, voice=True)
-        return await self._start("voice", text, lang, turn_id)
+        return await self._start("voice", text, lang, turn_id, note)
 
     async def proactive(self, note: str) -> Turn:
         """A turn she starts herself (contract section 8: a timer went off, a tool's answer). ``note``
@@ -375,14 +387,15 @@ class TurnManager:
         """VAD speech start. Rule 3: cancels every unprotected turn."""
         await self._send_ends(self._cancel_unprotected())
 
-    async def _start(self, source: str, text: str, lang: str | None, turn_id: str | None) -> Turn:
+    async def _start(self, source: str, text: str, lang: str | None, turn_id: str | None,
+                     note: str | None = None) -> Turn:
         # No await until the new turn is in the list, so concurrent calls can't interleave here.
         ended = self._cancel_unprotected()
         words = None
         if source != "proactive":           # her own note keeps the interruption for the user's next words
             words, self._pending_interruption = self._pending_interruption, None
         turn = Turn(turn_id=turn_id or str(uuid.uuid4()), source=source,
-                    content=user_content(text, words), lang=lang if self.lang_hint else None,
+                    content=user_content(text, words) + (f"\n{note_in_language(note, lang)}" if note else ""), lang=lang if self.lang_hint else None,
                     interrupted_words=words, text="" if source == "proactive" else text)
         self.turns.append(turn)
         await self._send_ends(ended)

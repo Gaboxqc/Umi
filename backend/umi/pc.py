@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Callable, Protocol
 
-from umi.apps import App, AppIndex, words
+from umi.apps import App, AppIndex, find, words
 
 log = logging.getLogger("umi.pc")
 
@@ -59,6 +59,8 @@ class Desktop(Protocol):
     def close(self, window: Window) -> bool: ...
     def minimize(self, window: Window) -> bool: ...
     def own_pids(self) -> set[int]: ...
+    def shutdown(self, seconds: int) -> None: ...
+    def abort_shutdown(self) -> None: ...
 
 
 def _compact(text: str) -> str:
@@ -117,8 +119,17 @@ class PC:
             return Result(SEVERAL, choices=[app.name for app in found.apps])
         return found.apps[0]
 
-    def open(self, said: str) -> Result:
-        """Open the app the user named, or bring it to the front if it is already running (A6, A7)."""
+    def known(self, name: str) -> bool:
+        """Is ``name`` an app in the Start menu? (the cached list, never reloaded: commands.read asks often)"""
+        try:
+            return find(name, self.index.apps()).kind != "none"
+        except Exception:  # noqa: BLE001 - no list: no command; she still answers
+            return False
+
+    def open(self, said: str, watch: bool = True) -> Result:
+        """Open the app the user named, or bring it to the front if it is already running (A6, A7). With
+        ``watch=False`` it returns right after launching; call ``watch`` afterwards (the core reads commands
+        before she answers, and she shouldn't wait 10 s for a window)."""
         app = self._find(said)
         if isinstance(app, Result):
             return app
@@ -127,14 +138,27 @@ class PC:
             if running is not None and self.desktop.focus(running):
                 return Result(SWITCHED, app.name)
             self.desktop.launch(app.app_id)
-            if self.wait_s > 0 and not self._shows_up(app):
-                # T2 PC check: once, Brave never started and nothing said why. One more try, then say so in the log.
+        except Exception as err:  # noqa: BLE001 - Windows said no: she says so, the conversation goes on
+            log.exception("pc: opening %r failed", app.name)
+            return Result(FAILED, app.name, why=str(err))
+        if watch:
+            return self.watch(app.name)
+        return Result(OPENED, app.name)
+
+    def watch(self, name: str) -> Result:
+        """After a launch: wait for the app's window, launch once more if none shows up (T2 PC check: once,
+        Brave never started and nothing said why)."""
+        app = self._find(name)
+        if isinstance(app, Result) or self.wait_s <= 0:
+            return Result(OPENED, name)
+        try:
+            if not self._shows_up(app):
                 log.warning("pc: %r showed no window in %.0f s, launching it again", app.name, self.wait_s)
                 self.desktop.launch(app.app_id)
                 if not self._shows_up(app):
                     return Result(OPENED, app.name, why="no window yet after two launches")
-        except Exception as err:  # noqa: BLE001 - Windows said no: she says so, the conversation goes on
-            log.exception("pc: opening %r failed", app.name)
+        except Exception as err:  # noqa: BLE001
+            log.exception("pc: watching %r failed", app.name)
             return Result(FAILED, app.name, why=str(err))
         return Result(OPENED, app.name)
 
@@ -150,12 +174,13 @@ class PC:
     # T3: "switch to Brave" is "open Brave": its window comes to the front, or it opens if it isn't running.
     switch = open
 
-    def close(self, said: str) -> Result:
-        """Close the app the user named: WM_CLOSE to its windows, like clicking X (D4)."""
+    def close(self, said: str, confirmed: bool = False) -> Result:
+        """Close the app the user named: WM_CLOSE to its windows, like clicking X (D4). Steam and Epic Games
+        Launcher only once the user said yes (``confirmed``, T4)."""
         app = self._find(said)
         if isinstance(app, Result):
             return app
-        if words(app.name) in [words(name) for name in ASK_BEFORE_CLOSING]:
+        if not confirmed and words(app.name) in [words(name) for name in ASK_BEFORE_CLOSING]:
             return Result(ASK_FIRST, app.name)
         try:
             own = self.desktop.own_pids()
@@ -169,6 +194,23 @@ class PC:
         if not closed:
             return Result(FAILED, app.name, why="Windows refused every close")
         return Result(CLOSED, app.name, count=closed)
+
+    def shutdown(self, seconds: int) -> bool:
+        """T4: Windows' own countdown (``shutdown /s /t 30``); only after the user's yes."""
+        try:
+            self.desktop.shutdown(seconds)
+            return True
+        except Exception:  # noqa: BLE001
+            log.exception("pc: shutdown failed")
+            return False
+
+    def abort_shutdown(self) -> bool:
+        try:
+            self.desktop.abort_shutdown()
+            return True
+        except Exception:  # noqa: BLE001
+            log.exception("pc: cancelling the shutdown failed")
+            return False
 
     def minimize_all(self) -> Result:
         return self._all(MINIMIZED, self.desktop.minimize)
@@ -267,6 +309,15 @@ class WindowsDesktop:
 
     def minimize(self, window: Window) -> bool:
         return bool(self._user32.ShowWindowAsync(window.handle, 6))             # SW_MINIMIZE; never blocks
+
+    def shutdown(self, seconds: int) -> None:
+        # Fixed arguments, no shell (AGENTS.md); check=True: a refusal raises and she says it didn't work.
+        subprocess.run(["shutdown.exe", "/s", "/t", str(int(seconds))], check=True, capture_output=True,
+                       timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def abort_shutdown(self) -> None:
+        subprocess.run(["shutdown.exe", "/a"], check=True, capture_output=True, timeout=10,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def own_pids(self) -> set[int]:
         """This process and llama-server, and the ones that started them (a terminal such as Warp, PyCharm,
