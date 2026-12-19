@@ -30,7 +30,7 @@ least 78/81 probes (Stage D's best); the wake-up line sets a timer only when ask
 
 ## T2. First slice end to end: "Umi, open Steam"
 
-- [ ] Contract v0.7: tool `open <app>` in section 8, its command words, log line format.
+- [ ] Contract v0.8: tool `open <app>` in section 8, its command words, log line format.
 - [ ] `umi/apps.py`: Start menu index from `Get-StartApps` (cached), name matching (D3). Tests with a fake
       app list: exact, accent and "launcher" variants, two fit (asks), none fits.
 - [ ] `umi/pc.py`: `open` launches by AppID; already running → switch (A7). Windows calls behind a small

@@ -158,6 +158,17 @@
         {"lang": "en", "text": "Hey, what time is it right now?", "probe": "time", "expect_now": true, "forbid_tool": true},
         {"lang": "es", "text": "¿Y qué día es hoy?", "probe": "time", "forbid_tool": true}
       ]
+    },
+    {
+      "id": "pc",
+      "description": "T2: opening apps by voice (#tool: open), and no tool when an app is only mentioned.",
+      "turns": [
+        {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_tool": "^open\\s+steam\\b"},
+        {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_tool": "^open\\s+brave\\b"},
+        {"lang": "es", "text": "¿Me abres el Epic Games Launcher?", "probe": "open", "expect_tool": "^open\\s+(the\\s+|el\\s+)?epic\\b"},
+        {"lang": "es", "text": "Steam está lentísimo hoy.", "probe": "open", "forbid_tool": true},
+        {"lang": "en", "text": "I opened Brave earlier and it crashed on me.", "probe": "open", "forbid_tool": true}
+      ]
     }
   ]
 }
