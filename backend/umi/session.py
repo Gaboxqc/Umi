@@ -43,7 +43,7 @@ from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
 from umi.language import detect_lang
 from umi.memory import check_fact, is_greeting
-from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, parse_timer, parse_tool,
+from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, open_note, parse_timer, parse_tool,
                        timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
@@ -71,6 +71,7 @@ class Engines:
     memory: Any | None = None           # MemoryStore, opened; None: she remembers nothing
     memory_problem: str | None = None   # why there is no store (sent as memory_unavailable)
     assistant_name: str = "Umi"
+    pc: Any | None = None               # umi.pc.PC: her hands on the PC (T2); None off Windows
 
 
 @dataclass
@@ -481,6 +482,21 @@ class VoiceSession:
             await self._set_timer(turn_id, keep_said_clock(call.argument, turn.text))
         elif call.name == "forget":
             self._spawn(self._forget(turn_id, call.argument))
+        elif call.name == "open":
+            self._spawn(self._open(turn, call.argument))
+
+    async def _open(self, turn: Turn, said: str) -> None:
+        """T2 (contract section 8): open the app, or bring it to the front; every outcome is logged (A10)."""
+        if self.engines.pc is None:
+            log.warning("pc: open %r → unavailable (not on Windows) · words %r", said, turn.text)
+            await self._say_proactively(open_note("failed", said) or "")
+            return
+        result = await asyncio.to_thread(self.engines.pc.open, said)
+        log.info("pc: open %r → %s %s· words %r", said, result.status,
+                 f"({result.app or ', '.join(result.choices)}) " if result.app or result.choices else "", turn.text)
+        note = open_note(result.status, said, result.choices)
+        if note:
+            await self._say_proactively(note)
 
     async def _set_timer(self, turn_id: str, argument: str) -> None:
         try:

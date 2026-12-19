@@ -1,4 +1,4 @@
-# Umi contracts (v0.7)
+# Umi contracts (v0.8)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -412,16 +412,22 @@ something to say later, the core starts a `proactive` turn whose user message is
 | --- | --- | --- |
 | `timer` | a duration (`10m`, `90s`, `1h30m`, a bare number = minutes) or a clock time (`18:30`, the next one), then an optional label | Sends `timer.set`. When it is due: `timer.fired`, then a proactive turn with `(Your timer for "<label>" just went off. Tell {{user_name}}.)`. Timers live in the session; at most 10; a restart drops them |
 | `forget` | the fact to forget, in English, as she would have noted it | Finds the stored fact closest to it (raw cosine at least `memory.forget_threshold`, default 0.6) and deletes it: `memory.forgotten`. If none is that close: a proactive turn with `(You looked for "<argument>" to forget, but you have no such memory.)` |
+| `open` (v0.8) | the app's name as the user said it (`Steam`, `Brave`, `Epic Games Launcher`) | Finds the app in the Start menu (`Get-StartApps`, cached, reloaded once on a miss; `backend/umi/apps.py`, design D3). One fits: if a window of it is open it comes to the front, otherwise Windows opens it by its AppID (`explorer.exe shell:AppsFolder\<AppID>`, a fixed command; the user's words never reach a shell). Her spoken line is the only reply. Two or more fit: a proactive turn with `(You looked for "<argument>" and found several apps: A, B. Ask which one.)`. None fits: `(You looked for an app called "<argument>", but it isn't in the Start menu. Say so.)`. Windows refused, or the core isn't on Windows: `(You tried to open "<argument>", but Windows didn't let you. Say it didn't work.)` |
 
 A tool runs only when the user's own words in that turn ask for it (since v0.5, C6): `timer` needs a
 timer word (`timer`, `temporizador`, `alarma`, `recuérdame`, `avísame`, `remind`, `wake me`,
 `despiértame`, ...) or a setting verb with a number or unit (`pon 10 minutos`, `set 5 minutes`); since
 Stage E0 a bare digit is not enough ("I have to wake up at 6" set a timer), `forget` needs a forget word (`olvida`, `borra`, `forget`, `delete`,
-...). A proactive turn never runs a tool, and a timer with the same label as one already set is
+...), `open` (v0.8) needs an open or switch verb (`abre`, `ábreme`, `abrir`, `open`, `launch`, `lanza`, `inicia`,
+`start`, `run`, `ejecuta`, `cambia a`, `switch to`, `pon el ...`, `go to`, `ve a`; "Steam está lentísimo" or "I opened
+Brave earlier" run nothing). A proactive turn never runs a tool, and a timer with the same label as one already set is
 ignored. A tool line that fails this check is logged and ignored. When the user's words hold one clock
 time (`18:30`) and her `timer` argument is a duration or a different clock time (`6:30`), the user's time
 is used (C7, Stage D gate). A single bare hour counts too (`at 6` → `06:00`, `a las 7 de la tarde` →
 `19:00`: pm, afternoon or night words add 12; Stage E0).
+
+**PC action log (v0.8, A10):** every `open` writes one line to the core's log, whatever happened:
+`pc: open '<argument>' → <opened|switched|several|not_found|failed> (<app or choices>) · words '<user's words>'`.
 
 Time and date need no tool: rule 9 puts them in every request that asks about them. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).

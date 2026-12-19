@@ -53,7 +53,20 @@ async def load_engines(settings: Settings) -> Engines:
     else:
         await _load_voice(settings, engines)
     await _load_memory(settings, engines)
+    _load_pc(engines)
     return engines
+
+
+def _load_pc(engines: Engines) -> None:
+    """Her hands on the PC (T2). Off Windows, or if Windows refuses, she just can't open apps."""
+    from umi.pc import load_pc
+
+    try:
+        engines.pc = load_pc()
+    except Exception:  # noqa: BLE001 - she talks without it
+        log.exception("pc: couldn't set up app control")
+    if engines.pc is None:
+        log.info("pc: app control is off (not on Windows)")
 
 
 async def _load_memory(settings: Settings, engines: Engines) -> None:

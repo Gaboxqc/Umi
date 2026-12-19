@@ -11,7 +11,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass
 
-TOOLS = ("timer", "forget")
+TOOLS = ("timer", "forget", "open")
 MAX_TIMER_S = 24 * 3600
 
 
@@ -86,6 +86,9 @@ _ASKS = {
         r"\b(?:set|start|put|pon|ponme|pone|p[oó]n|inicia|empieza|cuenta|count)\b.{0,40}"
         r"(?:\d|minut|segund|second|hour|hora)", re.I),
     "forget": re.compile(r"olvid|borr|elimin|forget|delete|erase|remove|no recuerdes|don'?t remember that", re.I),
+    # T2 (contract v0.8): an open/switch verb in the user's words ("abre Steam", "¿me abres Brave?", "open Epic").
+    "open": re.compile(r"\b(?:abr[eií]\w*|[aá]bre\w*|open(?:ing)?|launch(?:ing)?|lanza\w*|inici[ao]\w*|start|run|ejecuta\w*|"
+                       r"cambia\w*|switch\w*|pon(?:me)?\s+(?:el|la)?\s*\w+|go to|ve a)\b", re.I),
 }
 
 
@@ -131,6 +134,17 @@ def keep_said_clock(argument: str, user_words: str) -> str:
 def timer_note(label: str, user_name: str) -> str:
     """The proactive turn's message when a timer goes off (contract section 8)."""
     return f'(Your timer for "{label}" just went off. Tell {user_name}.)'
+
+
+def open_note(status: str, said: str, choices: list[str] | None = None) -> str | None:
+    """T2: what she is told when opening an app didn't simply work (A6, A11); None when it did."""
+    if status == "several":
+        return f'(You looked for "{said}" and found several apps: {", ".join(choices or [])}. Ask which one.)'
+    if status == "not_found":
+        return f'(You looked for an app called "{said}", but it isn\'t in the Start menu. Say so.)'
+    if status == "failed":
+        return f'(You tried to open "{said}", but Windows didn\'t let you. Say it didn\'t work.)'
+    return None
 
 
 def forget_not_found_note(argument: str) -> str:
