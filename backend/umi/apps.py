@@ -20,6 +20,7 @@ from typing import Callable
 log = logging.getLogger("umi.apps")
 
 MIN_SCORE = 0.75          # below this nothing fits
+LENGTH_RATIO = 0.8        # a fuzzy match needs names of about the same length (PC check: Photoshop opened Photos)
 MARGIN = 0.1              # the best must beat the second by this much, or she asks which one
 # Words that don't tell apps apart ("Epic Games Launcher" = "epic games"; "the Xbox app" = "xbox").
 _NOISE = {"launcher", "app", "aplicacion", "the", "el", "la", "los", "las", "de", "del", "mi", "my", "x64", "x86"}
@@ -60,7 +61,10 @@ def score(said: str, app_name: str) -> float:
         return 1.0
     if b[:len(a)] == a or a[:len(b)] == b:          # "epic" for "Epic Games", "steam app" for "Steam"
         return 0.9
-    return difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio()
+    x, y = " ".join(a), " ".join(b)
+    if min(len(x), len(y)) / max(len(x), len(y)) < LENGTH_RATIO:   # "photoshop" is not a typo of "photos"
+        return 0.0
+    return difflib.SequenceMatcher(None, x, y).ratio()
 
 
 def find(said: str, apps: list[App]) -> Found:

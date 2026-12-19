@@ -278,3 +278,10 @@ def test_a_start_menu_that_cannot_be_read_is_a_failure_not_a_missing_app():
 
     result = PC(AppIndex(broken), FakeDesktop()).open("Steam")
     assert result.status == FAILED and "no apps" in result.why
+
+
+def test_a_longer_missing_app_does_not_open_a_shorter_one():
+    menu = START_MENU + [App("Photos", "Microsoft.Windows.Photos_8wekyb3d8bbwe!App")]
+    assert find("Photoshop", menu).kind == "none"
+    assert find("Photos", menu).apps[0].name == "Photos"
+    assert find("Stean", menu).apps[0].name == "Steam"
