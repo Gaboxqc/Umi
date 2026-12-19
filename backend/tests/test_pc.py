@@ -257,3 +257,31 @@ def test_without_pc_control_she_says_it_didnt_work():
         return c
     c = run(main())
     assert c.of("turn.begin")[-1]["source"] == "proactive"
+
+
+# --------------------------------------------------------------------------- T2 PC check fixes
+
+
+def test_powershell_output_is_read_as_utf8_with_or_without_a_bom():
+    from umi.apps import GET_START_APPS, decode_output
+
+    assert "OutputEncoding" in GET_START_APPS[-1] and "UTF8" in GET_START_APPS[-1]
+    text = '[{"Name": "Música", "AppID": "m"}]'
+    assert parse_start_apps(decode_output(text.encode("utf-8"))) == [App("Música", "m")]
+    assert parse_start_apps(decode_output(b"\xef\xbb\xbf" + text.encode("utf-8"))) == [App("Música", "m")]
+    assert "Steam" in decode_output(b'[{"Name": "Steam", "AppID": "s"}, {"Name": "\xff", "AppID": "x"}]')
+
+
+def test_a_start_menu_that_cannot_be_read_is_a_failure_not_a_missing_app():
+    def broken() -> list[App]:
+        raise RuntimeError("Get-StartApps returned no apps")
+
+    result = PC(AppIndex(broken), FakeDesktop()).open("Steam")
+    assert result.status == FAILED and "no apps" in result.why
+
+
+def test_a_longer_missing_app_does_not_open_a_shorter_one():
+    menu = START_MENU + [App("Photos", "Microsoft.Windows.Photos_8wekyb3d8bbwe!App")]
+    assert find("Photoshop", menu).kind == "none"
+    assert find("Photos", menu).apps[0].name == "Photos"
+    assert find("Stean", menu).apps[0].name == "Steam"

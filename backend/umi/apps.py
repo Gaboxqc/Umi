@@ -20,6 +20,7 @@ from typing import Callable
 log = logging.getLogger("umi.apps")
 
 MIN_SCORE = 0.75          # below this nothing fits
+LENGTH_RATIO = 0.8        # a fuzzy match needs names of about the same length (PC check: Photoshop opened Photos)
 MARGIN = 0.1              # the best must beat the second by this much, or she asks which one
 # Words that don't tell apps apart ("Epic Games Launcher" = "epic games"; "the Xbox app" = "xbox").
 _NOISE = {"launcher", "app", "aplicacion", "the", "el", "la", "los", "las", "de", "del", "mi", "my", "x64", "x86"}
@@ -27,8 +28,10 @@ _NOISE = {"launcher", "app", "aplicacion", "the", "el", "la", "los", "las", "de"
 _SKIP = re.compile(r"\b(uninstall|desinstalar|readme|release notes|help|ayuda|manual|website)\b", re.I)
 _WORD = re.compile(r"[a-z0-9]+")
 # Fixed command: no user text ever reaches it (AGENTS.md: never pass user words to a shell).
+# UTF-8 output: Windows PowerShell otherwise writes in the console's code page, and a name like "Música" broke
+# the read on Gabox's PC (T2 PC check: 0 apps).
 GET_START_APPS = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                  "Get-StartApps | ConvertTo-Json -Compress"]
+                  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"]
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,10 @@ def score(said: str, app_name: str) -> float:
         return 1.0
     if b[:len(a)] == a or a[:len(b)] == b:          # "epic" for "Epic Games", "steam app" for "Steam"
         return 0.9
-    return difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio()
+    x, y = " ".join(a), " ".join(b)
+    if min(len(x), len(y)) / max(len(x), len(y)) < LENGTH_RATIO:   # "photoshop" is not a typo of "photos"
+        return 0.0
+    return difflib.SequenceMatcher(None, x, y).ratio()
 
 
 def find(said: str, apps: list[App]) -> Found:
@@ -93,9 +99,16 @@ def parse_start_apps(text: str) -> list[App]:
 def load_start_apps() -> list[App]:
     """The Start menu's apps (Windows only; about 1 s)."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    done = subprocess.run(GET_START_APPS, capture_output=True, text=True, encoding="utf-8", timeout=20,
-                          creationflags=flags, check=True)
-    return parse_start_apps(done.stdout)
+    done = subprocess.run(GET_START_APPS, capture_output=True, timeout=20, creationflags=flags, check=True)
+    apps = parse_start_apps(decode_output(done.stdout))
+    if not apps:                        # the Start menu is never empty: say so instead of "not found"
+        raise RuntimeError("Get-StartApps returned no apps")
+    return apps
+
+
+def decode_output(raw: bytes) -> str:
+    """PowerShell's output as text: UTF-8, its byte-order mark dropped, any bad byte replaced (never raises)."""
+    return raw.decode("utf-8-sig", errors="replace")
 
 
 class AppIndex:
