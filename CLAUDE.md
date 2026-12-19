@@ -17,7 +17,7 @@ Start each session by stating the next unchecked task in `docs/tasks.md`.
 
 ```
 backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
-  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy, pycaw (Windows) (exact versions, as on the PC)
+  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy, psutil, pycaw (Windows) (exact versions, as on the PC)
   requirements-dev.txt   ruff, mypy, pip-audit (settings in the root pyproject.toml)
   requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   prompts/               Character card, system prompt template, reply grammar
@@ -38,7 +38,9 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/apps.py         The Start menu's apps (Get-StartApps, cached) and finding one by the name said (T2, D3)
   umi/pc.py           Her hands on the PC: open, switch, close apps; minimize all, close all, shutdown (ctypes; T2-T4)
   umi/audio.py        The PC's sound: main volume and the mic's mute (pycaw; T5)
-  umi/run.py          umi-run: starts llama-server and the core hidden, restarts them, GET /status on 8766 (T6)
+  umi/run.py          umi-run: starts llama-server and the core hidden, restarts them, GET /status on 8766 (T6),
+                         stops both while a game runs (T7)
+  umi/games.py        Is a game running? Steam, Epic, Riot and Xbox app game folders; psutil process list (T7)
   umi/commands.py     Reads PC commands from the user's words before she answers (open, close, switch, all, shutdown,
                          volume, mute/unmute the mic)
   umi/confirm.py      Actions that wait for a yes (shutdown, closing Steam/Epic): yes/cancel words, notes (T4, D2)
@@ -63,7 +65,8 @@ tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_che
 tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
                          facts across a restart; memory_talk: typed conversation with the core: tell, ask, tools, list)
 tools/pc/                PC checks for app control (open_check: find and open Start menu apps; windows_check:
-                         close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute)
+                         close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
+                         games_check: game folders and the running game)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -146,6 +149,9 @@ python tools\pc\shutdown_check.py
 # T5: volume up, down, to 30 and back; then mute the mic for 10 s
 python tools\pc\audio_check.py
 python tools\pc\audio_check.py --mute 10
+# T7: the game folders found, then watch for a game (start one from each launcher)
+python tools\pc\games_check.py
+python tools\pc\games_check.py --watch
 
 # Tests
 python -m pytest backend\tests -q

@@ -155,10 +155,11 @@ These answers allow the app's origins (`http://localhost:1420`, `http://127.0.0.
 127.0.0.1 only.
 
 **umi-run (T6, 2026-12-19).** When she is started with `pythonw -m umi.run`, umi-run serves
-`GET http://127.0.0.1:8766/status` → `{"state": "starting" | "running" | "failed", "reason": str | null, "game": null}`
-(`paused` and `game` come with T7). `reason` says what is restarting, or why it gave up after 3 failed starts. Same
+`GET http://127.0.0.1:8766/status` → `{"state": "starting" | "running" | "paused" | "failed", "reason": str | null,
+"game": str | null}`. `paused` (T7): a game runs (`game` is its program name, e.g. `"eldenring.exe"`); umi-run
+stopped the core and llama-server, and the app shows her asleep without drawing her model. `reason` says what is restarting, or why it gave up after 3 failed starts. Same
 CORS origins as above, and a request whose `Origin` is not one of them gets 403. The app polls it every 3 s and shows
-"starting…" or "failed: <reason>"; with no answer (she was started by hand), it shows nothing. No WebSocket message
+"starting…", "failed: <reason>" or the pause; with no answer (she was started by hand), it shows nothing. No WebSocket message
 changed, so the version stays v0.11.
 
 **Who may open `/ws` (since 2026-12-18).** CORS doesn't protect WebSockets, so the core checks the

@@ -5,7 +5,8 @@ pyyaml==6.0.4
 pytest==9.2.0
 httpx==0.29.0
 numpy==2.5.5
-# T5: the volume and the mic (Windows Core Audio; Gabox approved pycaw 2026-12-18). Windows only.
+# T5: the volume and the mic (Windows Core Audio; Gabox approved pycaw 2026-12-18; pycaw and comtypes are Windows only).
+# T7: psutil lists the running programs for the game pause (moved here from requirements-voice.txt, design).
 pycaw==20260927; sys_platform == "win32"
 comtypes==1.5.0; sys_platform == "win32"
-psutil==7.2.2; sys_platform == "win32"
+psutil==7.2.2

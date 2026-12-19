@@ -237,6 +237,7 @@ export default function App() {
     setSpike(`While hidden for 10 s the mic sent ${sent} frames (500 expected).`);
   }
 
+  const paused = run?.state === "paused";
   const dot = conn === "open" ? "bg-emerald-400" : conn === "connecting" ? "bg-amber-400" : "bg-rose-500";
 
   return (
@@ -244,7 +245,9 @@ export default function App() {
       <header className="flex items-center gap-3 border-b border-slate-800 px-4 py-3">
         <div className="flex-1">
           <div className="font-semibold">Umi</div>
-          <div className="text-sm text-slate-400">{STATE_LABEL[avatar.state]}</div>
+          <div className="text-sm text-slate-400">
+            {paused ? `asleep: ${run?.game ?? "a game"} is running` : STATE_LABEL[avatar.state]}
+          </div>
         </div>
         {timers.map((t) => (
           <span key={t.id} className="rounded-full bg-slate-800 px-2 py-1 text-xs" title="timer">
@@ -280,7 +283,15 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1">
       <aside className="w-2/5 min-w-[240px] max-w-[520px] border-r border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950">
-        <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
+        {paused ? (
+          // T7 (G3): while a game runs she is asleep, and her model isn't drawn (no GPU work at all).
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
+            <div className="text-6xl">💤</div>
+            <div className="text-sm">Paused while {run?.game ?? "a game"} runs</div>
+          </div>
+        ) : (
+          <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
+        )}
       </aside>
       <div className="relative flex min-w-0 flex-1 flex-col">
       {memOpen ? (

@@ -12,8 +12,11 @@ If one of them is already running (llama-server in a terminal, for example), umi
 leaves it alone. When the core comes back after a crash, or umi-run stops it, umi-run turns the mic back on:
 a mute (T5) must never outlive the core that would have ended it.
 
+T7: while a game from Steam, Epic, Riot or the Xbox app runs (``umi/games.py``), umi-run stops both to free
+the GPU ("paused"), and starts them again once no game has run for 10 s.
+
 ``GET /status`` (127.0.0.1, port ``run.status_port``):
-``{"state": "starting" | "running" | "failed", "reason": str | null, "game": null}``.
+``{"state": "starting" | "running" | "paused" | "failed", "reason": str | null, "game": str | null}``.
 """
 from __future__ import annotations
 
@@ -35,7 +38,7 @@ from umi.settings import REPO_DIR, Settings
 
 log = logging.getLogger("umi.run")
 
-STARTING, RUNNING, FAILED = "starting", "running", "failed"
+STARTING, RUNNING, PAUSED, FAILED = "starting", "running", "paused", "failed"
 
 
 class Proc(Protocol):
@@ -61,10 +64,11 @@ class Child:
 class Status:
     state: str = STARTING
     reason: str | None = None
+    game: str | None = None                 # PAUSED: the game's program name
     restarts: dict[str, int] = field(default_factory=dict)
 
     def json(self) -> dict:
-        return {"state": self.state, "reason": self.reason, "game": None}
+        return {"state": self.state, "reason": self.reason, "game": self.game}
 
 
 Spawn = Callable[[Child], Proc]
@@ -75,7 +79,8 @@ class Supervisor:
     def __init__(self, children: list[Child], spawn: Spawn, healthy: Healthy, *, restarts: int = 3,
                  start_timeout_s: float = 240.0, check_every_s: float = 2.0,
                  unmute: Callable[[], Any] | None = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, game: Callable[[], str | None] | None = None,
+                 resume_after_s: float = 10.0):
         self.children = children
         self.status = Status()
         self._spawn = spawn
@@ -86,6 +91,9 @@ class Supervisor:
         self._unmute = unmute
         self._sleep = sleep
         self._clock = clock
+        self._game = game                   # T7: the running game's name, or None (GameWatch on the PC)
+        self.resume_after_s = resume_after_s
+        self._game_seen = float("-inf")
 
     async def run(self) -> None:
         """Bring both up in order (llama-server, then the core), then keep them up until cancelled."""
@@ -94,13 +102,47 @@ class Supervisor:
                 if await self._healthy(child.health):
                     child.external = True
                     log.info("run: %s is already running (%s): using it as it is", child.name, child.health)
-                elif not await self._bring_up(child):
-                    return
-            self.status.state, self.status.reason = RUNNING, None
-            log.info("run: running")
+            game = await self._game_now()
+            if game is not None:
+                self._pause(game)
+            elif not await self._bring_all():
+                return
             await self._watch()
         finally:
             await asyncio.to_thread(self.stop)
+
+    async def _bring_all(self) -> bool:
+        """Start every child that isn't running yet (at the start, and to come back from a pause)."""
+        self.status.state = STARTING
+        for child in self.children:
+            if child.external or (child.proc is not None and child.proc.poll() is None):
+                continue
+            if not await self._bring_up(child):
+                return False
+        self.status.state, self.status.reason, self.status.game = RUNNING, None, None
+        log.info("run: running")
+        return True
+
+    async def _game_now(self) -> str | None:
+        if self._game is None:
+            return None
+        try:
+            found = await asyncio.to_thread(self._game)
+        except Exception:  # noqa: BLE001 - a failed look is "no game": she stays up
+            log.exception("run: looking for a game failed")
+            return None
+        if found is not None:
+            self._game_seen = self._clock()
+        return found
+
+    def _pause(self, game: str) -> None:
+        """G2: free the GPU while a game runs. Only what umi-run started can be stopped."""
+        log.info("run: %s is running: pausing (stopping llama-server and the core)", game)
+        self.status.state, self.status.reason, self.status.game = PAUSED, None, game
+        self.stop()
+        kept = [c.name for c in self.children if c.external]
+        if kept:
+            log.warning("run: %s wasn't started by umi-run, so it keeps its VRAM during the game", ", ".join(kept))
 
     async def _bring_up(self, child: Child, after_crash: bool = False) -> bool:
         """Start ``child`` until it answers /health, at most ``restarts`` times in a row."""
@@ -141,6 +183,18 @@ class Supervisor:
     async def _watch(self) -> None:
         while True:
             await self._sleep(self.check_every_s)
+            game = await self._game_now()
+            if self.status.state == PAUSED:
+                if game is not None:
+                    self.status.game = game
+                elif self._clock() - self._game_seen >= self.resume_after_s:
+                    log.info("run: no game for %.0f s: resuming", self.resume_after_s)
+                    if not await self._bring_all():
+                        return
+                continue
+            if game is not None:
+                self._pause(game)
+                continue
             for child in self.children:
                 if child.external or child.proc is None:
                     continue
@@ -320,9 +374,13 @@ def main() -> None:
     python = sys.executable
     if python.lower().endswith("pythonw.exe"):              # the core logs to a file: python.exe, hidden, is fine
         python = python[: -len("pythonw.exe")] + "python.exe"
+    from umi.games import GameWatch
+
+    game = GameWatch(settings.run.game_folders) if settings.run.pause_for_games else None
     supervisor = Supervisor(children(settings, python), Spawner(logs), http_healthy,
                             restarts=settings.run.restarts, start_timeout_s=settings.run.start_timeout_s,
-                            check_every_s=settings.run.check_every_s, unmute=_unmute_mic)
+                            check_every_s=settings.run.check_every_s, unmute=_unmute_mic, game=game,
+                            resume_after_s=settings.run.resume_after_s)
     import uvicorn
 
     log.info("run: umi-run starting; /status on 127.0.0.1:%d", settings.run.status_port)

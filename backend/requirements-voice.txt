@@ -9,4 +9,3 @@ av==15.1.0                     # PyAV 19 breaks faster-whisper's decode_audio
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*
 soundfile
-psutil
