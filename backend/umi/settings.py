@@ -107,6 +107,24 @@ class MemorySettings:
     history_turns: int = 10            # exchanges kept across restarts; 0 = start fresh each time
 
 
+def _llama_command() -> list[str]:
+    return ["tools/llama.cpp/llama-server.exe", "-m", "models/Qwen3.5-9B-Q4_K_M.gguf", "-c", "16384", "-ngl", "99",
+            "--jinja", "--port", "8080", "--load-mode", "none", "--cache-ram", "0"]
+
+
+@dataclass
+class RunSettings:
+    """umi-run (T6): starts llama-server and the core with no terminal, keeps them up, stops them on exit."""
+
+    llama_command: list[str] = field(default_factory=_llama_command)   # paths relative to the repo root
+    core_port: int = 8765
+    status_port: int = 8766            # GET /status for the app
+    logs_dir: str = "data/logs"        # relative to the repo root; data/ is gitignored
+    start_timeout_s: float = 240.0     # the core loads her voice and hearing in ~35 s; a cold disk is slower
+    restarts: int = 3                  # failed starts in a row before /status says "failed"
+    check_every_s: float = 2.0
+
+
 @dataclass
 class Settings:
     user_name: str = "Gabox"
@@ -118,6 +136,7 @@ class Settings:
     vad: VADSettings = field(default_factory=VADSettings)
     stt: STTSettings = field(default_factory=STTSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
+    run: RunSettings = field(default_factory=RunSettings)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Settings":

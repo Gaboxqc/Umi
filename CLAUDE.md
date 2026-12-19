@@ -38,6 +38,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/apps.py         The Start menu's apps (Get-StartApps, cached) and finding one by the name said (T2, D3)
   umi/pc.py           Her hands on the PC: open, switch, close apps; minimize all, close all, shutdown (ctypes; T2-T4)
   umi/audio.py        The PC's sound: main volume and the mic's mute (pycaw; T5)
+  umi/run.py          umi-run: starts llama-server and the core hidden, restarts them, GET /status on 8766 (T6)
   umi/commands.py     Reads PC commands from the user's words before she answers (open, close, switch, all, shutdown,
                          volume, mute/unmute the mic)
   umi/confirm.py      Actions that wait for a yes (shutdown, closing Steam/Epic): yes/cancel words, notes (T4, D2)
@@ -84,6 +85,12 @@ Keep this map current when you add a top-level module or entry point.
 py -3.12 -m venv backend\.venv
 backend\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
+
+# Everything at once, no terminal window (T6): llama-server + the core, restarted if one exits.
+# Logs in data\logs\ (umi-run.log, llama-server.log, core.log); status at http://127.0.0.1:8766/status.
+# Stop it from Task Manager (pythonw.exe): both children stop with it. The command line is run.llama_command
+# in backend\settings.yaml. The two commands below still work by hand, for debugging.
+cd backend; .venv\Scripts\pythonw.exe -m umi.run; cd ..
 
 # Local LLM server (llama.cpp, CUDA build)
 # --load-mode none = no mmap (this build has no --no-mmap): saves ~3.5 GB of system RAM

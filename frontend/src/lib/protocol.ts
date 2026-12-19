@@ -52,6 +52,13 @@ export type ClientMessage =
   | { type: "mic.unmute" }
   | { type: "ping" };
 
+/** umi-run's GET /status (T6). */
+export interface RunStatus {
+  state: "starting" | "running" | "paused" | "failed";
+  reason: string | null;
+  game: string | null;
+}
+
 export type AudioChunk = Extract<CoreMessage, { type: "audio.chunk" }>;
 
 /** The last 4-10 words she was saying, from the share of the sentence that was heard (rule 5). */
