@@ -7,6 +7,8 @@
 The session runs the command at once (or holds it for a yes) and adds a bracketed note to the user's message,
 so her reply says what really happened. Her own ``#tool:`` lines stay as a backup for phrasings this misses.
 ``known(name)`` says whether a name is an app in the Start menu: "cierra la puerta" is not a command.
+A plain "abre Photoshop" with no such app is still a command (``Command("open", "Photoshop", known=False)``):
+the core tells her it isn't in the Start menu, so she can't claim she opened it.
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ from typing import Callable
 class Command:
     action: str                 # open | switch | close | minimize_all | close_all | shutdown
     app: str = ""               # open / switch / close: the app as the user named it
+    known: bool = True          # False: a clear open/close of a name that isn't in the Start menu
 
 
 def _plain(text: str) -> str:
@@ -46,6 +49,15 @@ _STOP = re.compile(r"[.,;:!?¿¡]|\b(?:y|and|porfa|por\s+favor|please|ahora|now|
 _LEADING = {"el", "la", "los", "las", "lo", "un", "una", "the", "a", "an", "mi", "my", "me", "te", "to", "app", "programa",
             "aplicacion", "umi"}
 _TRAILING = {"umi", "app", "programa", "aplicacion", "porfa", "please", "por", "favor"}
+# An unknown name counts only after a verb that can only mean an app ("pon", "start", "run", "inicia sesión",
+# "quit smoking" can mean other things), with no article or pronoun before it ("abre la puerta", "close your
+# eyes", "open it") unless the user wrote it with a capital ("abre el Photoshop"), and at most three words.
+_STRONG = re.compile(r"(?:abre|abreme|abrir|abres|open|launch|lanza|lanzame|cierra|cierrame|cerrar|cierras|close)")
+_NOT_AN_APP = {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "the", "a", "an", "mi", "mis", "my", "tu",
+               "tus", "your", "su", "sus", "his", "her", "their", "our", "it", "this", "that", "these", "those", "eso",
+               "esto", "ese", "esa", "este", "esta", "up", "sesion", "ojos", "puerta", "boca", "ventana", "ventanas",
+               "eyes", "door", "mouth", "window", "windows", "tab", "pestana", "con", "with", "de", "of", "for", "para",
+               "en", "in", "on", "off", "out", "down", "back"}
 
 
 def read(text: str, known: Callable[[str], bool]) -> Command | None:
@@ -68,7 +80,29 @@ def read(text: str, known: Callable[[str], bool]) -> Command | None:
         name = _app_name(rest, known)
         if name:
             return Command(action, name)
+        if action != "switch" and re.fullmatch(_STRONG, verb):
+            unknown = _unknown_name(rest, text)
+            if unknown:
+                return Command(action, unknown, known=False)
     return None
+
+
+def _unknown_name(rest: str, text: str) -> str:
+    """The name after a clear open/close verb when no app has it, as the user wrote it ("Photoshop"), or ""."""
+    stop = _STOP.search(rest)
+    words = (rest[:stop.start()] if stop else rest).split()
+    while words and words[-1] in _TRAILING:
+        words = words[:-1]
+    if not words or len(words) > 3 + (words[0] in _LEADING):
+        return ""
+    original = {_plain(w): w for w in re.findall(r"[^\W_][\w'&+]*", text)}
+    if words[0] in _NOT_AN_APP or words[0] in _LEADING:
+        if words[0] not in ("el", "la", "the") or len(words) < 2 or not original.get(words[1], "a")[:1].isupper():
+            return ""
+        words = words[1:]
+    if len(words) > 3 or any(w in _NOT_AN_APP for w in words) or words[0] in _BEFORE:
+        return ""
+    return " ".join(original.get(w, w) for w in words)
 
 
 def _app_name(rest: str, known: Callable[[str], bool]) -> str:

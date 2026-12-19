@@ -42,11 +42,24 @@ def test_commands(text, command):
     "Steam está lentísimo hoy.", "I opened Brave earlier and it crashed on me.", "Brave se cerró solo otra vez, qué raro.",
     "Uf, qué día, ya quiero apagar todo e irme a dormir.", "no abras Steam", "don't close Brave", "¿cómo abro Steam?",
     "how do I open Brave?", "I start work at 9", "cierra la puerta", "apaga la luz", "Thanks! How was your day?",
-    "Ponme un temporizador de 10 minutos para la pasta", "abre Photoshop", "my brother runs a shop",
+    "Ponme un temporizador de 10 minutos para la pasta", "my brother runs a shop", "abre la puerta",
+    "close your eyes", "open it", "ábrelo", "inicia sesión", "pon música", "start the timer", "open the door, please",
+    "cierra los ojos un rato", "switch to Photoshop", "quit smoking", "Umi, open up to me",
     "Mañana es el gran día, qué nervios.",
 ])
 def test_not_commands(text):
     assert read(text, known) is None
+
+
+@pytest.mark.parametrize("text, command", [
+    ("abre Photoshop", Command("open", "Photoshop", known=False)),
+    ("Umi, open Photoshop, please.", Command("open", "Photoshop", known=False)),
+    ("ábreme el Photoshop porfa", Command("open", "Photoshop", known=False)),
+    ("cierra Spotify", Command("close", "Spotify", known=False)),
+    ("Launch Visual Studio Code", Command("open", "Visual Studio Code", known=False)),
+])
+def test_a_clear_command_for_an_unknown_app(text, command):
+    assert read(text, known) == command
 
 
 # --------------------------------------------------------------------------- in a conversation
@@ -109,6 +122,12 @@ def test_a_mention_runs_nothing_and_gets_no_note():
     assert "(Done" not in first_user(c)
 
 
-def test_an_unknown_app_is_left_to_her_line():
-    c, d = say('[happy]"¡Voy!"', "abre Photoshop", desktop=FakeDesktop(ALL))
+def test_an_unknown_app_gets_a_not_found_note_before_she_answers():
+    c, d = say('[sad]"No lo tengo."', "abre Photoshop", desktop=FakeDesktop(ALL))
     assert d.launched == [] and "(Done" not in first_user(c)
+    assert '(You looked for an app called "Photoshop", but it isn\'t in the Start menu.' in first_user(c)
+
+
+def test_her_line_for_an_unknown_app_does_not_run_after_the_note():
+    c, d = say('[happy]"¡Voy!"\n#tool: open Photoshop', "abre Photoshop", desktop=FakeDesktop(ALL))
+    assert d.launched == [] and len(c.llm.requests) == 1

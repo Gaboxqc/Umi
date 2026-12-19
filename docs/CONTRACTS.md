@@ -445,9 +445,12 @@ word). The core runs it at once (open returns right after launching; the 10 s wi
 yes, and adds a note after the user's words, kept in history: `(Done: you are opening "<app>" now. Say so in a few
 words.)`, `(Done: "<app>" was already open, and you brought it to the front. ...)`, `(Done: you closed "<app>". ...)`,
 `(Done: you closed <n> windows, all but yours. ...)`, `(Done: you minimized <n> windows. ...)`, the ask note for
-shutdown and Steam/Epic, or the failure notes above. Her PC tool lines in that turn are ignored. When the words hold no
-command (an unusual phrasing, or an app the reader didn't find), her tool lines still run through the word gates, as
-before. Log: `pc: <action> '<app>' → <status> (...) · words '...' (read by the core)`.
+shutdown and Steam/Epic, or the failure notes above. Her PC tool lines in that turn are ignored. A clear open or close
+verb (abre, ábreme, abrir, open, launch, lanza, cierra, cerrar, close) followed by one to three words that no app has is
+still a command, so she gets the not-found note before she answers ("abre Photoshop"); not when an article, pronoun or
+common noun comes first ("abre la puerta", "close your eyes", "open it"), unless the name after "el/la/the" is written
+with a capital ("ábreme el Photoshop"). When the words hold no command (an unusual phrasing), her tool lines still run
+through the word gates, as before. Log: `pc: <action> '<app>' → <status> (...) · words '...' (read by the core)`.
 
 **A yes first (v0.10, design D2, A4, A5):** `shutdown`, and `close` of Steam or Epic Games Launcher, become the
 session's one *pending action* (a new one replaces it; it lasts 20 s). If her reply has no `?`, a proactive turn makes her

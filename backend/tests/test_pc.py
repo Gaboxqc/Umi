@@ -237,10 +237,11 @@ def test_an_open_nobody_asked_for_does_nothing():
 
 
 def test_an_app_that_isnt_there_gets_a_spoken_answer():
+    """Her tool line (the fallback, for words the core doesn't read) for an app that isn't there."""
     async def main():
         c, desk = client_with_pc('[happy]"¡Voy!"\n#tool: open Photoshop', '[sad]"No lo encuentro."')
         await c.start()
-        await c.say(type="user.text", turn_id="t1", text="Abre Photoshop")
+        await c.say(type="user.text", turn_id="t1", text="Quiero usar Photoshop, ¿me lo abres?")
         await c.session.drain()
         await c.session.close()
         return c, desk

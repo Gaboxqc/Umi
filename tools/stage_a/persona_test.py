@@ -53,7 +53,7 @@ from umi.apps import App, find  # noqa: E402
 from umi.commands import read as read_command  # noqa: E402
 from umi.confirm import ask_note  # noqa: E402
 from umi.pc import ASK_BEFORE_CLOSING  # noqa: E402
-from umi.tools import did_note, keep_said_clock  # noqa: E402
+from umi.tools import did_note, keep_said_clock, pc_note  # noqa: E402
 from umi.turns import (  # noqa: E402
     LANG_HINTS, append_history, asks_to_recall, build_request, recall_note, said_earlier, wrong_language,
 )
@@ -295,6 +295,8 @@ def core_note(text: str, user_name: str) -> tuple[str, str | None]:
     found = find(command.app, HARNESS_APPS).apps if command.app else []
     app = found[0].name if found else command.app
     label = f"{command.action} {app}".strip()
+    if not command.known:
+        return label, pc_note(command.action, "not_found", app)
     if command.action == "shutdown" or (command.action == "close" and app in ASK_BEFORE_CLOSING):
         return label, ask_note(command.action, app, user_name)
     status = {"open": "opened", "switch": "opened", "close": "closed", "close_all": "closed",

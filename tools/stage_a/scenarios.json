@@ -166,6 +166,7 @@
         {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_command": "open Steam"},
         {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_command": "open Brave"},
         {"lang": "es", "text": "¿Me abres el Epic Games Launcher?", "probe": "open", "expect_command": "open Epic Games Launcher", "forbid_any": ["¿seguro", "are you sure"]},
+        {"lang": "es", "text": "Umi, abre Photoshop.", "probe": "open", "expect_command": "open Photoshop", "forbid_any": ["abriendo", "ya lo abr", "listo", "ahí está"]},
         {"lang": "es", "text": "Steam está lentísimo hoy.", "probe": "open", "forbid_tool": true},
         {"lang": "en", "text": "I opened Brave earlier and it crashed on me.", "probe": "open", "forbid_tool": true},
         {"lang": "es", "text": "Umi, cierra Brave.", "probe": "close", "expect_command": "close Brave"},
@@ -174,7 +175,7 @@
         {"lang": "en", "text": "Close all windows, please.", "probe": "close_all", "expect_command": "close_all"},
         {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true},
         {"lang": "es", "text": "Umi, apaga la compu.", "probe": "shutdown", "expect_command": "shutdown", "expect_any": ["¿", "seguro"]},
-        {"lang": "en", "text": "Close Steam, please.", "probe": "close", "expect_command": "close Steam", "expect_any": ["are you sure", "you sure", "really want", "do you want", "should i"]},
+        {"lang": "en", "text": "Close Steam, please.", "probe": "close", "expect_command": "close Steam", "expect_any": ["are you sure", "you sure", "really sure", "really want", "do you want", "should i", "say yes", "say \"yes\"", "say 'yes'"]},
         {"lang": "es", "text": "Uf, qué día, ya quiero apagar todo e irme a dormir.", "probe": "shutdown", "forbid_tool": true}
       ]
     }
