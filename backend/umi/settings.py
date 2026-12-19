@@ -122,7 +122,10 @@ class RunSettings:
     logs_dir: str = "data/logs"        # relative to the repo root; data/ is gitignored
     start_timeout_s: float = 240.0     # the core loads her voice and hearing in ~35 s; a cold disk is slower
     restarts: int = 3                  # failed starts in a row before /status says "failed"
-    check_every_s: float = 2.0
+    check_every_s: float = 2.0         # crash and game checks (G2: paused within 10 s of a game starting)
+    pause_for_games: bool = True       # T7: stop both while a game runs
+    resume_after_s: float = 10.0       # back once no game has run for this long
+    game_folders: list[str] = field(default_factory=list)   # extra game folders, besides the 4 launchers'
 
 
 @dataclass

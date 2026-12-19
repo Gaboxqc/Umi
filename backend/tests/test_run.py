@@ -5,7 +5,7 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from umi.run import FAILED, RUNNING, STARTING, Child, Supervisor, children, create_app
+from umi.run import FAILED, PAUSED, RUNNING, STARTING, Child, Supervisor, children, create_app
 from umi.settings import Settings
 from test_turns import run
 
@@ -185,3 +185,96 @@ def test_status_endpoint_and_origin_rule():
         assert body["state"] in (STARTING, FAILED) and body["game"] is None
         assert client.get("/status", headers={"Origin": "http://tauri.localhost"}).status_code == 200
         assert client.get("/status", headers={"Origin": "https://evil.example"}).status_code == 403
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+async def ticking(clock, step=1.0):
+    async def sleep(_seconds):
+        clock.now += step
+        await asyncio.sleep(0)
+    return sleep
+
+
+def test_a_game_pauses_both_and_they_come_back_after_it_closes():
+    async def main():
+        world, clock, game = World(), Clock(), {"name": None}
+        sup = Supervisor(kids(), world.spawn, world.healthy, unmute=world.unmute, sleep=await ticking(clock),
+                         clock=clock, game=lambda: game["name"], resume_after_s=10)
+        task = asyncio.create_task(sup.run())
+        await until(lambda: sup.status.state == RUNNING)
+        game["name"] = "eldenring.exe"
+        await until(lambda: sup.status.state == PAUSED)
+        paused = (dict(sup.status.json()), list(world.stopped))
+        game["name"] = None
+        closed_at = clock.now
+        await until(lambda: sup.status.state != PAUSED)
+        assert sup.status.game is None                        # coming back: the game is gone
+        await until(lambda: sup.status.state == RUNNING)
+        back_after = clock.now - closed_at
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return world, paused, back_after
+    world, (status, stopped), back_after = run(main())
+    assert status == {"state": "paused", "reason": None, "game": "eldenring.exe"}
+    assert stopped == ["core", "llama-server"]
+    assert world.started == ["llama-server", "core", "llama-server", "core"]
+    assert back_after >= 10
+
+
+def test_a_game_already_running_at_start_starts_nothing():
+    async def main():
+        world, clock = World(), Clock()
+        sup = Supervisor(kids(), world.spawn, world.healthy, sleep=await ticking(clock), clock=clock,
+                         game=lambda: "VALORANT.exe")
+        task = asyncio.create_task(sup.run())
+        await until(lambda: sup.status.state == PAUSED)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return world, sup
+    world, sup = run(main())
+    assert world.started == [] and sup.status.game == "VALORANT.exe"
+
+
+def test_a_paused_child_is_not_a_crash():
+    async def main():
+        world, clock, game = World(), Clock(), {"name": None}
+        sup = Supervisor(kids(), world.spawn, world.healthy, sleep=await ticking(clock), clock=clock,
+                         game=lambda: game["name"])
+        task = asyncio.create_task(sup.run())
+        await until(lambda: sup.status.state == RUNNING)
+        game["name"] = "HaloInfinite.exe"
+        await until(lambda: sup.status.state == PAUSED)
+        for _ in range(30):
+            await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return world, sup
+    world, sup = run(main())
+    assert world.started == ["llama-server", "core"] and sup.status.restarts == {}
+
+
+def test_a_failing_game_check_keeps_her_up():
+    def broken():
+        raise PermissionError("no process list")
+
+    async def main():
+        world = World()
+        sup = Supervisor(kids(), world.spawn, world.healthy, sleep=no_wait, game=broken)
+        task = asyncio.create_task(sup.run())
+        await until(lambda: sup.status.state == RUNNING)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        state = sup.status.state
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return state
+    assert run(main()) == RUNNING
