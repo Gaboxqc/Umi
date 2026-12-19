@@ -43,7 +43,8 @@ def what(action: str, app: str = "") -> str:
 
 def ask_note(action: str, app: str, user_name: str) -> str:
     """When her reply didn't ask: she must, before anything happens."""
-    return f"(Before you {what(action, app)}, ask {user_name} if they're sure. Nothing happens until they say yes.)"
+    return (f"(Nothing has happened yet: to {what(action, app)} you need a yes first. Ask {user_name} if they're sure. "
+            f"Nothing happens until they say yes.)")
 
 
 def done_note(action: str, app: str, status: str) -> str:

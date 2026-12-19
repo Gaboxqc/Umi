@@ -135,7 +135,14 @@ def test_her_yes_reply_cant_ask_again():
 def test_if_she_didnt_ask_the_core_makes_her():
     c, d = talk(['[happy]"¡Apagando!"\n#tool: shutdown', '[worried]"¿Seguro?"'], "Umi, apaga la compu")
     assert d.shutdowns == []
-    assert last_user(c).startswith("(Before you turn off the PC, ask")
+    assert last_user(c).startswith("(Nothing has happened yet: to turn off the PC you need a yes first.")
+
+
+def test_the_words_alone_set_it_up_without_her_line():
+    # T4 PC check: in the core she asked "¿Seguro?" with no tool line, 3 times of 3.
+    c, d = talk(['[worried]"¿Seguro que la apago?"', '[happy]"¡Listo!"'], "Umi, apaga la compu", "sí")
+    assert d.shutdowns == [30]
+    assert last_user(c).startswith("sí\n(It worked: the PC is now turning off")
 
 
 def test_windows_refusing_the_shutdown_is_said():
@@ -181,11 +188,10 @@ def test_notes():
 # --------------------------------------------------------------------------- the tool line on the yes turn (T4 PC check)
 
 
-def test_she_asked_without_the_line_then_wrote_it_on_the_yes():
-    c, d = talk(['[worried]"¿Seguro que quieres apagar la compu?"', '[happy]"Bueno, la apago."\n#tool: shutdown',
-                 '[happy]"¡En treinta segundos!"'], "Umi, apaga la compu", "sí")
+def test_her_line_on_the_yes_turn_does_not_run_it_twice():
+    c, d = talk(['[worried]"¿Seguro que quieres apagar la compu?"', '[happy]"Bueno, la apago."\n#tool: shutdown'],
+                "Umi, apaga la compu", "sí")
     assert d.shutdowns == [30]
-    assert last_user(c).startswith("(It worked: the PC is now turning off")
 
 
 def test_a_line_on_a_yes_needs_the_ask_one_turn_before():
@@ -193,11 +199,18 @@ def test_a_line_on_a_yes_needs_the_ask_one_turn_before():
     assert d.shutdowns == []
 
 
-def test_a_line_on_a_yes_needs_her_question():
-    c, d = talk(['[happy]"Mmm."', '[happy]"La apago."\n#tool: shutdown'], "Umi, apaga la compu", "sí")
-    assert d.shutdowns == []
+def test_a_late_close_line_needs_her_question():
+    c, d = talk(['[happy]"Mmm."', '[happy]"Lo cierro."\n#tool: close Steam'], "cierra Steam", "sí")
+    assert "closed" not in d.__dict__
 
 
 def test_closing_steam_with_the_line_on_the_yes():
     c, d = talk(['[worried]"¿Cierro Steam?"', '[happy]"¡Listo!"\n#tool: close Steam'], "cierra Steam", "sí")
     assert d.closed == [STEAM]
+
+
+def test_a_yes_after_a_blocked_line_runs_nothing():
+    # T4 persona run: "ya quiero apagar todo e irme a dormir" got #tool: shutdown and "¿quieres que apague todo?".
+    c, d = talk(['[worried]"¿Quieres que apague todo?"\n#tool: shutdown', '[happy]"¡Va!"\n#tool: shutdown'],
+                "Uf, qué día, ya quiero apagar todo e irme a dormir.", "sí")
+    assert d.shutdowns == [] and c.session._pending is None

@@ -34,7 +34,7 @@ When {{user_name}} asks you to forget something, always add this line, even if y
 #tool: forget <the fact to forget, in English, as you would have noted it>
 When {{user_name}}'s latest message asks you to open, close or switch to an app, or to minimize or close all the windows, add one of these lines, with the app's name as they said it:
 #tool: open <app name>
-#tool: close <app name>
+#tool: close <app name>   (Steam or Epic Games Launcher: ask "¿Seguro?" first; it closes only after a yes)
 #tool: switch <app name>
 #tool: minimize_all
 #tool: close_all

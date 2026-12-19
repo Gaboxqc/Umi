@@ -503,7 +503,7 @@ class TurnManager:
         if turn.status in (CANCELLED, ERROR):
             return
         turn.metadata_handled = True
-        if self._on_metadata and (turn.remember or turn.tools):
+        if self._on_metadata:               # T4: every finished turn (a shutdown request needs no tool line)
             await self._on_metadata(turn, list(turn.remember), list(turn.tools))
 
     async def _generate(self, turn: Turn) -> None:

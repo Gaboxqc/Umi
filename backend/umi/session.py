@@ -471,6 +471,17 @@ class VoiceSession:
         """Turn rule 6: called once, only for a protected, fully generated turn."""
         if remember and self.engines.memory is not None:
             self._spawn(self._remember(turn.turn_id, remember, turn.text if turn.source != "proactive" else None))
+        if (turn.source != "proactive" and turn.turn_id not in self._answered
+                and asked_for("shutdown", turn.text)):
+            # T4 PC check: in the core she asked "¿Seguro?" but left out the tool line 3 times of 3. Turning the PC
+            # off needs a yes anyway, so the user's own words set it up; her tool lines for this turn are ignored.
+            log.info("turn %s: shutdown asked for in the words %r", turn.turn_id[:8], turn.text)
+            if self.engines.pc is None:
+                log.warning("pc: shutdown → unavailable (not on Windows) · words %r", turn.text)
+                self._spawn(self._say_proactively(pc_note("shutdown", "failed") or ""))
+            else:
+                self._spawn(self._ask_first(turn, "shutdown", ""))
+            return
         for line in tools[:1]:                       # contract section 8: zero or one per reply
             await self._run_tool(turn, line)
 

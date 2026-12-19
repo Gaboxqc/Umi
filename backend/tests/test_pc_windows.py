@@ -192,7 +192,7 @@ def test_closing_steam_waits_and_she_asks_if_her_line_didnt():
     c, d = say_once('[happy]"¡Cerrando Steam!"\n#tool: close Steam', "cierra Steam", '[neutral]"¿Seguro?"')
     assert "closed" not in d.__dict__
     assert c.of("turn.begin")[-1]["source"] == "proactive"
-    assert c.llm.requests[-1][-1]["content"].startswith('(Before you close "Steam", ask')
+    assert c.llm.requests[-1][-1]["content"].startswith('(Nothing has happened yet: to close "Steam" you need a yes first.')
 
 
 def test_switch_runs_open_when_the_app_isnt_running():
