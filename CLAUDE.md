@@ -33,9 +33,9 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
   umi/memory.py       Her memory: SQLite facts + vectors, near-duplicate rewrite, centered search (contract section 7)
   umi/history.py      Her recent conversation on disk (data/history.json), picked up after a restart (C5)
-  umi/tools.py        Her local tools: #tool: timer / forget / open (contract section 8)
+  umi/tools.py        Her local tools: #tool: timer / forget / open / close / switch / minimize_all / close_all (section 8)
   umi/apps.py         The Start menu's apps (Get-StartApps, cached) and finding one by the name said (T2, D3)
-  umi/pc.py           Her hands on the PC: open an app or bring its window to the front (ctypes; T2)
+  umi/pc.py           Her hands on the PC: open, switch, close apps; minimize all, close all (ctypes; T2, T3)
   umi/avatar.py       Her Live2D model for the app: GET /avatar, model files, banks with fallbacks (Stage D)
   umi/prompt.py       Card + template -> system prompt
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
@@ -56,7 +56,8 @@ tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_che
                          voice_client)
 tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
                          facts across a restart; memory_talk: typed conversation with the core: tell, ask, tools, list)
-tools/pc/                PC checks for app control (open_check: find and open Start menu apps)
+tools/pc/                PC checks for app control (open_check: find and open Start menu apps; windows_check:
+                         close, switch, minimize all, close all)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -125,6 +126,9 @@ python tools\stage_d\setup_avatar.py --check
 # App control (T2): what names find in the Start menu, then open one for real
 python tools\pc\open_check.py
 python tools\pc\open_check.py --launch Steam
+# T3: list windows and what "all" would touch (changes nothing), then each action
+python tools\pc\windows_check.py
+python tools\pc\windows_check.py --close Brave
 
 # Tests
 python -m pytest backend\tests -q

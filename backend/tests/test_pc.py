@@ -112,6 +112,22 @@ class FakeDesktop:
         self.focused.append(window)
         return self.focus_ok
 
+    # T3
+    closed: list[Window]
+    minimized: list[Window]
+    own: set[int] = set()
+
+    def close(self, window):
+        self.__dict__.setdefault("closed", []).append(window)
+        return not self.fail
+
+    def minimize(self, window):
+        self.__dict__.setdefault("minimized", []).append(window)
+        return not self.fail
+
+    def own_pids(self):
+        return self.own
+
 
 STEAM_WINDOW = Window(11, "Steam", "C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe")
 BRAVE_WINDOW = Window(22, "Umi docs - Brave", "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe")
@@ -119,8 +135,8 @@ EPIC_WINDOW = Window(33, "Epic Games Launcher", "C:\\Program Files\\Epic Games\\
 NOTEPAD = Window(44, "steam notes.txt - Notepad", "C:\\Windows\\notepad.exe")
 
 
-def pc(desktop):
-    return PC(AppIndex(lambda: START_MENU), desktop)
+def pc(desktop, wait_s=0.0):
+    return PC(AppIndex(lambda: START_MENU), desktop, wait_s=wait_s, sleep=lambda _s: None)
 
 
 def test_opens_an_app_by_its_start_menu_id():
@@ -238,7 +254,7 @@ def test_two_fitting_apps_make_her_ask_which():
     async def main():
         c, desk = client_with_pc('[happy]"¡Claro!"\n#tool: open Microsoft', '[neutral]"¿Cuál?"')
         await c.start()
-        await c.say(type="user.text", turn_id="t1", text="Open Microsoft")
+        await c.say(type="user.text", turn_id="t1", text="Abre Microsoft")
         await c.session.drain()
         await c.session.close()
         return c, desk
@@ -285,3 +301,30 @@ def test_a_longer_missing_app_does_not_open_a_shorter_one():
     assert find("Photoshop", menu).kind == "none"
     assert find("Photos", menu).apps[0].name == "Photos"
     assert find("Stean", menu).apps[0].name == "Steam"
+
+
+class SlowDesktop(FakeDesktop):
+    """The app's window appears only after the n-th launch."""
+
+    def __init__(self, window, appears_after):
+        super().__init__()
+        self.window, self.appears_after = window, appears_after
+
+    def windows(self):
+        return [self.window] if len(self.launched) >= self.appears_after else []
+
+
+def test_open_waits_for_the_window():
+    d = SlowDesktop(STEAM_WINDOW, 1)
+    assert pc(d, wait_s=2).open("Steam") == Result(OPENED, "Steam") and len(d.launched) == 1
+
+
+def test_open_launches_again_when_nothing_shows_up():
+    d = SlowDesktop(STEAM_WINDOW, 2)
+    assert pc(d, wait_s=2).open("Steam") == Result(OPENED, "Steam") and len(d.launched) == 2
+
+
+def test_open_says_in_the_log_when_it_never_showed_up():
+    d = SlowDesktop(STEAM_WINDOW, 99)
+    result = pc(d, wait_s=2).open("Steam")
+    assert result.status == OPENED and "no window" in result.why and len(d.launched) == 2

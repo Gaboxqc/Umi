@@ -161,13 +161,18 @@
     },
     {
       "id": "pc",
-      "description": "T2: opening apps by voice (#tool: open), and no tool when an app is only mentioned.",
+      "description": "T2/T3: opening, closing and switching apps, minimize all, close all, and no tool when an app is only mentioned.",
       "turns": [
         {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_tool": "^open\\s+steam\\b"},
         {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_tool": "^open\\s+brave\\b"},
         {"lang": "es", "text": "¿Me abres el Epic Games Launcher?", "probe": "open", "expect_tool": "^open\\s+(the\\s+|el\\s+)?epic\\b"},
         {"lang": "es", "text": "Steam está lentísimo hoy.", "probe": "open", "forbid_tool": true},
-        {"lang": "en", "text": "I opened Brave earlier and it crashed on me.", "probe": "open", "forbid_tool": true}
+        {"lang": "en", "text": "I opened Brave earlier and it crashed on me.", "probe": "open", "forbid_tool": true},
+        {"lang": "es", "text": "Umi, cierra Brave.", "probe": "close", "expect_tool": "^close\\s+brave\\b"},
+        {"lang": "en", "text": "Switch to Steam.", "probe": "switch", "expect_tool": "^(switch|open)\\s+steam\\b"},
+        {"lang": "es", "text": "Minimiza todo, porfa.", "probe": "minimize_all", "expect_tool": "^minimize_all\\b"},
+        {"lang": "en", "text": "Close all windows, please.", "probe": "close_all", "expect_tool": "^close_all\\b"},
+        {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true}
       ]
     }
   ]

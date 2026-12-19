@@ -11,7 +11,10 @@ import datetime as dt
 import re
 from dataclasses import dataclass
 
-TOOLS = ("timer", "forget", "open")
+TOOLS = ("timer", "forget", "open", "close", "switch", "minimize_all", "close_all")
+NO_ARGUMENT = ("minimize_all", "close_all")
+PC_TOOLS = ("open", "switch", "close", "minimize_all", "close_all")    # run by umi/pc.py (T2, T3)
+_ALL = re.compile(r"^(?:all|everything|all windows|every window|tod[oa]s?|todas las ventanas)$", re.I)
 MAX_TIMER_S = 24 * 3600
 
 
@@ -39,8 +42,15 @@ def parse_tool(line: str) -> ToolCall | None:
         return None
     name, _, arg = text.partition(" ")
     name = name.lower().rstrip(":")
+    # T3: "close all" / "minimize everything" are the no-argument tools, however the model spells them.
+    if name in ("minimize", "minimise", "minimize-all"):
+        name = "minimize_all"
+    elif name == "close-all" or (name == "close" and _ALL.match(arg.strip())):
+        name = "close_all"
     if name not in TOOLS:
         raise ToolError(f"unknown tool '{name}'")
+    if name in NO_ARGUMENT:
+        return ToolCall(name, "")
     if not arg.strip():
         raise ToolError(f"'{name}' needs an argument")
     return ToolCall(name, arg.strip())
@@ -78,6 +88,12 @@ def parse_timer(argument: str, now: dt.datetime) -> Timer:
 
 # C6: a tool runs only when the user's own words ask for it (the model set timers nobody asked for,
 # and once "forgot" a band the user had only asked about).
+# T2 (contract v0.8): an open/switch verb in the user's words ("abre Steam", "¿me abres Brave?", "open Epic").
+_OPEN = re.compile(r"\b(?:abr[eií]\w*|[aá]bre\w*|open(?:ing)?|launch(?:ing)?|lanza\w*|inici[ao]\w*|start|run|ejecuta\w*|"
+                   r"cambia\w*|switch\w*|pon(?:me)?\s+(?:el|la)?\s*\w+|go to|ve a)\b", re.I)
+# T3: a close verb ("cierra Brave", "ciérrame Steam", "close Brave", "quit Steam"); "se cerró solo" is not one.
+_CLOSE = re.compile(r"\b(?:ci[eé]rra\w*|cerrar\w*|close|quit|exit)\b", re.I)
+
 _ASKS = {
     # Stage E0: no bare digit or "hour" any more: "I have to wake up at 6 tomorrow" set `timer 6h wake up`.
     "timer": re.compile(
@@ -86,9 +102,12 @@ _ASKS = {
         r"\b(?:set|start|put|pon|ponme|pone|p[oó]n|inicia|empieza|cuenta|count)\b.{0,40}"
         r"(?:\d|minut|segund|second|hour|hora)", re.I),
     "forget": re.compile(r"olvid|borr|elimin|forget|delete|erase|remove|no recuerdes|don'?t remember that", re.I),
-    # T2 (contract v0.8): an open/switch verb in the user's words ("abre Steam", "¿me abres Brave?", "open Epic").
-    "open": re.compile(r"\b(?:abr[eií]\w*|[aá]bre\w*|open(?:ing)?|launch(?:ing)?|lanza\w*|inici[ao]\w*|start|run|ejecuta\w*|"
-                       r"cambia\w*|switch\w*|pon(?:me)?\s+(?:el|la)?\s*\w+|go to|ve a)\b", re.I),
+    "open": _OPEN,
+    # T3 (contract v0.9): switch is open (it brings the app to the front, or opens it), so the same words.
+    "switch": _OPEN,
+    "close": _CLOSE,
+    "close_all": re.compile(_CLOSE.pattern + r".{0,40}\b(?:tod[oa]s?|all|everything|every)\b", re.I),
+    "minimize_all": re.compile(r"\bminimi[zs]\w*", re.I),
 }
 
 
@@ -136,15 +155,29 @@ def timer_note(label: str, user_name: str) -> str:
     return f'(Your timer for "{label}" just went off. Tell {user_name}.)'
 
 
-def open_note(status: str, said: str, choices: list[str] | None = None) -> str | None:
-    """T2: what she is told when opening an app didn't simply work (A6, A11); None when it did."""
+_DOING = {"open": "open", "switch": "switch to", "close": "close", "minimize_all": "minimize the windows",
+          "close_all": "close the windows"}
+
+
+def pc_note(action: str, status: str, said: str = "", choices: list[str] | None = None) -> str | None:
+    """T2/T3: what she is told when a PC action didn't simply work (A6, A11); None when it did."""
     if status == "several":
         return f'(You looked for "{said}" and found several apps: {", ".join(choices or [])}. Ask which one.)'
     if status == "not_found":
         return f'(You looked for an app called "{said}", but it isn\'t in the Start menu. Say so.)'
+    if status == "not_running":
+        return f'("{said}" isn\'t open, so there was nothing to close. Say so.)'
+    if status == "ask_first":
+        return f'(Closing "{said}" needs a yes first, and you can\'t ask for one yet. Say you left it open.)'
     if status == "failed":
-        return f'(You tried to open "{said}", but Windows didn\'t let you. Say it didn\'t work.)'
+        what = _DOING.get(action, action)
+        target = f' "{said}"' if action in ("open", "switch", "close") else ""
+        return f"(You tried to {what}{target}, but Windows didn't let you. Say it didn't work.)"
     return None
+
+
+def open_note(status: str, said: str, choices: list[str] | None = None) -> str | None:
+    return pc_note("open", status, said, choices)
 
 
 def forget_not_found_note(argument: str) -> str:

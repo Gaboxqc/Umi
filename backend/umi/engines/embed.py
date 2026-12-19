@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from typing import Any
 
 from umi.settings import REPO_DIR, MemorySettings
 
@@ -47,8 +48,8 @@ class HFEmbedder:
 
     def __init__(self, settings: MemorySettings | None = None):
         self.settings = settings or MemorySettings()
-        self._model = None
-        self._tok = None
+        self._model: Any = None         # transformers objects, loaded in load()
+        self._tok: Any = None
         self._lock = threading.Lock()
         self.dim = 0
 
