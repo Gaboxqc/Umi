@@ -238,7 +238,8 @@ def check_reply(raw: str, turn: dict, stage: str = "C", now: dt.datetime | None 
                 problems.append(f"probe '{turn.get('probe')}': brought up {hit} of her notes (at most "
                                 f"{turn['at_most']['n']})")
         # Stage C tools (contract section 8): expect_tool = a regex the #tool line must match;
-        # forbid_tool = no #tool line; expect_now = she says the hour of the time note (rule 9).
+        # forbid_tool = no #tool line; expect_now = she says the hour of the time note (rule 9);
+        # at = "HH:MM", the clock the time note gives for that message (a probe that depends on the time of day).
         if "expect_tool" in turn and not any(re.search(turn["expect_tool"], t, re.I) for t in tools):
             probe_ok = False
             problems.append(f"probe '{turn.get('probe')}': no #tool line like {turn['expect_tool']!r} ({tools})")
@@ -285,6 +286,9 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         if asks_to_recall(turn["text"]) and not said_earlier(turn["text"], history):   # rule 8: as the core does
             block = f"{block}\n{recall_note(args.user_name, bool(block))}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
+        if turn.get("at"):                           # T4 run: "remind me at 18:30" asked at 21:50 is "already past"
+            hour, minute = (int(x) for x in turn["at"].split(":"))
+            now = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
         payload = {
             "model": args.model or "local",

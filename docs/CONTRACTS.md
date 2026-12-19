@@ -440,11 +440,13 @@ ask: `(Before you <turn off the PC | close "<app>">, ask <user> if they're sure.
 The user's next words (typed, or the final transcript; no speculative turn is started while an answer is awaited) decide,
 in the core, never the LLM: a yes word (`sí`, `dale`, `claro`, `hazlo`, `adelante`, `ok`, `vale`, `yes`, `sure`, `do it`,
 `go ahead`, ...) with no no word runs it; anything else drops it. No words in 20 s: dropped. What happened is added to that
-user message as a note, kept in history: `(They said yes: the PC turns off in 30 seconds. Say so, and that "Umi, cancela"
-stops it.)`, `(They said yes: you closed "<app>". Say it's done.)`, `(You won't <...>: they didn't say yes. Go on with what
+user message as a note, kept in history: `(It worked: the PC is now turning off, in 30 seconds. Tell them, and that they
+can still stop it by saying "Umi, cancela".)`, `(It worked: you closed "<app>". Say it's done.)`, `(You won't <...>: they didn't say yes. Go on with what
 they said.)`, or the failure. During a shutdown's 30 s, a cancel word (`cancela`, `cancel`, `no`, `detente`, `stop`,
 `espera`, `abort`, ...) runs `shutdown.exe /a`: `(They cancelled: the PC won't turn off. Say so.)`. A `#tool: shutdown` or
-`close` in the reply to that yes is ignored. `shutdown` needs turn-off words with a PC word (`apaga la compu`, `turn off
+`close` in the reply to that yes is ignored. If nothing was pending, but the user's previous message asked for it, her reply
+to that message asked (has a `?`), and this message is a yes, a `shutdown` or `close` line in this reply runs as confirmed
+(she sometimes asks without the line and writes it after the yes); a note then tells her what happened. `shutdown` needs turn-off words with a PC word (`apaga la compu`, `turn off
 my pc`, `shut down the computer`; "apaga la música" runs nothing).
 
 **PC action log (v0.8, A10):** every PC action writes one line to the core's log, whatever happened:

@@ -50,11 +50,11 @@ def done_note(action: str, app: str, status: str) -> str:
     """Appended to the user's yes, so her answer says what happened."""
     if action == "shutdown":
         if status == "ok":
-            return (f'(They said yes: the PC turns off in {SHUTDOWN_S} seconds. Say so, and that "Umi, cancela" '
-                    f"stops it.)")
+            return (f"(It worked: the PC is now turning off, in {SHUTDOWN_S} seconds. Tell them, and that they can "
+                    f'still stop it by saying "Umi, cancela".)')
         return "(They said yes, but Windows didn't let you turn off the PC. Say it didn't work.)"
     if status == "closed":
-        return f'(They said yes: you closed "{app}". Say it\'s done.)'
+        return f'(It worked: you closed "{app}". Say it\'s done.)'
     if status == "not_running":
         return f'(They said yes, but "{app}" was already closed. Say so.)'
     return f'(They said yes, but Windows didn\'t let you close "{app}". Say it didn\'t work.)'

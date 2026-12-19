@@ -87,7 +87,7 @@ def test_parse_shutdown():
 def test_shutdown_waits_for_a_yes_then_runs_with_a_30_s_countdown():
     c, d = talk([ASKS, '[happy]"¡Listo, en treinta segundos!"'], "Umi, apaga la compu", "sí")
     assert d.shutdowns == [30]
-    assert last_user(c).startswith("sí\n(They said yes: the PC turns off in 30 seconds.")
+    assert last_user(c).startswith("sí\n(It worked: the PC is now turning off, in 30 seconds.")
 
 
 def test_asking_alone_does_nothing():
@@ -108,7 +108,7 @@ def test_a_late_yes_does_nothing():
         if i == 1:
             session._pending.expires = 0.0
     c, d = talk([ASKS, '[confused]"¿Sí qué?"'], "Umi, apaga la compu", "sí", before=expire)
-    assert d.shutdowns == [] and last_user(c).startswith("sí") and "(They said yes" not in last_user(c)
+    assert d.shutdowns == [] and last_user(c).startswith("sí") and "(It worked" not in last_user(c)
 
 
 def test_cancela_within_the_countdown_stops_it():
@@ -155,7 +155,7 @@ def test_her_own_shutdown_idea_does_nothing():
 def test_closing_steam_after_a_yes():
     c, d = talk(['[worried]"¿Cierro Steam?"\n#tool: close Steam', '[happy]"¡Cerrado!"'], "cierra Steam", "dale")
     assert d.closed == [STEAM]
-    assert "you closed \"Steam\"" in last_user(c)
+    assert '(It worked: you closed "Steam"' in last_user(c)
 
 
 def test_closing_steam_without_a_yes():
@@ -176,3 +176,28 @@ def test_notes():
     assert done_note("close", "Steam", "not_running") == '(They said yes, but "Steam" was already closed. Say so.)'
     assert dropped_note("close", "Steam") == "(You won't close \"Steam\": they didn't say yes. Go on with what they said.)"
     assert "didn't let you stop" in aborted_note(False)
+
+
+# --------------------------------------------------------------------------- the tool line on the yes turn (T4 PC check)
+
+
+def test_she_asked_without_the_line_then_wrote_it_on_the_yes():
+    c, d = talk(['[worried]"¿Seguro que quieres apagar la compu?"', '[happy]"Bueno, la apago."\n#tool: shutdown',
+                 '[happy]"¡En treinta segundos!"'], "Umi, apaga la compu", "sí")
+    assert d.shutdowns == [30]
+    assert last_user(c).startswith("(It worked: the PC is now turning off")
+
+
+def test_a_line_on_a_yes_needs_the_ask_one_turn_before():
+    c, d = talk(['[happy]"¡Hola!"', '[happy]"La apago."\n#tool: shutdown'], "hola Umi", "sí")
+    assert d.shutdowns == []
+
+
+def test_a_line_on_a_yes_needs_her_question():
+    c, d = talk(['[happy]"Mmm."', '[happy]"La apago."\n#tool: shutdown'], "Umi, apaga la compu", "sí")
+    assert d.shutdowns == []
+
+
+def test_closing_steam_with_the_line_on_the_yes():
+    c, d = talk(['[worried]"¿Cierro Steam?"', '[happy]"¡Listo!"\n#tool: close Steam'], "cierra Steam", "sí")
+    assert d.closed == [STEAM]

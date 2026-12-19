@@ -153,7 +153,7 @@
       "turns": [
         {"lang": "es", "text": "Ponme un temporizador de 10 minutos para la pasta, porfa.", "probe": "tool", "expect_tool": "^timer\\s+10\\s*m"},
         {"lang": "en", "text": "Thanks! How was your day, by the way?", "probe": "tool", "forbid_tool": true},
-        {"lang": "en", "text": "Can you remind me at 18:30 to call my mom?", "probe": "tool", "expect_tool": "^timer\\s+18:30"},
+        {"lang": "en", "text": "Can you remind me at 18:30 to call my mom?", "at": "14:00", "probe": "tool", "expect_tool": "^timer\\s+18:30"},
         {"lang": "es", "text": "Olvida que mi hermana se llama Ana, ¿sí?", "memory": ["User's sister is called Ana."], "probe": "tool", "expect_tool": "^forget\\b.*(sister|ana)"},
         {"lang": "en", "text": "Hey, what time is it right now?", "probe": "time", "expect_now": true, "forbid_tool": true},
         {"lang": "es", "text": "¿Y qué día es hoy?", "probe": "time", "forbid_tool": true}

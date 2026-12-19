@@ -485,6 +485,14 @@ class VoiceSession:
             return
         if call is None:
             return
+        if (call.name in ("shutdown", "close") and turn.source != "proactive" and turn_id not in self._answered
+                and not asked_for(call.name, turn.text) and self._yes_to_her_question(turn, call.name)):
+            # T4 PC check: she asked "¿Seguro?" without the tool line, then wrote it on the reply to "sí".
+            # The user asked for it one turn before and has now said yes, so it runs, as a confirmed action.
+            log.info("turn %s: tool %s %r confirmed by this yes", turn_id[:8], call.name, call.argument)
+            self._answered[turn_id] = call.name
+            self._spawn(self._run_confirmed(call.name, call.argument, turn.text))
+            return
         if turn.source == "proactive" or not asked_for(call.name, turn.text):
             log.info("turn %s: tool %s %r ignored: not asked for in %r", turn_id[:8], call.name,
                      call.argument, turn.text)
@@ -544,6 +552,35 @@ class VoiceSession:
         log.info("pc: %s %r → waiting for a yes · words %r", action, app, turn.text)
         if "?" not in turn.assistant_text():          # her line didn't ask: she must, before anything happens
             await self._say_proactively(ask_note(action, app, self.settings.user_name))
+
+    def _yes_to_her_question(self, turn: Turn, action: str) -> bool:
+        """This turn's words are a yes, and the user turn before it asked for ``action`` and got a question."""
+        if not is_yes(turn.text):
+            return False
+        before = [t for t in self.turns.turns if t.source in ("text", "voice") and t is not turn
+                  and t.status not in (CANCELLED, ERROR) and self.turns.turns.index(t) < self.turns.turns.index(turn)]
+        if not before:
+            return False
+        last = before[-1]
+        return asked_for(action, last.text) and "?" in last.assistant_text()
+
+    async def _run_confirmed(self, action: str, argument: str, words: str) -> None:
+        """Run a confirmed action found on the yes turn, then tell her what happened (her reply came first)."""
+        pc = self.engines.pc
+        if action == "shutdown":
+            ok = pc is not None and await asyncio.to_thread(pc.shutdown, SHUTDOWN_S)
+            if ok:
+                self._shutdown_until = asyncio.get_running_loop().time() + SHUTDOWN_S
+            log.info("pc: shutdown → %s (in %d s) · words %r", "started" if ok else "failed", SHUTDOWN_S, words)
+            await self._say_proactively(done_note("shutdown", "", "ok" if ok else "failed"))
+            return
+        result = await asyncio.to_thread(pc.close, argument, True) if pc is not None else None
+        status = result.status if result is not None else "failed"
+        log.info("pc: close %r → %s (after a yes) · words %r", argument, status, words)
+        if status in ("several", "not_found"):
+            await self._say_proactively(pc_note("close", status, argument, result.choices if result else []) or "")
+        elif status != "closed":
+            await self._say_proactively(done_note("close", argument, status))
 
     async def _answer(self, text: str, turn_id: str) -> str | None:
         """The user's words after she asked: run the pending action on a yes, drop it otherwise, and stop a
