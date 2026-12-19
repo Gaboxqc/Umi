@@ -497,6 +497,8 @@ class VoiceSession:
         detail = result.app or ", ".join(result.choices)
         if result.count:
             detail = f"{detail}, {result.count} windows" if detail else f"{result.count} windows"
+        if result.why:
+            detail = f"{detail}: {result.why}" if detail else result.why
         log.info("pc: %s %r → %s %s· words %r", action, said, result.status,
                  f"({detail}) " if detail else "", turn.text)
         note = pc_note(action, result.status, result.app or said, result.choices)

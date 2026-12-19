@@ -13,6 +13,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Callable, Protocol
@@ -96,9 +97,12 @@ def kept_by_all(window: Window, own_pids: set[int]) -> bool:
 
 
 class PC:
-    def __init__(self, index: AppIndex, desktop: Desktop):
+    def __init__(self, index: AppIndex, desktop: Desktop, wait_s: float = 10.0,
+                 sleep: Callable[[float], None] = time.sleep):
         self.index = index
         self.desktop = desktop
+        self.wait_s = wait_s            # how long to watch for the app's window after launching it
+        self._sleep = sleep
 
     def _find(self, said: str) -> App | Result:
         """The one app the user named, or the Result that says why not."""
@@ -123,10 +127,25 @@ class PC:
             if running is not None and self.desktop.focus(running):
                 return Result(SWITCHED, app.name)
             self.desktop.launch(app.app_id)
+            if self.wait_s > 0 and not self._shows_up(app):
+                # T2 PC check: once, Brave never started and nothing said why. One more try, then say so in the log.
+                log.warning("pc: %r showed no window in %.0f s, launching it again", app.name, self.wait_s)
+                self.desktop.launch(app.app_id)
+                if not self._shows_up(app):
+                    return Result(OPENED, app.name, why="no window yet after two launches")
         except Exception as err:  # noqa: BLE001 - Windows said no: she says so, the conversation goes on
             log.exception("pc: opening %r failed", app.name)
             return Result(FAILED, app.name, why=str(err))
         return Result(OPENED, app.name)
+
+    def _shows_up(self, app: App) -> bool:
+        waited = 0.0
+        while waited < self.wait_s:
+            self._sleep(0.5)
+            waited += 0.5
+            if window_of(app, self.desktop.windows()):
+                return True
+        return False
 
     # T3: "switch to Brave" is "open Brave": its window comes to the front, or it opens if it isn't running.
     switch = open
