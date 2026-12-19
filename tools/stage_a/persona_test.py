@@ -51,7 +51,7 @@ from umi.reply_parser import (  # noqa: E402
 from umi.memory import is_greeting, memory_block  # noqa: E402
 from umi.tools import keep_said_clock  # noqa: E402
 from umi.turns import (  # noqa: E402
-    LANG_HINTS, append_history, asks_to_recall, build_request, recall_note, wrong_language,
+    LANG_HINTS, append_history, asks_to_recall, build_request, recall_note, said_earlier, wrong_language,
 )
 
 # Parser issues that are not format failures here: they are scored by their own checks
@@ -282,7 +282,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         # The core sends no block for a greeting or a goodbye (rule 8).
         facts = [] if is_greeting(turn["text"], ("Umi", args.user_name)) else turn.get("memory", [])
         block = memory_block(facts, args.user_name)
-        if asks_to_recall(turn["text"]):             # rule 8 (Stage E0): the honesty note, as the core adds it
+        if asks_to_recall(turn["text"]) and not said_earlier(turn["text"], history):   # rule 8: as the core does
             block = f"{block}\n{recall_note(args.user_name, bool(block))}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         request_messages = build_request(system_prompt, history, turn["text"], lang, block, now)
