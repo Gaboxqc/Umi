@@ -55,7 +55,8 @@ from umi.confirm import ask_note  # noqa: E402
 from umi.pc import ASK_BEFORE_CLOSING  # noqa: E402
 from umi.tools import did_note, keep_said_clock, pc_note, sound_note, spoken_time  # noqa: E402
 from umi.turns import (  # noqa: E402
-    LANG_HINTS, append_history, note_in_language, asks_to_recall, build_request, recall_note, said_earlier, wrong_language,
+    LANG_HINTS, append_history, note_in_language, asks_to_recall, build_request, recall_note, recall_topic, said_earlier,
+    wrong_language,
 )
 
 # Parser issues that are not format failures here: they are scored by their own checks
@@ -333,7 +334,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         facts = [] if is_greeting(turn["text"], ("Umi", args.user_name)) else turn.get("memory", [])
         block = memory_block(facts, args.user_name)
         if asks_to_recall(turn["text"]) and not said_earlier(turn["text"], history):   # rule 8: as the core does
-            block = f"{block}\n{recall_note(args.user_name, bool(block))}".strip()
+            note = recall_note(args.user_name, bool(block), recall_topic(turn["text"]), lang)
+            block = f"{block}\n{note}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         if turn.get("at"):                           # T4 run: "remind me at 18:30" asked at 21:50 is "already past"
             hour, minute = (int(x) for x in turn["at"].split(":"))

@@ -844,3 +844,31 @@ def test_note_in_language():
     assert note_in_language("(Done: x.)", "en") == "(Done: x. Reply in English.)"
     assert note_in_language("(a.)\n(b.)", "es") == "(a. Reply in Spanish.)\n(b. Reply in Spanish.)"
     assert note_in_language("(Done: x.)", None) == "(Done: x.)"
+
+
+def test_recall_topic():
+    from umi.turns import recall_topic
+    assert recall_topic("¿Te acuerdas de cómo se llama mi gato?") == ["gato"]
+    assert recall_topic("Do you remember what my favorite band is?") == ["favorite", "band"]
+    assert recall_topic("What did I tell you about my job?") == ["job"]
+
+
+def test_the_honesty_note_names_the_topic_and_says_when_there_are_no_notes():
+    from umi.turns import recall_note
+    bare = recall_note("Gabox", False, ["favorite", "band"], "en")
+    assert 'what you remember about "favorite band"' in bare and "You have no notes about it." in bare
+    assert "never give a name, band, place or job" in bare and bare.endswith("Reply in English.)")
+    noted = recall_note("Gabox", True, ["gato"], "es")
+    assert "a dog is not a cat" in noted and "You have no notes" not in noted and noted.endswith("Reply in Spanish.)")
+    assert recall_note("Gabox").startswith("(Gabox is asking what you remember. You have no notes")
+
+
+def test_the_honesty_note_reaches_the_request_with_the_topic_and_language():
+    async def go():
+        h = Harness('[neutral]"No me lo has dicho, ¿cuál es?"')
+        await h.tm.user_text("¿Te acuerdas de cómo se llama mi gato?")
+        await h.tm.wait_idle()
+        return h
+    h = run(go())
+    sent = h.llm.requests[0][-1]["content"]
+    assert 'what you remember about "gato"' in sent and "Reply in Spanish.)\n" in sent
