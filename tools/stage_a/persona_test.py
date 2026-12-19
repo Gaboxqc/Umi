@@ -53,7 +53,7 @@ from umi.apps import App, find  # noqa: E402
 from umi.commands import read as read_command  # noqa: E402
 from umi.confirm import ask_note  # noqa: E402
 from umi.pc import ASK_BEFORE_CLOSING  # noqa: E402
-from umi.tools import did_note, keep_said_clock, pc_note  # noqa: E402
+from umi.tools import did_note, keep_said_clock, pc_note, sound_note, spoken_time  # noqa: E402
 from umi.turns import (  # noqa: E402
     LANG_HINTS, append_history, note_in_language, asks_to_recall, build_request, recall_note, said_earlier, wrong_language,
 )
@@ -286,12 +286,23 @@ HARNESS_APPS = [App(n, n) for n in ("Steam", "Brave", "Epic Games Launcher", "XB
                                     "Notepad", "Photos", "Microsoft Edge")]
 
 
-def core_note(text: str, user_name: str) -> tuple[str, str | None]:
+def core_note(text: str, user_name: str, now: dt.datetime | None = None) -> tuple[str, str | None]:
     """As the core does before she answers: the PC command in the words, and the note she gets, assuming it
-    worked (opened, 1 app window closed, 3 windows minimized, 4 closed; shutdown and launchers wait for a yes)."""
+    worked (opened, 1 app window closed, 3 windows minimized, 4 closed; shutdown and launchers wait for a yes;
+    the volume starts at 30 %)."""
+    now = now or dt.datetime.now()
     command = read_command(text, lambda name: find(name, HARNESS_APPS).kind != "none")
     if command is None:
         return "", None
+    if command.action == "volume":                  # T5: the volume starts at 30 %
+        level = {"up": 40, "down": 20}.get(command.amount) or int(command.amount)
+        return f"volume {command.amount}", sound_note("volume", True, now=level, before=30)
+    if command.action == "mute_mic":
+        label = f"mute_mic {spoken_time(command.seconds)}" if command.seconds else "mute_mic"
+        until = (now + dt.timedelta(seconds=command.seconds)).strftime("%H:%M")
+        return label, sound_note("mute_mic", True, seconds=command.seconds, until=until, user_name=user_name)
+    if command.action == "unmute_mic":
+        return "unmute_mic", sound_note("unmute_mic", True)
     found = find(command.app, HARNESS_APPS).apps if command.app else []
     app = found[0].name if found else command.app
     label = f"{command.action} {app}".strip()
@@ -327,7 +338,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
         if turn.get("at"):                           # T4 run: "remind me at 18:30" asked at 21:50 is "already past"
             hour, minute = (int(x) for x in turn["at"].split(":"))
             now = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        command, note = core_note(turn["text"], args.user_name)
+        command, note = core_note(turn["text"], args.user_name, now)
         content = f"{turn['text']}\n{note_in_language(note, lang)}" if note else turn["text"]     # the core's note goes into history too
         request_messages = build_request(system_prompt, history, content, lang, block, now)
         payload = {

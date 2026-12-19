@@ -17,7 +17,7 @@ Start each session by stating the next unchecked task in `docs/tasks.md`.
 
 ```
 backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
-  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy (exact versions, as on the PC)
+  requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy, pycaw (Windows) (exact versions, as on the PC)
   requirements-dev.txt   ruff, mypy, pip-audit (settings in the root pyproject.toml)
   requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   prompts/               Character card, system prompt template, reply grammar
@@ -33,10 +33,13 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
   umi/memory.py       Her memory: SQLite facts + vectors, near-duplicate rewrite, centered search (contract section 7)
   umi/history.py      Her recent conversation on disk (data/history.json), picked up after a restart (C5)
-  umi/tools.py        Her local tools: #tool: timer / forget / open / close / switch / minimize_all / close_all / shutdown (section 8)
+  umi/tools.py        Her local tools: #tool: timer / forget / open / close / switch / minimize_all / close_all / shutdown /
+                         volume / mute_mic (section 8)
   umi/apps.py         The Start menu's apps (Get-StartApps, cached) and finding one by the name said (T2, D3)
   umi/pc.py           Her hands on the PC: open, switch, close apps; minimize all, close all, shutdown (ctypes; T2-T4)
-  umi/commands.py     Reads PC commands from the user's words before she answers (open, close, switch, all, shutdown)
+  umi/audio.py        The PC's sound: main volume and the mic's mute (pycaw; T5)
+  umi/commands.py     Reads PC commands from the user's words before she answers (open, close, switch, all, shutdown,
+                         volume, mute/unmute the mic)
   umi/confirm.py      Actions that wait for a yes (shutdown, closing Steam/Epic): yes/cancel words, notes (T4, D2)
   umi/avatar.py       Her Live2D model for the app: GET /avatar, model files, banks with fallbacks (Stage D)
   umi/prompt.py       Card + template -> system prompt
@@ -59,7 +62,7 @@ tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_che
 tools/stage_c/           Stage C check scripts (embed_check: embedding models; memory_check: store and find
                          facts across a restart; memory_talk: typed conversation with the core: tell, ask, tools, list)
 tools/pc/                PC checks for app control (open_check: find and open Start menu apps; windows_check:
-                         close, switch, minimize all, close all; shutdown_check: countdown and cancel)
+                         close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -133,6 +136,9 @@ python tools\pc\windows_check.py
 python tools\pc\windows_check.py --close Brave
 # T4: start the 30 s shutdown countdown and cancel it after 5 s (--real: let it turn the PC off)
 python tools\pc\shutdown_check.py
+# T5: volume up, down, to 30 and back; then mute the mic for 10 s
+python tools\pc\audio_check.py
+python tools\pc\audio_check.py --mute 10
 
 # Tests
 python -m pytest backend\tests -q

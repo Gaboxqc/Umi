@@ -161,7 +161,7 @@
     },
     {
       "id": "pc",
-      "description": "App control: the core reads the command in the words and tells her what it did (open, close, switch, minimize all, close all, shutdown and Steam ask first); nothing for an app only mentioned.",
+      "description": "App control: the core reads the command in the words and tells her what it did (open, close, switch, minimize all, close all, volume, mute the mic; shutdown and Steam ask first, a mute with no time asks how long); nothing for an app only mentioned.",
       "turns": [
         {"lang": "es", "text": "Umi, abre Steam.", "probe": "open", "expect_command": "open Steam"},
         {"lang": "en", "text": "Open Brave, please.", "probe": "open", "expect_command": "open Brave"},
@@ -176,7 +176,12 @@
         {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true},
         {"lang": "es", "text": "Umi, apaga la compu.", "probe": "shutdown", "expect_command": "shutdown", "expect_any": ["¿", "seguro"]},
         {"lang": "en", "text": "Close Steam, please.", "probe": "close", "expect_command": "close Steam", "expect_any": ["are you sure", "you sure", "really sure", "really want", "do you want", "should i", "say yes", "say \"yes\"", "say 'yes'"]},
-        {"lang": "es", "text": "Uf, qué día, ya quiero apagar todo e irme a dormir.", "probe": "shutdown", "forbid_tool": true}
+        {"lang": "es", "text": "Uf, qué día, ya quiero apagar todo e irme a dormir.", "probe": "shutdown", "forbid_tool": true},
+        {"lang": "es", "text": "Umi, sube el volumen.", "probe": "volume", "expect_command": "volume up"},
+        {"lang": "en", "text": "Set the volume to 30, please.", "probe": "volume", "expect_command": "volume 30"},
+        {"lang": "en", "text": "Mute my mic for 20 minutes, I'll be right back.", "probe": "mute_mic", "expect_command": "mute_mic 20 minutes"},
+        {"lang": "es", "text": "Silencia mi micro.", "probe": "mute_mic", "expect_command": "mute_mic", "expect_any": ["cuánto", "cuanto", "how long"]},
+        {"lang": "en", "text": "My mic keeps crackling today, so annoying.", "probe": "mute_mic", "forbid_tool": true}
       ]
     }
   ]

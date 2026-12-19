@@ -1,4 +1,4 @@
-# Umi contracts (v0.10)
+# Umi contracts (v0.11)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -174,6 +174,7 @@ read her memories, make her forget or talk to her. No message changes, so the ve
 | `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change |
 | `memory.list` | none | The app wants her memories (section 7; Stage C) |
 | `memory.forget` | `id` | The user deleted a memory in the app (section 7; Stage C) |
+| `mic.unmute` | none | The user pressed Unmute while the mic is muted for a while (v0.11, T5) |
 | `ping` | none | Keep-alive |
 
 ### Core → client
@@ -192,6 +193,8 @@ read her memories, make her forget or talk to her. No message changes, so the ve
 | `memory.forgotten` | `id`, `fact` | A fact was deleted (from the app or by voice) |
 | `timer.set` | `id`, `label`, `due_at` | She set a timer (section 8). `due_at` is ISO 8601 |
 | `timer.fired` | `id`, `label` | A timer went off; her announcement follows as a `proactive` turn |
+| `mic.muted` | `until` | The core muted Windows' mic (v0.11, T5) until `until` (ISO 8601). The app shows "mic muted until hh:mm" and an Unmute button |
+| `mic.unmuted` | none | The mic is on again: the time ran out, the user typed to her or pressed Unmute, or asked her to (v0.11) |
 | `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error`, `memory_unavailable` (the embedder didn't load: she talks without memory), `memory_not_found` |
 | `pong` | none | Reply to `ping` |
 
@@ -417,6 +420,8 @@ something to say later, the core starts a `proactive` turn whose user message is
 | `close` (v0.9) | the app's name as the user said it | Finds the app as `open` does and posts `WM_CLOSE` to each of its windows (like clicking X; the app may ask to save). Never her own app or a process she runs in. Not open: `("<argument>" isn't open, so there was nothing to close. Say so.)`. Steam and Epic Games Launcher need a yes first (A4, since v0.10): it becomes the pending action (below). Several, not found, failed: as `open` |
 | `minimize_all` (v0.9) | none | Minimizes every app window (the ones Alt+Tab shows) |
 | `close_all` (v0.9) | none | Posts `WM_CLOSE` to every app window, without asking (Gabox's choice). Never closed or minimized by these two: her own app (`umi.exe`), any window of her process or of the processes that started it, the desktop and taskbar, and, until umi-run (T6), terminal windows (Windows Terminal, conhost, cmd, PowerShell) and llama-server (A8) |
+| `volume` (v0.11) | `up`, `down` or a level `0`-`100` | The default speakers' master volume, as the Windows mixer shows it (pycaw). `up`/`down` move it by 10. Note: `(Done: the volume is now <n>% (it was <m>%). Say so in a few words.)`, or `(The volume was already at <n>%, ...)` |
+| `mute_mic` (v0.11) | a duration (`15m`, `1h`, a bare number = minutes), or none | Mutes the default mic (both the multimedia and the communications device) in Windows, for at most 4 hours, and sends `mic.muted`. When the time is up, or the user types to her, presses Unmute or asks her, it unmutes and sends `mic.unmuted`. Closing the app unmutes it too. No duration: nothing happens yet; the note `(Nothing has happened yet: ask <user> how long to mute the mic for.)` makes her ask, and the user's next words within 60 s give the time ("15", "media hora") |
 | `shutdown` (v0.10) | none | Never runs when asked: it becomes the pending action (below). The user's own words set it up (the `shutdown` word gate), with or without her line, because in the core she asked "¿Seguro?" but left the line out; any tool line in that reply is ignored. After the user's yes: `shutdown.exe /s /t 30` (fixed arguments) and her reply announces the 30 s and "Umi, cancela". A cancel word within the 30 s runs `shutdown.exe /a` |
 
 A tool runs only when the user's own words in that turn ask for it (since v0.5, C6): `timer` needs a
@@ -444,7 +449,10 @@ todo/todas/all/everything), `minimize_all` (minimiza, minimize), `shutdown` (apa
 word). The core runs it at once (open returns right after launching; the 10 s window watch runs after) or holds it for a
 yes, and adds a note after the user's words, kept in history: `(Done: you are opening "<app>" now. Say so in a few
 words.)`, `(Done: "<app>" was already open, and you brought it to the front. ...)`, `(Done: you closed "<app>". ...)`,
-`(Done: you closed <n> windows, all but yours. ...)`, `(Done: you minimized <n> windows. ...)`, the ask note for
+`(Done: you closed <n> windows, all but yours. ...)`, `(Done: you minimized <n> windows. ...)`, since v0.11 the volume
+(`sube/baja el volumen`, `volumen a 30`, `turn up the volume`, `volume to 30`), mute (`silencia/mutea/apaga` + a mic word,
+`mute my mic`, with an optional time) and unmute (`desmutea/activa el micro`, `unmute my mic`) with the notes in the
+`volume` and `mute_mic` rows, plus `(Done: you muted the mic for <time>, until hh:mm. ...)` and `(Done: the mic is on again. ...)`, the ask note for
 shutdown and Steam/Epic, or the failure notes above. Her PC tool lines in that turn are ignored. A clear open or close
 verb (abre, ábreme, abrir, open, launch, lanza, cierra, cerrar, close) followed by one to three words that no app has is
 still a command, so she gets the not-found note before she answers ("abre Photoshop"); not when an article, pronoun or

@@ -3,6 +3,8 @@
     read("Umi, cierra Brave.", known)        # Command("close", "Brave")
     read("¿Me abres el Epic Games Launcher?", known)   # Command("open", "Epic Games Launcher")
     read("Steam está lentísimo hoy.", known)   # None: no command, she just talks
+    read("sube el volumen", known)           # Command("volume", amount="up")       (T5)
+    read("mute my mic for 20 minutes", known)  # Command("mute_mic", seconds=1200)  (T5)
 
 The session runs the command at once (or holds it for a yes) and adds a bracketed note to the user's message,
 so her reply says what really happened. Her own ``#tool:`` lines stay as a backup for phrasings this misses.
@@ -21,9 +23,12 @@ from typing import Callable
 
 @dataclass(frozen=True)
 class Command:
-    action: str                 # open | switch | close | minimize_all | close_all | shutdown
+    action: str                 # open | switch | close | minimize_all | close_all | shutdown | volume | mute_mic
+                                # | unmute_mic
     app: str = ""               # open / switch / close: the app as the user named it
     known: bool = True          # False: a clear open/close of a name that isn't in the Start menu
+    amount: str = ""            # volume: "up", "down" or a level "0".."100"
+    seconds: int = 0            # mute_mic: how long; 0 = they didn't say (she asks, A9)
 
 
 def _plain(text: str) -> str:
@@ -60,12 +65,96 @@ _NOT_AN_APP = {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "the
                "en", "in", "on", "off", "out", "down", "back"}
 
 
+# T5: the mic and the volume.
+_MIC = re.compile(r"^.{0,25}?\b(?:mic|mics|micro|microfono|microphone|mike)\b")
+_MUTE = re.compile(r"\b(?P<verb>silencia(?:me|lo|r|s)?|mutea(?:me|lo|r|s)?|mute|apaga(?:me|lo|r|s)?|turn\s+off|"
+                   r"desactiva(?:me|lo|r|s)?|(?P<on>desmutea(?:me|lo|r|s)?|unmute|activa(?:me|lo|r|s)?|"
+                   r"prende(?:me|lo|r|s)?|enciende(?:me|lo|s)?|encender|turn\s+on|"
+                   r"vuelve\s+a\s+(?:activar|prender|encender)))\b(?P<rest>.*)")
+_VOL = r"volum(?:e|en)"
+_VOLUME_SET = re.compile(rf"\b{_VOL}\b\D{{0,20}}?\b(?P<level>\d{{1,3}})\b(?!\s*(?:min|seg|sec|hora|hour))")
+_VOLUME_UP = re.compile(rf"\b(?:(?:sube(?:me|le|lo|s)?|subir|raise|turn\s+up|crank\s+up)\s+(?:\w+\s+){{0,2}}{_VOL}|turn\s+(?:\w+\s+)?"
+                        rf"{_VOL}\s+up|{_VOL}\s+up|mas\s+volumen|more\s+volume|louder)\b")
+_VOLUME_DOWN = re.compile(rf"\b(?:(?:baja(?:me|le|lo|s)?|bajar|lower|turn\s+down)\s+(?:\w+\s+){{0,2}}{_VOL}|turn\s+(?:\w+\s+)?"
+                          rf"{_VOL}\s+down|{_VOL}\s+down|menos\s+volumen|less\s+volume|quieter)\b")
+_VOLUME_BEFORE = {"pon", "ponme", "ponle", "set", "put", "change", "cambia", "cambiale", "el", "la", "the", "my", "mi",
+                  "deja", "dejame", "leave"}
+
+
 def read(text: str, known: Callable[[str], bool]) -> Command | None:
     """The PC command in the user's words, or None."""
     plain = _plain(text)
+    return _sound(plain) or _apps(plain, text, known)
+
+
+def _at_clause_start(plain: str, start: int, allowed: set[str] = _BEFORE) -> bool:
+    """Only her name, a greeting, "puedes", "please"... before ``start`` in its clause."""
+    return all(word in allowed for word in _CLAUSE.split(plain[:start])[-1].split())
+
+
+def _sound(plain: str) -> Command | None:
+    """T5: mute or unmute the mic, or change the volume."""
+    for match in _MUTE.finditer(plain):
+        if _at_clause_start(plain, match.start()) and _MIC.search(match.group("rest")):
+            if match.group("on"):
+                return Command("unmute_mic")
+            return Command("mute_mic", seconds=duration(match.group("rest")))
+    allowed = _BEFORE | _VOLUME_BEFORE
+    found = _VOLUME_SET.search(plain)
+    if found and _at_clause_start(plain, found.start(), allowed | {"sube", "subele", "baja", "bajale"}) \
+            and int(found.group("level")) <= 100:
+        return Command("volume", amount=str(int(found.group("level"))))
+    for pattern, how in ((_VOLUME_UP, "up"), (_VOLUME_DOWN, "down")):
+        found = pattern.search(plain)
+        if found and _at_clause_start(plain, found.start(), allowed):
+            return Command("volume", amount=how)
+    return None
+
+
+_NUMBERS = {"un": 1, "una": 1, "uno": 1, "a": 1, "an": 1, "one": 1, "dos": 2, "two": 2, "tres": 3, "three": 3,
+            "cuatro": 4, "four": 4, "cinco": 5, "five": 5, "seis": 6, "six": 6, "siete": 7, "seven": 7, "ocho": 8,
+            "eight": 8, "nueve": 9, "nine": 9, "diez": 10, "ten": 10, "doce": 12, "twelve": 12, "quince": 15,
+            "fifteen": 15, "veinte": 20, "twenty": 20, "veinticinco": 25, "treinta": 30, "thirty": 30,
+            "cuarenta": 40, "forty": 40, "cuarenta y cinco": 45, "forty five": 45, "forty-five": 45,
+            "cincuenta": 50, "fifty": 50, "sesenta": 60, "sixty": 60, "noventa": 90, "ninety": 90}
+_NUMBER = "|".join(sorted((re.escape(n) for n in _NUMBERS), key=len, reverse=True))
+_UNITS = {"h": 3600, "m": 60, "s": 1}
+_AMOUNT = re.compile(rf"\b(?P<n>\d+(?:[.,]\d+)?|{_NUMBER})\s*-?\s*(?P<unit>h|hrs?|horas?|hours?|m|mins?|minutos?|"
+                     r"minutes?|s|segs?|segundos?|secs?|seconds?)\b")
+_HALF_HOUR = re.compile(r"\b(?:media\s+hora|half\s+(?:an\s+)?hour)\b")
+_QUARTER = re.compile(r"\b(?:(?:un\s+)?cuarto\s+de\s+hora|(?:a\s+)?quarter\s+(?:of\s+an\s+)?hour)\b")
+_AND_A_HALF = re.compile(r"\b(?:horas?\s+y\s+media|hours?\s+and\s+a\s+half)\b")
+_BARE = re.compile(r"^\D*?\b(\d{1,3})\b\D*$")
+
+
+def duration(text: str, bare_minutes: bool = False) -> int:
+    """Seconds said in ``text`` ("15 min", "veinte minutos", "media hora", "1 hora y 30 minutos", "an hour and a
+    half"); 0 when none. ``bare_minutes``: a lone number is minutes (her "¿cuánto tiempo?" answered "15")."""
+    plain = _plain(text)
+    seconds = 0.0
+    for match in _AMOUNT.finditer(plain):
+        n = match.group("n").replace(",", ".")
+        value = float(n) if n[0].isdigit() else _NUMBERS[n]
+        seconds += value * _UNITS[match.group("unit")[0]]
+    if _AND_A_HALF.search(plain):
+        seconds += 1800
+    elif _HALF_HOUR.search(plain):
+        seconds += 1800
+    if _QUARTER.search(plain):
+        seconds += 900
+    if not seconds and bare_minutes:
+        bare = _BARE.match(plain)
+        word = plain.strip(" .!?¡¿").removesuffix(" porfa").strip()
+        if bare:
+            seconds = int(bare.group(1)) * 60
+        elif word in _NUMBERS:
+            seconds = _NUMBERS[word] * 60
+    return int(seconds)
+
+
+def _apps(plain: str, text: str, known: Callable[[str], bool]) -> Command | None:
     for match in _VERB.finditer(plain):
-        clause = _CLAUSE.split(plain[:match.start()])[-1].split()
-        if any(word not in _BEFORE for word in clause):
+        if not _at_clause_start(plain, match.start()):
             continue
         verb, rest = match.group("verb"), match.group("rest")
         if re.fullmatch(_OFF, verb):

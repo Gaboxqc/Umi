@@ -54,12 +54,14 @@ both languages; an unknown name gets a spoken "not found"; probes pass in a 3-ru
 
 ## T4. Confirmations and shutdown
 
-- [ ] Pending action in the session (D2): one at a time, 20 s expiry, yes/no word lists in both
+- [x] Pending action in the session (D2): one at a time, 20 s expiry, yes/no word lists in both
       languages. Tests: yes runs, no cancels, other words cancel, expiry cancels.
-- [ ] `close` of Steam or Epic Games Launcher asks first.
-- [ ] `shutdown`: asks, then `shutdown /s /t 30`; "cancela" within 30 s runs `shutdown /a` (A4, A5).
+- [x] `close` of Steam or Epic Games Launcher asks first.
+- [x] `shutdown`: asks, then `shutdown /s /t 30`; "cancela" within 30 s runs `shutdown /a` (A4, A5).
 
 **Done when:** tests pass; PC check: a shutdown is confirmed then cancelled by voice, and a real one runs.
+Done 2026-12-19 (PR 17): typed checks and persona `t4g` passed on the PC; Gabox waived the spoken and real
+shutdown checks.
 
 ## T5. Volume and mic mute
 

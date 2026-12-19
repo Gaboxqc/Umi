@@ -1,3 +1,3 @@
 """Umi core."""
 
-CONTRACT_VERSION = "0.10"
+CONTRACT_VERSION = "0.11"
