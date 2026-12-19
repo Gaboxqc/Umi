@@ -152,7 +152,6 @@ def test_pc_tools_need_their_words(tool, words_, asked):
 def test_pc_notes():
     assert pc_note("close", CLOSED, "Brave") is None and pc_note("minimize_all", MINIMIZED) is None
     assert "nothing to close" in pc_note("close", NOT_RUNNING, "Brave")
-    assert "needs a yes first" in pc_note("close", ASK_FIRST, "Steam")
     assert pc_note("close_all", FAILED) == "(You tried to close the windows, but Windows didn't let you. Say it didn't work.)"
     assert pc_note("close", FAILED, "Brave") == \
         '(You tried to close "Brave", but Windows didn\'t let you. Say it didn\'t work.)'
@@ -189,11 +188,11 @@ def test_minimize_from_her_own_idea_does_nothing():
     assert "minimized" not in d.__dict__
 
 
-def test_closing_steam_gets_a_spoken_note_for_now():
-    c, d = say_once('[happy]"¡Cerrando Steam!"\n#tool: close Steam', "cierra Steam", '[sad]"Mejor lo dejo."')
+def test_closing_steam_waits_and_she_asks_if_her_line_didnt():
+    c, d = say_once('[happy]"¡Cerrando Steam!"\n#tool: close Steam', "cierra Steam", '[neutral]"¿Seguro?"')
     assert "closed" not in d.__dict__
     assert c.of("turn.begin")[-1]["source"] == "proactive"
-    assert "needs a yes first" in c.llm.requests[-1][-1]["content"]
+    assert c.llm.requests[-1][-1]["content"].startswith('(Before you close "Steam", ask')
 
 
 def test_switch_runs_open_when_the_app_isnt_running():

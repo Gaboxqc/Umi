@@ -1,4 +1,4 @@
-# Umi contracts (v0.9)
+# Umi contracts (v0.10)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -414,9 +414,10 @@ something to say later, the core starts a `proactive` turn whose user message is
 | `forget` | the fact to forget, in English, as she would have noted it | Finds the stored fact closest to it (raw cosine at least `memory.forget_threshold`, default 0.6) and deletes it: `memory.forgotten`. If none is that close: a proactive turn with `(You looked for "<argument>" to forget, but you have no such memory.)` |
 | `open` (v0.8) | the app's name as the user said it (`Steam`, `Brave`, `Epic Games Launcher`) | Finds the app in the Start menu (`Get-StartApps`, cached, reloaded once on a miss; `backend/umi/apps.py`, design D3). One fits: if a window of it is open it comes to the front, otherwise Windows opens it by its AppID (`explorer.exe shell:AppsFolder\<AppID>`, a fixed command; the user's words never reach a shell). Her spoken line is the only reply. Two or more fit: a proactive turn with `(You looked for "<argument>" and found several apps: A, B. Ask which one.)`. None fits: `(You looked for an app called "<argument>", but it isn't in the Start menu. Say so.)`. Windows refused, or the core isn't on Windows: `(You tried to open "<argument>", but Windows didn't let you. Say it didn't work.)` |
 | `switch` (v0.9) | the app's name as the user said it | Same as `open`: its window comes to the front, or it opens if it isn't running |
-| `close` (v0.9) | the app's name as the user said it | Finds the app as `open` does and posts `WM_CLOSE` to each of its windows (like clicking X; the app may ask to save). Never her own app or a process she runs in. Not open: `("<argument>" isn't open, so there was nothing to close. Say so.)`. Steam and Epic Games Launcher need a yes first (A4); until T4 they stay open: `(Closing "<app>" needs a yes first, and you can't ask for one yet. Say you left it open.)`. Several, not found, failed: as `open` |
+| `close` (v0.9) | the app's name as the user said it | Finds the app as `open` does and posts `WM_CLOSE` to each of its windows (like clicking X; the app may ask to save). Never her own app or a process she runs in. Not open: `("<argument>" isn't open, so there was nothing to close. Say so.)`. Steam and Epic Games Launcher need a yes first (A4, since v0.10): it becomes the pending action (below). Several, not found, failed: as `open` |
 | `minimize_all` (v0.9) | none | Minimizes every app window (the ones Alt+Tab shows) |
 | `close_all` (v0.9) | none | Posts `WM_CLOSE` to every app window, without asking (Gabox's choice). Never closed or minimized by these two: her own app (`umi.exe`), any window of her process or of the processes that started it, the desktop and taskbar, and, until umi-run (T6), terminal windows (Windows Terminal, conhost, cmd, PowerShell) and llama-server (A8) |
+| `shutdown` (v0.10) | none | Never runs when asked: it becomes the pending action (below). After the user's yes: `shutdown.exe /s /t 30` (fixed arguments) and her reply announces the 30 s and "Umi, cancela". A cancel word within the 30 s runs `shutdown.exe /a` |
 
 A tool runs only when the user's own words in that turn ask for it (since v0.5, C6): `timer` needs a
 timer word (`timer`, `temporizador`, `alarma`, `recuérdame`, `avísame`, `remind`, `wake me`,
@@ -433,9 +434,23 @@ time (`18:30`) and her `timer` argument is a duration or a different clock time 
 is used (C7, Stage D gate). A single bare hour counts too (`at 6` → `06:00`, `a las 7 de la tarde` →
 `19:00`: pm, afternoon or night words add 12; Stage E0).
 
+**A yes first (v0.10, design D2, A4, A5):** `shutdown`, and `close` of Steam or Epic Games Launcher, become the
+session's one *pending action* (a new one replaces it; it lasts 20 s). If her reply has no `?`, a proactive turn makes her
+ask: `(Before you <turn off the PC | close "<app>">, ask <user> if they're sure. Nothing happens until they say yes.)`.
+The user's next words (typed, or the final transcript; no speculative turn is started while an answer is awaited) decide,
+in the core, never the LLM: a yes word (`sí`, `dale`, `claro`, `hazlo`, `adelante`, `ok`, `vale`, `yes`, `sure`, `do it`,
+`go ahead`, ...) with no no word runs it; anything else drops it. No words in 20 s: dropped. What happened is added to that
+user message as a note, kept in history: `(They said yes: the PC turns off in 30 seconds. Say so, and that "Umi, cancela"
+stops it.)`, `(They said yes: you closed "<app>". Say it's done.)`, `(You won't <...>: they didn't say yes. Go on with what
+they said.)`, or the failure. During a shutdown's 30 s, a cancel word (`cancela`, `cancel`, `no`, `detente`, `stop`,
+`espera`, `abort`, ...) runs `shutdown.exe /a`: `(They cancelled: the PC won't turn off. Say so.)`. A `#tool: shutdown` or
+`close` in the reply to that yes is ignored. `shutdown` needs turn-off words with a PC word (`apaga la compu`, `turn off
+my pc`, `shut down the computer`; "apaga la música" runs nothing).
+
 **PC action log (v0.8, A10):** every PC action writes one line to the core's log, whatever happened:
 `pc: <action> '<argument>' → <opened|switched|closed|minimized|several|not_found|not_running|ask_first|failed>
-(<app or choices>[, <n> windows]) · words '<user's words>'`.
+(<app or choices>[, <n> windows]) · words '<user's words>'`. Since v0.10 also `pc: <action> '<app>' → waiting for a yes`,
+`→ cancelled (no yes)`, `expired`, `pc: shutdown → started (in 30 s)` and `pc: shutdown cancelled → ok`.
 
 Time and date need no tool: rule 9 puts them in every request that asks about them. A malformed or unknown `#tool` line is
 logged and ignored. Weather and web search stay off (hard rule 1).

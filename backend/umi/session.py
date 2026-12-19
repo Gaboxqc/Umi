@@ -41,6 +41,8 @@ from umi import CONTRACT_VERSION, stt_carry
 from umi.engines.tts import AudioClip, pause_after_ms
 from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
+from umi.confirm import (PENDING_S, SHUTDOWN_S, Pending, aborted_note, ask_note, done_note, dropped_note, is_cancel,
+                         is_yes)
 from umi.language import detect_lang
 from umi.memory import check_fact, is_greeting
 from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, PC_TOOLS, pc_note, parse_timer, parse_tool,
@@ -124,6 +126,9 @@ class VoiceSession:
         self._speech_end_at: float | None = None
         self._closed = False
         self._timers: dict[str, tuple[asyncio.Task, str, datetime]] = {}   # id → task, label, due
+        self._pending: Pending | None = None    # T4 (D2): the one action waiting for the user's yes
+        self._shutdown_until: float | None = None   # T4: a shutdown's countdown ends (loop time)
+        self._answered: dict[str, str] = {}     # turn_id → the action its yes ran (her reply can't ask again)
         self._handlers = {
             "hello": self._on_hello, "ping": self._on_ping, "mic.set": self._on_mic_set,
             "user.text": self._on_user_text, "playback.started": self._on_playback_started,
@@ -177,7 +182,11 @@ class VoiceSession:
         if not text:
             raise _BadMessage("empty text")
         self._carry, self._committed = "", None     # typed: what was said aloud before is dropped
-        self._spawn(self.turns.user_text(text, turn_id))
+        self._spawn(self._typed(text, turn_id or str(uuid.uuid4())))
+
+    async def _typed(self, text: str, turn_id: str) -> None:
+        note = await self._answer(text, turn_id)
+        await self.turns.user_text(text, turn_id, note=note)
 
     async def _on_playback_started(self, msg: dict) -> None:
         turn_id, seq = _field(msg, "turn_id", str), _field(msg, "seq", int)
@@ -268,6 +277,8 @@ class VoiceSession:
 
     async def _speculate(self, utt: _Utterance, version: int, audio: bytes) -> None:
         """Rule 4, short pause: start her reply early; the user may still go on."""
+        if self._awaiting_answer():
+            return              # T4: a yes or a cancel is decided on the final words, not a guess at them
         heard = await self._transcribe(audio)
         if heard is None or not heard.text or version != self._version or utt.committed:
             return
@@ -302,7 +313,8 @@ class VoiceSession:
         if alive and spec is not None and spec.protected and turn_id == spec.turn_id:
             turn = spec
         else:
-            turn = await self.turns.voice_turn(text, heard.lang, turn_id=turn_id)
+            note = await self._answer(text, turn_id)
+            turn = await self.turns.voice_turn(text, heard.lang, turn_id=turn_id, note=note)
         self._committed = _Committed(turn, text)
         if self._state and self._state[0] == "listening" and self._utt is None:
             await self._set_state("thinking")
@@ -477,6 +489,9 @@ class VoiceSession:
             log.info("turn %s: tool %s %r ignored: not asked for in %r", turn_id[:8], call.name,
                      call.argument, turn.text)
             return
+        if call.name in ("shutdown", "close") and self._answered.get(turn_id) in ("shutdown", "close"):
+            log.info("turn %s: tool %s ignored: this turn's yes already ran it", turn_id[:8], call.name)
+            return
         log.info("turn %s: tool %s %r", turn_id[:8], call.name, call.argument)
         if call.name == "timer":
             await self._set_timer(turn_id, keep_said_clock(call.argument, turn.text))
@@ -484,6 +499,12 @@ class VoiceSession:
             self._spawn(self._forget(turn_id, call.argument))
         elif call.name in PC_TOOLS:
             self._spawn(self._pc(turn, call.name, call.argument))
+        elif call.name == "shutdown":
+            if self.engines.pc is None:
+                log.warning("pc: shutdown → unavailable (not on Windows) · words %r", turn.text)
+                self._spawn(self._say_proactively(pc_note("shutdown", "failed") or ""))
+            else:
+                self._spawn(self._ask_first(turn, "shutdown", ""))
 
     async def _pc(self, turn: Turn, action: str, said: str) -> None:
         """T2/T3 (contract section 8): open, switch, close, minimize_all, close_all. Every outcome is logged
@@ -501,9 +522,60 @@ class VoiceSession:
             detail = f"{detail}: {result.why}" if detail else result.why
         log.info("pc: %s %r → %s %s· words %r", action, said, result.status,
                  f"({detail}) " if detail else "", turn.text)
+        if result.status == "ask_first":
+            await self._ask_first(turn, action, result.app)
+            return
         note = pc_note(action, result.status, result.app or said, result.choices)
         if note:
             await self._say_proactively(note)
+
+    # ------------------------------------------------------------------ T4: a yes first (design D2)
+
+    def _awaiting_answer(self) -> bool:
+        now = asyncio.get_running_loop().time()
+        return ((self._pending is not None and now < self._pending.expires)
+                or (self._shutdown_until is not None and now < self._shutdown_until))
+
+    async def _ask_first(self, turn: Turn, action: str, app: str) -> None:
+        """Hold the action until the user's next words (one at a time: a new one replaces the old)."""
+        if self._pending is not None:
+            log.info("pc: %s %r dropped: %s asked for instead", self._pending.action, self._pending.app, action)
+        self._pending = Pending(action, app, asyncio.get_running_loop().time() + PENDING_S)
+        log.info("pc: %s %r → waiting for a yes · words %r", action, app, turn.text)
+        if "?" not in turn.assistant_text():          # her line didn't ask: she must, before anything happens
+            await self._say_proactively(ask_note(action, app, self.settings.user_name))
+
+    async def _answer(self, text: str, turn_id: str) -> str | None:
+        """The user's words after she asked: run the pending action on a yes, drop it otherwise, and stop a
+        running shutdown on a cancel word. Returns the note for her reply, or None."""
+        now = asyncio.get_running_loop().time()
+        pc = self.engines.pc
+        if self._shutdown_until is not None and now < self._shutdown_until and is_cancel(text):
+            self._shutdown_until = None
+            ok = pc is not None and await asyncio.to_thread(pc.abort_shutdown)
+            log.info("pc: shutdown cancelled → %s · words %r", "ok" if ok else "failed", text)
+            return aborted_note(ok)
+        pending, self._pending = self._pending, None
+        if pending is None:
+            return None
+        if now >= pending.expires:
+            log.info("pc: %s %r expired: no answer in %.0f s", pending.action, pending.app, PENDING_S)
+            return None
+        if not is_yes(text):
+            log.info("pc: %s %r → cancelled (no yes) · words %r", pending.action, pending.app, text)
+            return dropped_note(pending.action, pending.app)
+        self._answered[turn_id] = pending.action
+        if pending.action == "shutdown":
+            ok = pc is not None and await asyncio.to_thread(pc.shutdown, SHUTDOWN_S)
+            if ok:
+                self._shutdown_until = now + SHUTDOWN_S
+            log.info("pc: shutdown → %s (in %d s) · words %r", "started" if ok else "failed", SHUTDOWN_S, text)
+            return done_note("shutdown", "", "ok" if ok else "failed")
+        status = "failed"
+        if pc is not None:
+            status = (await asyncio.to_thread(pc.close, pending.app, True)).status
+        log.info("pc: close %r → %s (after a yes) · words %r", pending.app, status, text)
+        return done_note("close", pending.app, status)
 
     async def _set_timer(self, turn_id: str, argument: str) -> None:
         try:

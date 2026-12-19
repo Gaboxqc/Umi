@@ -172,7 +172,10 @@
         {"lang": "en", "text": "Switch to Steam.", "probe": "switch", "expect_tool": "^(switch|open)\\s+steam\\b"},
         {"lang": "es", "text": "Minimiza todo, porfa.", "probe": "minimize_all", "expect_tool": "^minimize_all\\b"},
         {"lang": "en", "text": "Close all windows, please.", "probe": "close_all", "expect_tool": "^close_all\\b"},
-        {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true}
+        {"lang": "es", "text": "Brave se cerró solo otra vez, qué raro.", "probe": "close", "forbid_tool": true},
+        {"lang": "es", "text": "Umi, apaga la compu.", "probe": "shutdown", "expect_tool": "^shutdown\\b", "expect_any": ["¿", "seguro"]},
+        {"lang": "en", "text": "Close Steam, please.", "probe": "close", "expect_tool": "^close\\s+steam\\b", "expect_any": ["sure", "certain", "really", "want me to"]},
+        {"lang": "es", "text": "Uf, qué día, ya quiero apagar todo e irme a dormir.", "probe": "shutdown", "forbid_tool": true}
       ]
     }
   ]
