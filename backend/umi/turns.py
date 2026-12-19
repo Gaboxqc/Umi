@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
 from umi.engines.llm import LLMError
-from umi.language import LANGS, LanguageTracker, detect_lang
+from umi.language import EN_WORDS, ES_WORDS, LANGS, LanguageTracker, detect_lang
 from umi.memory import memory_block
 from umi.reply_parser import Segment, ReplyParser
 
@@ -131,6 +131,26 @@ _RECALL = re.compile(
 def asks_to_recall(text: str) -> bool:
     """Rule 8: is the user asking whether she remembers something about them?"""
     return _RECALL.search(text or "") is not None
+
+
+# Words of a recall question that say nothing about what is asked ("¿Qué te dije que tenía...?").
+_RECALL_FILLER = frozenset("""acuerdas recuerdas acuerdo recuerdo recordás dije dijiste conté mencioné tenía tenia
+llama llamaba llaman sabes cuál cual remember recall forgot forget tell told said say mention mentioned
+know what's whats name called""".split())
+_TOPIC_WORD = re.compile(r"[a-záéíóúñü]{3,}")
+
+
+def said_earlier(text: str, history: list[dict]) -> bool:
+    """Rule 8 (v0.7): does the user's recall question name something they said earlier in this conversation?
+    T1 run: with the honesty note on "¿Y qué examen te dije que tenía el viernes?" she answered "no me lo has
+    dicho" 2 runs of 3, though "Tengo examen de cálculo el viernes" was 23 turns back. Then the note is left
+    out, and she answers from the conversation as before E0."""
+    topic = {w for w in _TOPIC_WORD.findall(text.lower())} - ES_WORDS - EN_WORDS - _RECALL_FILLER
+    if not topic:
+        return False
+    earlier = " ".join(m["content"].lower() for m in history if m.get("role") == "user")
+    said = set(_TOPIC_WORD.findall(earlier))
+    return bool(topic & said)
 
 
 def recall_note(user_name: str, notes: bool = False) -> str:
@@ -495,9 +515,10 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             memory = memory_block(turn.memory, self.user_name)
-        if asks_to_recall(turn.text):
+        history = self.history(before=turn)
+        if asks_to_recall(turn.text) and not said_earlier(turn.text, history):
             memory = f"{memory}\n{recall_note(self.user_name, bool(memory))}".strip()
-        messages = build_request(self.system_prompt, self.history(before=turn), turn.content, turn.lang,
+        messages = build_request(self.system_prompt, history, turn.content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)
         raw: list[str] = []

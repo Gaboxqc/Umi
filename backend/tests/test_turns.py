@@ -8,7 +8,7 @@ import pytest
 from umi.engines.llm import LLMError
 from umi.turns import (
     CANCELLED, DONE, INTERRUPTED, TurnManager, append_history, build_request, cut_after,
-    interruption_prefix, user_content, with_lang_hint, wrong_language,
+    interruption_prefix, said_earlier, user_content, with_lang_hint, wrong_language,
 )
 
 SYSTEM = "You are Umi."
@@ -812,3 +812,28 @@ def test_the_honesty_note_reaches_the_request():
     h = run(go())
     sent = h.llm.requests[0][-1]["content"]
     assert "is asking what you remember" in sent and sent.endswith("(Reply in Spanish.)")
+
+
+def test_no_honesty_note_when_the_question_names_something_said_earlier():
+    async def go():
+        h = Harness(R_ES, '[happy]"¡Tu examen de cálculo!"')
+        await h.tm.user_text("Tengo examen de cálculo el viernes y estoy nervioso.")
+        await h.tm.wait_idle()
+        await h.finish_playback(h.tm.turns[-1])
+        await h.tm.user_text("¿Y qué examen te dije que tenía el viernes?")
+        await h.tm.wait_idle()
+        return h
+    h = run(go())
+    assert "is asking what you remember" not in h.llm.requests[1][-1]["content"]
+
+
+@pytest.mark.parametrize("question,earlier,expected", [
+    ("¿Y qué examen te dije que tenía el viernes?", "Tengo examen de cálculo el viernes y estoy nervioso.", True),
+    ("And what did I say I have on Monday?", "I have a job interview on Monday and I'm kind of nervous.", True),
+    ("¿Te acuerdas de cómo se llama mi gato?", "Mi perro se llama Toby", False),   # "llama" says nothing
+    ("What did I tell you about my job?", "Ugh, today was such a long day at work.", False),
+    ("Do you remember what my favorite band is?", "", False),
+])
+def test_said_earlier(question, earlier, expected):
+    history = [{"role": "user", "content": earlier}, {"role": "assistant", "content": R_ES}] if earlier else []
+    assert said_earlier(question, history) is expected

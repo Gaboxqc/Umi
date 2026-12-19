@@ -242,6 +242,9 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    notes above or" only when there is a block). Stage E0: she invented a job now and then; the first
    wording, "answer only from your notes", made her forget things said a few turns before. The dog/cat
    sentence (v0.7): asked her cat's name with only "a dog named Toby" in her notes, she said "Toby".
+   The note is left out when the question names something the user said earlier in this conversation
+   (a word of 3+ letters, not a function or recall word, found in an earlier user message: `said_earlier`
+   in `turns.py`): then the answer is there, and with the note she said "no me lo has dicho" (T1 run).
 9. **Time note (since v0.5):** the user message sent to the LLM also gets
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,
