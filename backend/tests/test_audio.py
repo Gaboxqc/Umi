@@ -76,6 +76,7 @@ def test_mute_mic():
     ("Set the volume to thirty.", Command("volume", amount="30")),
     ("el volumen al cien", Command("volume", amount="100")),
     ("Umi, mute my microphone for half an hour.", Command("mute_mic", seconds=1800)),
+    ("Umi, silenci el micro por media hora", Command("mute_mic", seconds=1800)),   # T8: as Whisper heard it
     ("Can you turn up the volume?", Command("volume", amount="up")),
     ("Turn the volume down", Command("volume", amount="down")),
     ("Umi, mute my mic for 20 minutes", Command("mute_mic", seconds=1200)),

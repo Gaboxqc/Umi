@@ -67,7 +67,7 @@ _NOT_AN_APP = {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "the
 
 # T5: the mic and the volume.
 _MIC = re.compile(r"^.{0,25}?\b(?:mic|mics|micro|microfono|microphone|mike)\b")
-_MUTE = re.compile(r"\b(?P<verb>silencia(?:me|lo|r|s)?|mutea(?:me|lo|r|s)?|mute|apaga(?:me|lo|r|s)?|turn\s+off|"
+_MUTE = re.compile(r"\b(?P<verb>silencia(?:me|lo|r|s)?|silenci|mutea(?:me|lo|r|s)?|mute|apaga(?:me|lo|r|s)?|turn\s+off|"
                    r"desactiva(?:me|lo|r|s)?|(?P<on>desmutea(?:me|lo|r|s)?|unmute|activa(?:me|lo|r|s)?|"
                    r"prende(?:me|lo|r|s)?|enciende(?:me|lo|s)?|encender|turn\s+on|"
                    r"vuelve\s+a\s+(?:activar|prender|encender)))\b(?P<rest>.*)")
