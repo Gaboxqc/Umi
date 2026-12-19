@@ -450,7 +450,8 @@ verb (abre, ábreme, abrir, open, launch, lanza, cierra, cerrar, close) followed
 still a command, so she gets the not-found note before she answers ("abre Photoshop"); not when an article, pronoun or
 common noun comes first ("abre la puerta", "close your eyes", "open it"), unless the name after "el/la/the" is written
 with a capital ("ábreme el Photoshop"). When the words hold no command (an unusual phrasing), her tool lines still run
-through the word gates, as before. Log: `pc: <action> '<app>' → <status> (...) · words '...' (read by the core)`.
+through the word gates, as before. Each line of the note ends with the reply language, as the rule-7 hint names it ("... Say so in a few
+words. Reply in English.)"). The ask note tells her to ask "¿Seguro…?" in Spanish, never "¿Segura?". Log: `pc: <action> '<app>' → <status> (...) · words '...' (read by the core)`.
 
 **A yes first (v0.10, design D2, A4, A5):** `shutdown`, and `close` of Steam or Epic Games Launcher, become the
 session's one *pending action* (a new one replaces it; it lasts 20 s). If her reply has no `?`, a proactive turn makes her

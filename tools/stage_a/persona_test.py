@@ -55,7 +55,7 @@ from umi.confirm import ask_note  # noqa: E402
 from umi.pc import ASK_BEFORE_CLOSING  # noqa: E402
 from umi.tools import did_note, keep_said_clock, pc_note  # noqa: E402
 from umi.turns import (  # noqa: E402
-    LANG_HINTS, append_history, asks_to_recall, build_request, recall_note, said_earlier, wrong_language,
+    LANG_HINTS, append_history, note_in_language, asks_to_recall, build_request, recall_note, said_earlier, wrong_language,
 )
 
 # Parser issues that are not format failures here: they are scored by their own checks
@@ -328,7 +328,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
             hour, minute = (int(x) for x in turn["at"].split(":"))
             now = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         command, note = core_note(turn["text"], args.user_name)
-        content = f"{turn['text']}\n{note}" if note else turn["text"]     # the core's note goes into history too
+        content = f"{turn['text']}\n{note_in_language(note, lang)}" if note else turn["text"]     # the core's note goes into history too
         request_messages = build_request(system_prompt, history, content, lang, block, now)
         payload = {
             "model": args.model or "local",

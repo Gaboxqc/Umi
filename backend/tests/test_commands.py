@@ -131,3 +131,10 @@ def test_an_unknown_app_gets_a_not_found_note_before_she_answers():
 def test_her_line_for_an_unknown_app_does_not_run_after_the_note():
     c, d = say('[happy]"¡Voy!"\n#tool: open Photoshop', "abre Photoshop", desktop=FakeDesktop(ALL))
     assert d.launched == [] and len(c.llm.requests) == 1
+
+
+def test_the_note_names_the_reply_language():
+    c, _ = say('[happy]"Opening Steam!"', "Umi, open Steam, please.", desktop=FakeDesktop())
+    assert 'now. Say so in a few words. Reply in English.)' in first_user(c)
+    c, _ = say('[happy]"¡Abriendo Steam!"', "Umi, abre Steam", desktop=FakeDesktop())
+    assert 'now. Say so in a few words. Reply in Spanish.)' in first_user(c)

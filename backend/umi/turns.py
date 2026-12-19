@@ -50,6 +50,16 @@ from umi.reply_parser import Segment, ReplyParser
 log = logging.getLogger("umi")
 
 LANG_HINTS = {"es": "(Reply in Spanish.)", "en": "(Reply in English.)"}
+_LANG_NAMES = {"es": "Spanish", "en": "English"}
+
+
+def note_in_language(note: str, lang: str | None) -> str:
+    """A core note after the user's words (T4) also names the reply language: after a Spanish "(Done: ...)"
+    turn she answered "Open Brave, please." in Spanish 4 times in run t4f, even after the rule-7 retry."""
+    name = _LANG_NAMES.get(lang or "")
+    if not name or not note.endswith(")"):
+        return note
+    return "\n".join(line[:-1] + f" Reply in {name}.)" if line.endswith(")") else line for line in note.split("\n"))
 
 QUEUED, GENERATING, DONE = "queued", "generating", "done"
 CANCELLED, INTERRUPTED, ERROR = "cancelled", "interrupted", "error"
@@ -385,7 +395,7 @@ class TurnManager:
         if source != "proactive":           # her own note keeps the interruption for the user's next words
             words, self._pending_interruption = self._pending_interruption, None
         turn = Turn(turn_id=turn_id or str(uuid.uuid4()), source=source,
-                    content=user_content(text, words) + (f"\n{note}" if note else ""), lang=lang if self.lang_hint else None,
+                    content=user_content(text, words) + (f"\n{note_in_language(note, lang)}" if note else ""), lang=lang if self.lang_hint else None,
                     interrupted_words=words, text="" if source == "proactive" else text)
         self.turns.append(turn)
         await self._send_ends(ended)

@@ -837,3 +837,10 @@ def test_no_honesty_note_when_the_question_names_something_said_earlier():
 def test_said_earlier(question, earlier, expected):
     history = [{"role": "user", "content": earlier}, {"role": "assistant", "content": R_ES}] if earlier else []
     assert said_earlier(question, history) is expected
+
+
+def test_note_in_language():
+    from umi.turns import note_in_language
+    assert note_in_language("(Done: x.)", "en") == "(Done: x. Reply in English.)"
+    assert note_in_language("(a.)\n(b.)", "es") == "(a. Reply in Spanish.)\n(b. Reply in Spanish.)"
+    assert note_in_language("(Done: x.)", None) == "(Done: x.)"
