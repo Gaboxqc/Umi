@@ -112,6 +112,22 @@ class FakeDesktop:
         self.focused.append(window)
         return self.focus_ok
 
+    # T3
+    closed: list[Window]
+    minimized: list[Window]
+    own: set[int] = set()
+
+    def close(self, window):
+        self.__dict__.setdefault("closed", []).append(window)
+        return not self.fail
+
+    def minimize(self, window):
+        self.__dict__.setdefault("minimized", []).append(window)
+        return not self.fail
+
+    def own_pids(self):
+        return self.own
+
 
 STEAM_WINDOW = Window(11, "Steam", "C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe")
 BRAVE_WINDOW = Window(22, "Umi docs - Brave", "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe")

@@ -1,4 +1,5 @@
 """What she does on the PC (design D4, contract section 8). T2: open an app, or switch to it if it's running.
+T3: close an app, switch to it, minimize all windows, close all windows (never her own, A8).
 
     pc = PC(AppIndex(load_start_apps), WindowsDesktop())
     result = pc.open("steam")                   # Result("opened", "Steam")
@@ -9,17 +10,26 @@ No user text ever reaches a shell: apps start by their Start menu AppID, as one 
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
-from typing import Protocol
+from typing import Callable, Protocol
 
 from umi.apps import App, AppIndex, words
 
 log = logging.getLogger("umi.pc")
 
 OPENED, SWITCHED, SEVERAL, NOT_FOUND, FAILED = "opened", "switched", "several", "not_found", "failed"
+CLOSED, MINIMIZED, NOT_RUNNING, ASK_FIRST = "closed", "minimized", "not_running", "ask_first"
+
+# A4: closing these needs a yes first. Until T4 brings that, she leaves them open and says so.
+ASK_BEFORE_CLOSING = ("Steam", "Epic Games Launcher")
+# Never minimized or closed by "all" (A8): the desktop and taskbar, her own app, and, until umi-run (T6) runs
+# her core and llama-server without a console, every terminal (closing one would stop her).
+_SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+_KEEP_EXES = {"umi", "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "llama-server"}
 
 
 @dataclass(frozen=True)
@@ -27,38 +37,62 @@ class Window:
     handle: int
     title: str
     exe: str                            # full path of the process that owns it
+    pid: int = 0
+    cls: str = ""                       # window class ("Progman" is the desktop)
 
 
 @dataclass(frozen=True)
 class Result:
-    status: str                         # OPENED | SWITCHED | SEVERAL | NOT_FOUND | FAILED
+    status: str                         # OPENED | SWITCHED | CLOSED | MINIMIZED | SEVERAL | NOT_FOUND | NOT_RUNNING
+                                        # | ASK_FIRST | FAILED
     app: str = ""                       # the app's Start menu name
     choices: list[str] = field(default_factory=list)   # SEVERAL: the names that fit
     why: str = ""                       # FAILED: what went wrong
+    count: int = 0                      # CLOSED / MINIMIZED: how many windows
 
 
 class Desktop(Protocol):
     def windows(self) -> list[Window]: ...
     def launch(self, app_id: str) -> None: ...
     def focus(self, window: Window) -> bool: ...
+    def close(self, window: Window) -> bool: ...
+    def minimize(self, window: Window) -> bool: ...
+    def own_pids(self) -> set[int]: ...
 
 
 def _compact(text: str) -> str:
     return "".join(words(text))
 
 
-def window_of(app: App, windows: list[Window]) -> Window | None:
-    """A visible window that belongs to ``app``: its program's file name or its title carries the app's
-    name ("Steam" -> steamwebhelper.exe titled "Steam"; "Brave" -> "... - Brave")."""
+def windows_of(app: App, windows: list[Window]) -> list[Window]:
+    """The visible windows that belong to ``app``: their program's file name or their title carries the
+    app's name ("Steam" -> steamwebhelper.exe titled "Steam"; "Brave" -> "... - Brave")."""
     name = _compact(app.name)
     if not name:
-        return None
+        return []
+    found = []
     for win in windows:
         exe = PureWindowsPath(win.exe).stem
         title = _compact(win.title)
         if name in _compact(exe) or title == name or title.endswith(name):
-            return win
-    return None
+            found.append(win)
+    return found
+
+
+def window_of(app: App, windows: list[Window]) -> Window | None:
+    found = windows_of(app, windows)
+    return found[0] if found else None
+
+
+def is_hers(window: Window, own_pids: set[int]) -> bool:
+    """Her own app, or a process she runs in: never closed or minimized (A8)."""
+    return window.pid in own_pids or PureWindowsPath(window.exe).stem.lower() == "umi"
+
+
+def kept_by_all(window: Window, own_pids: set[int]) -> bool:
+    """Left alone by "minimize all" and "close all": hers, the desktop and taskbar, terminals (A8)."""
+    return (is_hers(window, own_pids) or window.cls in _SHELL_CLASSES
+            or PureWindowsPath(window.exe).stem.lower() in _KEEP_EXES)
 
 
 class PC:
@@ -66,8 +100,8 @@ class PC:
         self.index = index
         self.desktop = desktop
 
-    def open(self, said: str) -> Result:
-        """Open the app the user named, or bring it to the front if it is already running (A6, A7)."""
+    def _find(self, said: str) -> App | Result:
+        """The one app the user named, or the Result that says why not."""
         try:
             found = self.index.find(said)
         except Exception as err:  # noqa: BLE001 - the Start menu couldn't be read: she says it didn't work
@@ -77,7 +111,13 @@ class PC:
             return Result(NOT_FOUND)
         if found.kind == "several":
             return Result(SEVERAL, choices=[app.name for app in found.apps])
-        app = found.apps[0]
+        return found.apps[0]
+
+    def open(self, said: str) -> Result:
+        """Open the app the user named, or bring it to the front if it is already running (A6, A7)."""
+        app = self._find(said)
+        if isinstance(app, Result):
+            return app
         try:
             running = window_of(app, self.desktop.windows())
             if running is not None and self.desktop.focus(running):
@@ -87,6 +127,48 @@ class PC:
             log.exception("pc: opening %r failed", app.name)
             return Result(FAILED, app.name, why=str(err))
         return Result(OPENED, app.name)
+
+    # T3: "switch to Brave" is "open Brave": its window comes to the front, or it opens if it isn't running.
+    switch = open
+
+    def close(self, said: str) -> Result:
+        """Close the app the user named: WM_CLOSE to its windows, like clicking X (D4)."""
+        app = self._find(said)
+        if isinstance(app, Result):
+            return app
+        if words(app.name) in [words(name) for name in ASK_BEFORE_CLOSING]:
+            return Result(ASK_FIRST, app.name)
+        try:
+            own = self.desktop.own_pids()
+            targets = [w for w in windows_of(app, self.desktop.windows()) if not is_hers(w, own)]
+            if not targets:
+                return Result(NOT_RUNNING, app.name)
+            closed = sum(1 for w in targets if self.desktop.close(w))
+        except Exception as err:  # noqa: BLE001
+            log.exception("pc: closing %r failed", app.name)
+            return Result(FAILED, app.name, why=str(err))
+        if not closed:
+            return Result(FAILED, app.name, why="Windows refused every close")
+        return Result(CLOSED, app.name, count=closed)
+
+    def minimize_all(self) -> Result:
+        return self._all(MINIMIZED, self.desktop.minimize)
+
+    def close_all(self) -> Result:
+        """Every app window, without asking (Gabox's choice), but never hers (A8)."""
+        return self._all(CLOSED, self.desktop.close)
+
+    def _all(self, status: str, act: Callable[[Window], bool]) -> Result:
+        try:
+            own = self.desktop.own_pids()
+            targets = [w for w in self.desktop.windows() if not kept_by_all(w, own)]
+            done = sum(1 for w in targets if act(w))
+        except Exception as err:  # noqa: BLE001
+            log.exception("pc: %s all failed", status)
+            return Result(FAILED, why=str(err))
+        if targets and not done:
+            return Result(FAILED, why="Windows refused every window")
+        return Result(status, count=done)
 
 
 class WindowsDesktop:
@@ -101,6 +183,8 @@ class WindowsDesktop:
         self._ctypes, self._wt = ctypes, wintypes
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._dwmapi = ctypes.WinDLL("dwmapi")
+        self._kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
         self._enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     def windows(self) -> list[Window]:
@@ -108,16 +192,24 @@ class WindowsDesktop:
         found: list[Window] = []
 
         def visit(hwnd, _lparam):
-            if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):   # 4 = GW_OWNER: skip owned popups
+            # The windows Alt+Tab shows: visible, not owned (popups), not tool windows, not cloaked, with a title.
+            if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):   # 4 = GW_OWNER
                 return True
+            if user32.GetWindowLongW(hwnd, -20) & 0x80:                       # GWL_EXSTYLE, WS_EX_TOOLWINDOW
+                return True
+            cloaked = wt.DWORD()
+            if not self._dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4) and cloaked.value:
+                return True                                                   # 14 = DWMWA_CLOAKED
             length = user32.GetWindowTextLengthW(hwnd)
             if length == 0:
                 return True
             buf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buf, length + 1)
+            cls = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(hwnd, cls, 256)
             pid = wt.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            found.append(Window(int(hwnd), buf.value, self._exe(pid.value)))
+            found.append(Window(int(hwnd), buf.value, self._exe(pid.value), pid.value, cls.value))
             return True
 
         user32.EnumWindows(self._enum_proc(visit), 0)
@@ -150,6 +242,50 @@ class WindowsDesktop:
         user32.keybd_event(0x12, 0, 0, 0)
         user32.keybd_event(0x12, 0, 2, 0)
         return bool(user32.SetForegroundWindow(window.handle))
+
+    def close(self, window: Window) -> bool:
+        return bool(self._user32.PostMessageW(window.handle, 0x0010, 0, 0))       # WM_CLOSE, like clicking X
+
+    def minimize(self, window: Window) -> bool:
+        return bool(self._user32.ShowWindowAsync(window.handle, 6))             # SW_MINIMIZE; never blocks
+
+    def own_pids(self) -> set[int]:
+        """This process and the ones that started it (a terminal, PyCharm, later umi-run): A8."""
+        import ctypes
+
+        wt, kernel32 = self._wt, self._kernel32
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("th32ProcessID", wt.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wt.DWORD),
+                        ("cntThreads", wt.DWORD), ("th32ParentProcessID", wt.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wt.DWORD),
+                        ("szExeFile", ctypes.c_wchar * 260)]
+
+        parents: dict[int, int] = {}
+        snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)                        # TH32CS_SNAPPROCESS
+        if snap and snap != ctypes.c_void_p(-1).value:
+            try:
+                entry = Entry()
+                entry.dwSize = ctypes.sizeof(Entry)
+                ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+                while ok:
+                    parents[entry.th32ProcessID] = entry.th32ParentProcessID
+                    ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+            finally:
+                kernel32.CloseHandle(snap)
+        return ancestors(os.getpid(), parents)
+
+
+def ancestors(pid: int, parents: dict[int, int]) -> set[int]:
+    """``pid`` and its parent, grandparent... (stops at a loop or a missing parent; at most 16)."""
+    chain = {pid}
+    while len(chain) < 16:
+        pid = parents.get(pid, 0)
+        if not pid or pid in chain:
+            break
+        chain.add(pid)
+    return chain
 
 
 def load_pc() -> PC | None:

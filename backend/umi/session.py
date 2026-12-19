@@ -43,7 +43,7 @@ from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
 from umi.language import detect_lang
 from umi.memory import check_fact, is_greeting
-from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, open_note, parse_timer, parse_tool,
+from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, PC_TOOLS, pc_note, parse_timer, parse_tool,
                        timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
@@ -482,19 +482,24 @@ class VoiceSession:
             await self._set_timer(turn_id, keep_said_clock(call.argument, turn.text))
         elif call.name == "forget":
             self._spawn(self._forget(turn_id, call.argument))
-        elif call.name == "open":
-            self._spawn(self._open(turn, call.argument))
+        elif call.name in PC_TOOLS:
+            self._spawn(self._pc(turn, call.name, call.argument))
 
-    async def _open(self, turn: Turn, said: str) -> None:
-        """T2 (contract section 8): open the app, or bring it to the front; every outcome is logged (A10)."""
+    async def _pc(self, turn: Turn, action: str, said: str) -> None:
+        """T2/T3 (contract section 8): open, switch, close, minimize_all, close_all. Every outcome is logged
+        (A10); one that didn't simply work becomes a bracketed note she says in her own words (A11)."""
         if self.engines.pc is None:
-            log.warning("pc: open %r → unavailable (not on Windows) · words %r", said, turn.text)
-            await self._say_proactively(open_note("failed", said) or "")
+            log.warning("pc: %s %r → unavailable (not on Windows) · words %r", action, said, turn.text)
+            await self._say_proactively(pc_note(action, "failed", said) or "")
             return
-        result = await asyncio.to_thread(self.engines.pc.open, said)
-        log.info("pc: open %r → %s %s· words %r", said, result.status,
-                 f"({result.app or ', '.join(result.choices)}) " if result.app or result.choices else "", turn.text)
-        note = open_note(result.status, said, result.choices)
+        method = getattr(self.engines.pc, action)
+        result = await asyncio.to_thread(method, said) if said else await asyncio.to_thread(method)
+        detail = result.app or ", ".join(result.choices)
+        if result.count:
+            detail = f"{detail}, {result.count} windows" if detail else f"{result.count} windows"
+        log.info("pc: %s %r → %s %s· words %r", action, said, result.status,
+                 f"({detail}) " if detail else "", turn.text)
+        note = pc_note(action, result.status, result.app or said, result.choices)
         if note:
             await self._say_proactively(note)
 
