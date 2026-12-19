@@ -11,9 +11,10 @@ import datetime as dt
 import re
 from dataclasses import dataclass
 
-TOOLS = ("timer", "forget", "open", "close", "switch", "minimize_all", "close_all", "shutdown")
+TOOLS = ("timer", "forget", "open", "close", "switch", "minimize_all", "close_all", "shutdown", "volume", "mute_mic")
 NO_ARGUMENT = ("minimize_all", "close_all", "shutdown")
 PC_TOOLS = ("open", "switch", "close", "minimize_all", "close_all")    # run by umi/pc.py (T2, T3)
+SOUND_TOOLS = ("volume", "mute_mic")                                     # run by umi/audio.py (T5)
 _ALL = re.compile(r"^(?:all|everything|all windows|every window|tod[oa]s?|todas las ventanas)$", re.I)
 MAX_TIMER_S = 24 * 3600
 
@@ -45,6 +46,8 @@ def parse_tool(line: str) -> ToolCall | None:
     # T3: "close all" / "minimize everything" are the no-argument tools, however the model spells them.
     if name in ("turn_off", "turn-off", "power_off", "apagar"):
         name = "shutdown"
+    if name in ("mute", "mute-mic", "mute_microphone", "silence"):
+        name = "mute_mic"
     if name in ("minimize", "minimise", "minimize-all"):
         name = "minimize_all"
     elif name == "close-all" or (name == "close" and _ALL.match(arg.strip())):
@@ -53,6 +56,8 @@ def parse_tool(line: str) -> ToolCall | None:
         raise ToolError(f"unknown tool '{name}'")
     if name in NO_ARGUMENT:
         return ToolCall(name, "")
+    if name == "mute_mic":                      # no duration: the core asks how long (A9)
+        return ToolCall(name, arg.strip())
     if not arg.strip():
         raise ToolError(f"'{name}' needs an argument")
     return ToolCall(name, arg.strip())
@@ -111,6 +116,10 @@ _ASKS = {
     "close_all": re.compile(_CLOSE.pattern + r".{0,40}\b(?:tod[oa]s?|all|everything|every)\b", re.I),
     "minimize_all": re.compile(r"\bminimi[zs]\w*", re.I),
     # T4: turn off + a word for the PC ("apaga la compu", "turn off my pc"); "apaga la música" is not one.
+    # T5: the volume word ("sube el volumen", "volume to 30"); mute + a mic word ("silencia mi micro").
+    "volume": re.compile(r"\bvol[uú]m(?:e|en)\b|\blouder\b|\bquieter\b", re.I),
+    "mute_mic": re.compile(r"\b(?:silenci\w*|mute\w*|apag\w*|turn\s+off|desactiv\w*)\b.{0,25}"
+                           r"\b(?:mic|micro|micr[oó]fono|microphone|mike)\b", re.I),
     "shutdown": re.compile(r"\b(?:ap[aá]ga\w*|apagar|turn\s+off|shut\s*down|power\s+off)\b.{0,30}"
                            r"\b(?:pc|compu\w*|computadora|ordenador|equipo|m[aá]quina|computer|laptop)\b", re.I),
 }
@@ -161,7 +170,8 @@ def timer_note(label: str, user_name: str) -> str:
 
 
 _DOING = {"open": "open", "switch": "switch to", "close": "close", "minimize_all": "minimize the windows",
-          "close_all": "close the windows", "shutdown": "turn off the PC"}
+          "close_all": "close the windows", "shutdown": "turn off the PC", "volume": "change the volume",
+          "mute_mic": "mute the mic", "unmute_mic": "turn the mic back on"}
 
 
 def pc_note(action: str, status: str, said: str = "", choices: list[str] | None = None) -> str | None:
@@ -192,6 +202,30 @@ def did_note(action: str, status: str, app: str = "", count: int = 0) -> str | N
     if status == "minimized":
         return f"(Done: you minimized {count} windows. Say so in a few words.)"
     return None
+
+
+def spoken_time(seconds: int) -> str:
+    """1200 -> "20 minutes"; 5400 -> "1 hour 30 minutes" (how she is told a mute's length)."""
+    hours, minutes = divmod(round(seconds / 60), 60)
+    parts = ([f"{hours} hour" + ("s" if hours != 1 else "")] if hours else []) + \
+            ([f"{minutes} minute" + ("s" if minutes != 1 else "")] if minutes or not hours else [])
+    return " ".join(parts)
+
+
+def sound_note(action: str, ok: bool, *, now: int = 0, before: int = 0, seconds: int = 0, until: str = "",
+               user_name: str = "") -> str:
+    """T5: what she is told after the core changed the volume or the mic (or couldn't)."""
+    if not ok:
+        return f"(You tried to {_DOING[action]}, but Windows didn't let you. Say it didn't work.)"
+    if action == "volume" and now == before:
+        return f"(The volume was already at {now}%, so nothing changed. Say so in a few words.)"
+    if action == "volume":
+        return f"(Done: the volume is now {now}% (it was {before}%). Say so in a few words.)"
+    if action == "mute_mic" and not seconds:
+        return f"(Nothing has happened yet: ask {user_name} how long to mute the mic for.)"
+    if action == "mute_mic":
+        return f"(Done: you muted the mic for {spoken_time(seconds)}, until {until}. Say so in a few words.)"
+    return "(Done: the mic is on again. Say so in a few words.)"
 
 
 def open_note(status: str, said: str, choices: list[str] | None = None) -> str | None:

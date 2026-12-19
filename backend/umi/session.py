@@ -33,7 +33,7 @@ import logging
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -41,13 +41,14 @@ from umi import CONTRACT_VERSION, stt_carry
 from umi.engines.tts import AudioClip, pause_after_ms
 from umi.engines.vad import SPEECH_END, SPEECH_PAUSE, SPEECH_START, VadEvent
 from umi import history as saved_history
-from umi.commands import read as read_command
+from umi.audio import MAX_MUTE_S
+from umi.commands import Command, duration, read as read_command
 from umi.confirm import (PENDING_S, SHUTDOWN_S, Pending, aborted_note, ask_note, done_note, dropped_note, is_cancel,
                          is_yes)
 from umi.language import detect_lang
 from umi.memory import check_fact, is_greeting
-from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, PC_TOOLS, did_note, pc_note, parse_timer, parse_tool,
-                       timer_note)
+from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, PC_TOOLS, SOUND_TOOLS, did_note, pc_note,
+                       parse_timer, parse_tool, sound_note, timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
 from umi.turns import (CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager,
@@ -75,6 +76,7 @@ class Engines:
     memory_problem: str | None = None   # why there is no store (sent as memory_unavailable)
     assistant_name: str = "Umi"
     pc: Any | None = None               # umi.pc.PC: her hands on the PC (T2); None off Windows
+    audio: Any | None = None            # umi.audio.Audio: the volume and the mic (T5); None off Windows
 
 
 @dataclass
@@ -130,12 +132,15 @@ class VoiceSession:
         self._pending: Pending | None = None    # T4 (D2): the one action waiting for the user's yes
         self._shutdown_until: float | None = None   # T4: a shutdown's countdown ends (loop time)
         self._answered: dict[str, str] = {}     # turn_id → the action its yes ran (her reply can't ask again)
+        self._muted: asyncio.Task | None = None     # T5: the mic is muted; this task unmutes it when time is up
+        self._sleep = asyncio.sleep                 # the mute timer's clock (tests use a fake one)
         self._handlers = {
             "hello": self._on_hello, "ping": self._on_ping, "mic.set": self._on_mic_set,
             "user.text": self._on_user_text, "playback.started": self._on_playback_started,
             "playback.finished": self._on_playback_finished, "playback.stopped": self._on_playback_stopped,
             "interrupt": self._on_interrupt, "mode.set": self._on_mode_set,
             "memory.list": self._on_memory_list, "memory.forget": self._on_memory_forget,
+            "mic.unmute": self._on_mic_unmute,
         }
 
     # ------------------------------------------------------------------ client messages
@@ -186,7 +191,14 @@ class VoiceSession:
         self._spawn(self._typed(text, turn_id or str(uuid.uuid4())))
 
     async def _typed(self, text: str, turn_id: str) -> None:
+        if self._muted is not None:             # A9: typing to her turns the mic back on
+            await self._unmute("typed")
         await self.turns.user_text(text, turn_id, note=await self._before_reply(text, turn_id))
+
+    async def _on_mic_unmute(self, msg: dict) -> None:
+        """The app's Unmute button (T5)."""
+        if self._muted is not None:
+            await self._unmute("the app's button")
 
     async def _before_reply(self, text: str, turn_id: str) -> str | None:
         """Before she answers: the user's answer to her question (T4), then a PC command in their words. What
@@ -495,7 +507,7 @@ class VoiceSession:
             return
         if call is None:
             return
-        if (call.name in PC_TOOLS or call.name == "shutdown") and turn_id in self._answered:
+        if (call.name in PC_TOOLS or call.name in SOUND_TOOLS or call.name == "shutdown") and turn_id in self._answered:
             log.info("turn %s: tool %s %r ignored: the core already read this turn's command", turn_id[:8],
                      call.name, call.argument)
             return
@@ -521,6 +533,8 @@ class VoiceSession:
             self._spawn(self._forget(turn_id, call.argument))
         elif call.name in PC_TOOLS:
             self._spawn(self._pc(turn, call.name, call.argument))
+        elif call.name in SOUND_TOOLS:
+            self._spawn(self._sound_line(turn, call.name, call.argument))
         elif call.name == "shutdown":
             if self.engines.pc is None:
                 log.warning("pc: shutdown → unavailable (not on Windows) · words %r", turn.text)
@@ -568,10 +582,17 @@ class VoiceSession:
         """A PC command in the user's own words (Gabox's choice, 2026-12-19): run it now, or hold it for a yes,
         and return what she is told. None when the words hold no command."""
         pc = self.engines.pc
-        if pc is None:
+        if pc is None and self.engines.audio is None:
             return None
-        command = await asyncio.to_thread(read_command, text, pc.known)
+        command = await asyncio.to_thread(read_command, text, pc.known if pc is not None else _no_app)
         if command is None:
+            return None
+        if command.action in ("volume", "mute_mic", "unmute_mic"):
+            if self.engines.audio is None:
+                return None
+            self._answered[turn_id] = command.action
+            return await self._sound(command, text)
+        if pc is None:
             return None
         self._answered[turn_id] = command.action
         action, app = command.action, command.app
@@ -595,10 +616,10 @@ class VoiceSession:
         return (did_note(action, result.status, result.app, result.count)
                 or pc_note(action, result.status, result.app or app, result.choices))
 
-    def _hold(self, action: str, app: str, words: str) -> None:
+    def _hold(self, action: str, app: str, words: str, wait_s: float = PENDING_S) -> None:
         if self._pending is not None:
             log.info("pc: %s %r dropped: %s asked for instead", self._pending.action, self._pending.app, action)
-        self._pending = Pending(action, app, asyncio.get_running_loop().time() + PENDING_S)
+        self._pending = Pending(action, app, asyncio.get_running_loop().time() + wait_s)
         log.info("pc: %s %r → waiting for a yes · words %r", action, app, words)
 
     async def _watch(self, name: str) -> None:
@@ -656,6 +677,13 @@ class VoiceSession:
         if now >= pending.expires:
             log.info("pc: %s %r expired: no answer in %.0f s", pending.action, pending.app, PENDING_S)
             return None
+        if pending.action == "mute_mic":           # she asked how long (A9): the answer is the duration
+            seconds = duration(text, bare_minutes=True)
+            if not seconds or is_cancel(text):
+                log.info("pc: mute_mic → dropped: no duration in %r", text)
+                return None
+            self._answered[turn_id] = "mute_mic"
+            return await self._sound(Command("mute_mic", seconds=seconds), text)
         if not is_yes(text):
             log.info("pc: %s %r → cancelled (no yes) · words %r", pending.action, pending.app, text)
             return dropped_note(pending.action, pending.app)
@@ -671,6 +699,66 @@ class VoiceSession:
             status = (await asyncio.to_thread(pc.close, pending.app, True)).status
         log.info("pc: close %r → %s (after a yes) · words %r", pending.app, status, text)
         return done_note("close", pending.app, status)
+
+    # ------------------------------------------------------------------ T5: the volume and the mic
+
+    async def _sound(self, command: Command, words: str) -> str:
+        """Change the volume, or mute or unmute the mic; the note she gets. A mute with no time asks how long."""
+        audio, action = self.engines.audio, command.action
+        if action == "volume":
+            level = await asyncio.to_thread(audio.volume, command.amount) if audio is not None else None
+            log.info("pc: volume %s → %s · words %r", command.amount,
+                     f"{level.now}% (was {level.before}%)" if level else "failed", words)
+            return sound_note("volume", level is not None, now=level.now if level else 0,
+                              before=level.before if level else 0)
+        if action == "unmute_mic":
+            ok = await self._unmute("asked", words)
+            return sound_note("unmute_mic", ok)
+        if not command.seconds:
+            self._hold("mute_mic", "", words, wait_s=60)
+            return sound_note("mute_mic", True, user_name=self.settings.user_name)
+        seconds = min(command.seconds, MAX_MUTE_S)
+        ok = audio is not None and await asyncio.to_thread(audio.mute_mic, True)
+        until = datetime.now() + timedelta(seconds=seconds)
+        log.info("pc: mute_mic %d s → %s · words %r", seconds, f"muted until {until:%H:%M}" if ok else "failed",
+                 words)
+        if not ok:
+            return sound_note("mute_mic", False)
+        if self._muted is not None:
+            self._muted.cancel()
+        self._muted = asyncio.create_task(self._unmute_later(seconds), name="unmute")
+        await self._send({"type": "mic.muted", "until": until.astimezone().isoformat(timespec="seconds")})
+        return sound_note("mute_mic", True, seconds=seconds, until=f"{until:%H:%M}")
+
+    async def _unmute_later(self, seconds: float) -> None:
+        await self._sleep(seconds)
+        self._muted = None                      # this task is ending: _unmute must not cancel it
+        await self._unmute("time is up")
+
+    async def _unmute(self, why: str, words: str = "", tell_app: bool = True) -> bool:
+        if self._muted is not None and self._muted is not asyncio.current_task():
+            self._muted.cancel()
+        self._muted = None
+        audio = self.engines.audio
+        ok = audio is not None and await asyncio.to_thread(audio.mute_mic, False)
+        log.info("pc: unmute_mic (%s) → %s%s", why, "ok" if ok else "failed", f" · words {words!r}" if words else "")
+        if tell_app and not self._closed:
+            await self._send({"type": "mic.unmuted"})
+        return ok
+
+    async def _sound_line(self, turn: Turn, action: str, argument: str) -> None:
+        """Her ``#tool: volume`` / ``mute_mic`` line, for words the core didn't read (the fallback)."""
+        if action == "volume":
+            how = argument.lower().strip().rstrip("%")
+            if how not in ("up", "down") and not (how.isdigit() and int(how) <= 100):
+                log.warning("turn %s: volume ignored: bad level %r", turn.turn_id[:8], argument)
+                return
+            command = Command("volume", amount=str(int(how)) if how.isdigit() else how)
+        else:
+            command = Command("mute_mic", seconds=duration(argument, bare_minutes=True))
+        note = await self._sound(command, turn.text)
+        if "Done:" not in note:
+            await self._say_proactively(note)
 
     async def _set_timer(self, turn_id: str, argument: str) -> None:
         try:
@@ -855,6 +943,8 @@ class VoiceSession:
 
     async def close(self) -> None:
         self._save_history()
+        if self._muted is not None:             # never leave the mic muted when the app goes away
+            await self._unmute("the app disconnected", tell_app=False)
         self._closed = True
         for task, _, _ in list(self._timers.values()):
             task.cancel()
@@ -866,6 +956,10 @@ class VoiceSession:
         if self._voice_task is not None:
             self._voice_task.cancel()
             await asyncio.gather(self._voice_task, return_exceptions=True)
+
+
+def _no_app(name: str) -> bool:
+    return False
 
 
 class _BadMessage(ValueError):

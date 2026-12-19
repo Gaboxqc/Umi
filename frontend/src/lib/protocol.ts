@@ -1,6 +1,6 @@
-// Messages of docs/CONTRACTS.md section 3 (contract v0.10). Keep in step with the contract.
+// Messages of docs/CONTRACTS.md section 3 (contract v0.11). Keep in step with the contract.
 
-export const CONTRACT = "0.10";
+export const CONTRACT = "0.11";
 export const MIC_RATE = 16000;            // mic frames: PCM16 mono 16 kHz
 export const FRAME_SAMPLES = 320;         // 20 ms = 640 bytes
 
@@ -33,6 +33,8 @@ export type CoreMessage =
   | { type: "memory.forgotten"; id: number; fact: string }
   | { type: "timer.set"; id: string; label: string; due_at: string }
   | { type: "timer.fired"; id: string; label: string }
+  | { type: "mic.muted"; until: string }
+  | { type: "mic.unmuted" }
   | { type: "error"; code: string; message: string; turn_id?: string }
   | { type: "pong" };
 
@@ -47,6 +49,7 @@ export type ClientMessage =
   | { type: "mode.set"; mode: "normal" | "gaming" | "sleep" }
   | { type: "memory.list" }
   | { type: "memory.forget"; id: number }
+  | { type: "mic.unmute" }
   | { type: "ping" };
 
 export type AudioChunk = Extract<CoreMessage, { type: "audio.chunk" }>;

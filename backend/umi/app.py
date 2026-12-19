@@ -67,6 +67,12 @@ def _load_pc(engines: Engines) -> None:
         log.exception("pc: couldn't set up app control")
     if engines.pc is None:
         log.info("pc: app control is off (not on Windows)")
+    from umi.audio import load_audio
+
+    try:
+        engines.audio = load_audio()
+    except Exception:  # noqa: BLE001 - she talks without it (pycaw missing, or Windows refused)
+        log.exception("audio: couldn't set up the volume and mic control")
 
 
 async def _load_memory(settings: Settings, engines: Engines) -> None:

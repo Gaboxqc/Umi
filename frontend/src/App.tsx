@@ -43,6 +43,7 @@ export default function App() {
   const [memories, setMemories] = useState<MemoryItem[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [timers, setTimers] = useState<{ id: string; label: string; due: Date }[]>([]);
+  const [mutedUntil, setMutedUntil] = useState<Date | null>(null);    // T5: Windows' mic is muted until then
 
   const texts = useRef(new Map<string, string>());       // `${turn}:${seq}` → sentence text
   const audio = useMemo(() => new WebAudioOut(), []);
@@ -119,6 +120,12 @@ export default function App() {
         case "timer.fired":
           setTimers((ts) => ts.filter((t) => t.id !== m.id));
           setToast(`⏰ ${m.label}`);
+          break;
+        case "mic.muted":
+          setMutedUntil(new Date(m.until));
+          break;
+        case "mic.unmuted":
+          setMutedUntil(null);
           break;
         case "error":
           setNotice(`${m.code}: ${m.message}`);
@@ -224,6 +231,17 @@ export default function App() {
             ⏰ {t.label} {t.due.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
         ))}
+        {mutedUntil ? (
+          <span className="flex items-center gap-2 rounded-full bg-rose-900/60 px-2 py-1 text-xs" title="mic muted">
+            🎙️ muted until {mutedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            <button
+              onClick={() => core.current?.send({ type: "mic.unmute" })}
+              className="rounded-full bg-rose-700 px-2 py-0.5 font-medium"
+            >
+              Unmute
+            </button>
+          </span>
+        ) : null}
         <button onClick={toggleMemories} className="rounded-full bg-slate-800 px-3 py-1 text-sm" aria-pressed={memOpen}>
           Memories
         </button>
