@@ -187,16 +187,16 @@ def test_language_hint_per_message_and_reuse_when_unknown():
     h = Harness(R_EN, R_ES, R_ES, R_EN)
 
     async def go():
-        for text in ("Hola Umi", "¿Qué tal tu día? Yo estoy bien", "Hola Umi", "What are you doing?"):
+        for text in ("Mmm, Umi", "¿Qué tal tu día? Yo estoy bien", "Mmm, Umi", "What are you doing?"):
             await h.tm.user_text(text)
             await h.tm.wait_idle()
             await h.finish_playback(h.tm.turns[-1])
 
     run(go())
     last = [r[-1]["content"] for r in h.llm.requests]
-    assert last[0] == "Hola Umi"                                   # unknown, nothing seen yet: no hint
+    assert last[0] == "Mmm, Umi"                                   # unknown, nothing seen yet: no hint
     assert last[1].endswith("\n\n(Reply in Spanish.)")
-    assert last[2] == "Hola Umi\n\n(Reply in Spanish.)"            # unknown: reuses the last language
+    assert last[2] == "Mmm, Umi\n\n(Reply in Spanish.)"            # unknown: reuses the last language
     assert last[3].endswith("\n\n(Reply in English.)")
     assert all("Reply in" not in m["content"] for m in h.tm.history())
 

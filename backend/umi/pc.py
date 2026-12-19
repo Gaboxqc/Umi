@@ -269,7 +269,8 @@ class WindowsDesktop:
         return bool(self._user32.ShowWindowAsync(window.handle, 6))             # SW_MINIMIZE; never blocks
 
     def own_pids(self) -> set[int]:
-        """This process and the ones that started it (a terminal, PyCharm, later umi-run): A8."""
+        """This process and llama-server, and the ones that started them (a terminal such as Warp, PyCharm,
+        later umi-run): A8."""
         import ctypes
 
         wt, kernel32 = self._wt, self._kernel32
@@ -282,6 +283,7 @@ class WindowsDesktop:
                         ("szExeFile", ctypes.c_wchar * 260)]
 
         parents: dict[int, int] = {}
+        names: dict[int, str] = {}
         snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)                        # TH32CS_SNAPPROCESS
         if snap and snap != ctypes.c_void_p(-1).value:
             try:
@@ -290,10 +292,11 @@ class WindowsDesktop:
                 ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
                 while ok:
                     parents[entry.th32ProcessID] = entry.th32ParentProcessID
+                    names[entry.th32ProcessID] = entry.szExeFile
                     ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
             finally:
                 kernel32.CloseHandle(snap)
-        return ancestors(os.getpid(), parents)
+        return hers(os.getpid(), parents, names)
 
 
 def ancestors(pid: int, parents: dict[int, int]) -> set[int]:
@@ -305,6 +308,16 @@ def ancestors(pid: int, parents: dict[int, int]) -> set[int]:
             break
         chain.add(pid)
     return chain
+
+
+def hers(own_pid: int, parents: dict[int, int], names: dict[int, str]) -> set[int]:
+    """Her process, every llama-server, and the processes that started them (T3 PC check: llama-server ran in
+    PowerShell inside Warp, which "close all" would have closed)."""
+    pids = ancestors(own_pid, parents)
+    for pid, name in names.items():
+        if name.lower() == "llama-server.exe":
+            pids |= ancestors(pid, parents)
+    return pids
 
 
 def load_pc() -> PC | None:

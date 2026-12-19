@@ -7,7 +7,7 @@ from test_turns import run
 
 from umi.apps import App
 from umi.pc import (ASK_FIRST, CLOSED, FAILED, MINIMIZED, NOT_FOUND, NOT_RUNNING, OPENED, SWITCHED, Result,
-                    Window, ancestors, kept_by_all)
+                    Window, ancestors, hers, kept_by_all)
 from umi.tools import ToolCall, ToolError, asked_for, parse_tool, pc_note
 
 BRAVE_1 = Window(21, "Umi docs - Brave", "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe", 210)
@@ -94,6 +94,17 @@ def test_close_all_refused_everywhere_is_a_failure():
 def test_kept_by_all():
     assert kept_by_all(DESKTOP, set()) and kept_by_all(UMI_APP, set()) and kept_by_all(TERMINAL, set())
     assert not kept_by_all(BRAVE_1, set()) and kept_by_all(BRAVE_1, {210})
+
+
+def test_the_terminal_that_runs_llama_server_is_hers():
+    # T3 PC check: llama-server (28928) in pwsh (19340) in Warp (10560); the core (100) in another window.
+    parents = {28928: 19340, 19340: 10560, 10560: 4, 100: 50, 50: 4, 777: 4}
+    names = {28928: "llama-server.exe", 19340: "pwsh.exe", 10560: "warp.exe", 100: "python.exe", 777: "warp.exe"}
+    assert hers(100, parents, names) == {100, 50, 4, 28928, 19340, 10560}
+    warp = Window(71, "~\\PycharmProjects\\Umi", "C:\\Program Files\\Warp\\warp.exe", 10560)
+    other_warp = Window(72, "notes", "C:\\Program Files\\Warp\\warp.exe", 777)
+    d = desk([warp, other_warp, BRAVE_1], own=hers(100, parents, names))
+    assert pc(d).close_all() == Result(CLOSED, count=2) and warp not in d.closed
 
 
 def test_ancestors_walks_up_and_stops():

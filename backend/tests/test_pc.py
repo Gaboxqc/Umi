@@ -254,7 +254,7 @@ def test_two_fitting_apps_make_her_ask_which():
     async def main():
         c, desk = client_with_pc('[happy]"¡Claro!"\n#tool: open Microsoft', '[neutral]"¿Cuál?"')
         await c.start()
-        await c.say(type="user.text", turn_id="t1", text="Open Microsoft")
+        await c.say(type="user.text", turn_id="t1", text="Abre Microsoft")
         await c.session.drain()
         await c.session.close()
         return c, desk

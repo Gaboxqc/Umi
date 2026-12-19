@@ -82,7 +82,7 @@ def test_grammar_loads():
     ("Hoy estoy muy cansado", "es"),
     ("What are you doing today?", "en"),
     ("I'm so tired, my boss is annoying", "en"),
-    ("Hola Umi", "?"),
+    ("Hola Umi", "es"), ("Mmm, Umi", "?"),            # T3: "hola" counts as Spanish now
     ("ok", "?"),
     # C2 PC run: these got no hint and a reply in the other language
     ("Estoy aprendiendo a tocar la guitarra, llevo dos semanas.", "es"),
@@ -94,7 +94,7 @@ def test_detect_lang(text, lang):
 
 def test_tracker_reuses_the_last_language():
     t = LanguageTracker()
-    assert t.resolve("Hola Umi") is None
+    assert t.resolve("Mmm, Umi") is None
     assert t.resolve("¿Cómo estás?") == "es"
     assert t.resolve("ok") == "es"
     assert t.resolve("hmm", "en", voice=True) == "en"
