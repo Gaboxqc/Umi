@@ -154,6 +154,13 @@ These answers allow the app's origins (`http://localhost:1420`, `http://127.0.0.
 `http://tauri.localhost`, `https://tauri.localhost`, `tauri://localhost`) through CORS; the core listens on
 127.0.0.1 only.
 
+**umi-run (T6, 2026-12-19).** When she is started with `pythonw -m umi.run`, umi-run serves
+`GET http://127.0.0.1:8766/status` → `{"state": "starting" | "running" | "failed", "reason": str | null, "game": null}`
+(`paused` and `game` come with T7). `reason` says what is restarting, or why it gave up after 3 failed starts. Same
+CORS origins as above, and a request whose `Origin` is not one of them gets 403. The app polls it every 3 s and shows
+"starting…" or "failed: <reason>"; with no answer (she was started by hand), it shows nothing. No WebSocket message
+changed, so the version stays v0.11.
+
 **Who may open `/ws` (since 2026-12-18).** CORS doesn't protect WebSockets, so the core checks the
 `Origin` header itself: a connection whose `Origin` is not one of the app's origins above is refused
 before it is accepted (HTTP 403, close code 1008). A connection with no `Origin` (the Python scripts

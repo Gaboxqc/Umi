@@ -6,11 +6,12 @@ import { Avatar, type AvatarHandle } from "./Avatar";
 import { CoreConnection, type ConnectionState } from "./lib/core";
 import { Mic } from "./lib/mic";
 import { VoicePlayer, WebAudioOut } from "./lib/player";
-import type { AvatarState, CoreMessage, Emotion, MemoryItem } from "./lib/protocol";
+import type { AvatarState, CoreMessage, Emotion, MemoryItem, RunStatus } from "./lib/protocol";
 
 const CORE_URL = (import.meta.env.VITE_CORE_URL as string | undefined) ?? "ws://127.0.0.1:8765/ws";
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const HTTP_BASE = CORE_URL.replace(/^ws/, "http").replace(/\/ws\/?$/, "");
+const RUN_STATUS_URL = (import.meta.env.VITE_RUN_STATUS_URL as string | undefined) ?? "http://127.0.0.1:8766/status";
 
 const FACES: Record<Emotion, string> = {
   neutral: "🙂", happy: "😊", excited: "🤩", teasing: "😏", affectionate: "🥰",
@@ -44,6 +45,25 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [timers, setTimers] = useState<{ id: string; label: string; due: Date }[]>([]);
   const [mutedUntil, setMutedUntil] = useState<Date | null>(null);    // T5: Windows' mic is muted until then
+  const [run, setRun] = useState<RunStatus | null>(null);             // T6: umi-run's state; null = not running under it
+
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        const r = await fetch(RUN_STATUS_URL);
+        if (alive) setRun(r.ok ? ((await r.json()) as RunStatus) : null);
+      } catch {
+        if (alive) setRun(null);
+      }
+    };
+    void poll();
+    const id = setInterval(poll, 3000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
 
   const texts = useRef(new Map<string, string>());       // `${turn}:${seq}` → sentence text
   const audio = useMemo(() => new WebAudioOut(), []);
@@ -231,6 +251,16 @@ export default function App() {
             ⏰ {t.label} {t.due.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
         ))}
+        {run && run.state === "starting" ? (
+          <span className="rounded-full bg-amber-900/60 px-2 py-1 text-xs" title={run.reason ?? "umi-run"}>
+            starting…{run.reason ? ` (${run.reason})` : ""}
+          </span>
+        ) : null}
+        {run && run.state === "failed" ? (
+          <span className="max-w-xs truncate rounded-full bg-rose-900/60 px-2 py-1 text-xs" title={run.reason ?? ""}>
+            failed: {run.reason}
+          </span>
+        ) : null}
         {mutedUntil ? (
           <span className="flex items-center gap-2 rounded-full bg-rose-900/60 px-2 py-1 text-xs" title="mic muted">
             🎙️ muted until {mutedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}

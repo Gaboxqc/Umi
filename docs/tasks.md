@@ -65,8 +65,8 @@ shutdown checks.
 
 ## T5. Volume and mic mute
 
-- [ ] Add `pycaw` to `requirements.txt` (pinned); `volume` and `mute_mic` tools.
-- [ ] Mute timer in the session; no duration → she asks how long (A9). Messages `mic.muted`,
+- [x] Add `pycaw` to `requirements.txt` (pinned); `volume` and `mute_mic` tools.
+- [x] Mute timer in the session; no duration → she asks how long (A9). Messages `mic.muted`,
       `mic.unmuted`, `mic.unmute` (contract section 3).
 - [ ] App: "mic muted until hh:mm" and an Unmute button.
 
@@ -75,10 +75,10 @@ mic and it comes back by itself; the button unmutes early; volume up/down/to 30 
 
 ## T6. umi-run: one start for her
 
-- [ ] `umi/run.py`: starts llama-server and the core hidden (logs to `data/logs/`), waits for `/health`,
+- [x] `umi/run.py`: starts llama-server and the core hidden (logs to `data/logs/`), waits for `/health`,
       restarts a crashed one (3 tries), `GET /status`, stops both on exit. Unmutes the mic on restart.
-- [ ] App polls `/status`: shows "starting" and "failed (reason)".
-- [ ] CLAUDE.md commands updated: one line replaces the two terminals.
+- [x] App polls `/status`: shows "starting" and "failed (reason)".
+- [x] CLAUDE.md commands updated: one line replaces the two terminals.
 
 **Done when:** PC check: `pythonw -m umi.run` brings her up with no terminal window; killing the core
 brings it back.
