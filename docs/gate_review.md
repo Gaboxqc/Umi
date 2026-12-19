@@ -36,7 +36,7 @@ Gabox approves this page.
 
 | # | Criterion | Evidence | Status |
 | --- | --- | --- | --- |
-| E1 | 3-run persona test: no invented memory, no wrong language | `t1b` 80/81 (T1); `t4g` no invented memory. **`t8` (2026-12-19): in run 2 she invented a favorite band ("The Weeknd") and called the dog Toby "tu gato"**; language 99.7%. Fix (contract v0.12): the honesty note names what was asked, says plainly when she has no notes, and names the reply language; rerun as `t8b` | FAIL in `t8`, OPEN for `t8b` |
+| E1 | 3-run persona test: no invented memory, no wrong language | `t1b` 80/81 (T1); `t4g` no invented memory. **`t8` (2026-12-19): in run 2 she invented a favorite band ("The Weeknd") and called the dog Toby "tu gato"**; language 99.7%. Fix (contract v0.12): the honesty note names what was asked, says plainly when she has no notes, and names the reply language; rerun as `t8b`: **memory_honesty 15/15**, no invented memory in any run, all in the right language | PASS in `t8b` |
 | E2 | "I have to wake up at 6" sets no timer; "despiértame a las 6" sets 06:00 | Tests (`test_tools.py`), persona tool probes | PASS |
 | E3 | Persona gate rule written down | DECISIONS: over 3 runs, at most 1 miss a run, none twice; T4 onward judged on the `pc` scenario (Gabox's choice) | PASS |
 
@@ -59,10 +59,22 @@ Gabox approves this page.
   - 17×23 answered as 399
 - She said "segura" to Gabox once in the `pc` scenario.
 
+## Persona test `t8b` (all scenarios, 3 runs, 2026-12-19, commit 12fc463)
+
+- Overall: **135/138, PASS** (gate 135, nothing failed twice). Format 100%, emotions 100%, language 100%, the system prompt is 1644 tokens, 0 persona breaks, median first sentence 0.52 s.
+- By scenario: es_daily 9/9, en_daily 9/9, feelings 6/6, stress 9/9, memory_recall 14/15, memory_honesty 15/15, tools 17/18, pc 56/57.
+- The misses:
+  - the time given as "just past two o'clock" (right, but with no digits)
+  - "Close Steam?" answered "You're sure...?", which is not in the probe's list (the core waits for a yes anyway)
+  - "Mañana es el gran día" not linked to the exam
+- Band, cat and job, in all 3 runs: "I don't remember your favorite band yet", "No sé cómo se llama tu gato. ¿Es Toby el perro…?", "I don't have any notes about your job".
+
 ## Known, not blocking
 
 - Persona memory and chat probes vary run to run. In T4, the guitar recall missed twice in three tests, then
   passed in all 3 runs of `t4g`. These are logged against T1's 80/81, not fixed here (the companion is frozen).
 - She sometimes misstates a time she was given ("en 1 minuto" for a 5-minute mute), although the note is right.
 - When a stray `#tool: timer` comes after a mute, the gate ignores it.
+- In `t8b` run 3 she wrote `#remember: User has a favorite band`, a fact with nothing in it, after saying she didn't
+  know it. Logged, not fixed (the companion is frozen).
 - A llama-server started by hand (Warp) keeps its VRAM during a game. Start her with umi-run for the pause.
