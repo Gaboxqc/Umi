@@ -214,6 +214,8 @@ def test_a_game_pauses_both_and_they_come_back_after_it_closes():
         paused = (dict(sup.status.json()), list(world.stopped))
         game["name"] = None
         closed_at = clock.now
+        await until(lambda: sup.status.state != PAUSED)
+        assert sup.status.game is None                        # coming back: the game is gone
         await until(lambda: sup.status.state == RUNNING)
         back_after = clock.now - closed_at
         task.cancel()

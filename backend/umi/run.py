@@ -113,7 +113,7 @@ class Supervisor:
 
     async def _bring_all(self) -> bool:
         """Start every child that isn't running yet (at the start, and to come back from a pause)."""
-        self.status.state = STARTING
+        self.status.state, self.status.game = STARTING, None
         for child in self.children:
             if child.external or (child.proc is not None and child.proc.poll() is None):
                 continue
@@ -137,7 +137,8 @@ class Supervisor:
 
     def _pause(self, game: str) -> None:
         """G2: free the GPU while a game runs. Only what umi-run started can be stopped."""
-        log.info("run: %s is running: pausing (stopping llama-server and the core)", game)
+        ours = [c.name for c in self.children if not c.external]
+        log.info("run: %s is running: pausing (stopping %s)", game, " and ".join(ours) or "nothing of ours")
         self.status.state, self.status.reason, self.status.game = PAUSED, None, game
         self.stop()
         kept = [c.name for c in self.children if c.external]

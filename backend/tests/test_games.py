@@ -77,6 +77,7 @@ ROOTS = ["d:\\steamlibrary\\steamapps\\common", "e:\\epic games\\fortnite", "c:\
     (r"D:\SteamLibrary\steamapps\common\Some Game\_CommonRedist\DirectX\DXSETUP.exe", False),
     (r"D:\SteamLibrary\steamapps\commonX\fake.exe", False),                          # not inside the folder
     (r"C:\Windows\System32\notepad.exe", False),
+    (r"D:\SteamLibrary\steamapps\common\wallpaper_engine\wallpaper64.exe", False),     # T7 PC check
 ])
 def test_is_game(exe, game):
     assert is_game(exe, ROOTS) is game

@@ -35,7 +35,8 @@ _NOT_GAMES = {
     "ue4prereqsetup_x64.exe", "ueprereqsetup_x64.exe", "uninstall.exe", "unins000.exe", "vc_redist.x64.exe",
     "vc_redist.x86.exe", "dxsetup.exe",
 }
-_NOT_GAME_FOLDERS = {"steamworks shared", "_commonredist", "commonredist", "redist", "directx", "installers"}
+_NOT_GAME_FOLDERS = {"steamworks shared", "_commonredist", "commonredist", "redist", "directx", "installers",
+                     "wallpaper_engine"}         # a Steam app that runs all day; Umi must not sleep for it
 _VDF_PATH = re.compile(r'"path"\s+"((?:[^"\\]|\\.)*)"')
 
 
