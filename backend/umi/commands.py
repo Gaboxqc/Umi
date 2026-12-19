@@ -72,7 +72,7 @@ _MUTE = re.compile(r"\b(?P<verb>silencia(?:me|lo|r|s)?|mutea(?:me|lo|r|s)?|mute|
                    r"prende(?:me|lo|r|s)?|enciende(?:me|lo|s)?|encender|turn\s+on|"
                    r"vuelve\s+a\s+(?:activar|prender|encender)))\b(?P<rest>.*)")
 _VOL = r"volum(?:e|en)"
-_VOLUME_SET = re.compile(rf"\b{_VOL}\b\D{{0,20}}?\b(?P<level>\d{{1,3}})\b(?!\s*(?:min|seg|sec|hora|hour))")
+_VOLUME_SET_DIGITS = rf"\b{_VOL}\b\D{{0,20}}?\b(?P<level>\d{{1,3}}|{{numbers}})\b(?!\s*(?:min|seg|sec|hora|hour))"
 _VOLUME_UP = re.compile(rf"\b(?:(?:sube(?:me|le|lo|s)?|subir|raise|turn\s+up|crank\s+up)\s+(?:\w+\s+){{0,2}}{_VOL}|turn\s+(?:\w+\s+)?"
                         rf"{_VOL}\s+up|{_VOL}\s+up|mas\s+volumen|more\s+volume|louder)\b")
 _VOLUME_DOWN = re.compile(rf"\b(?:(?:baja(?:me|le|lo|s)?|bajar|lower|turn\s+down)\s+(?:\w+\s+){{0,2}}{_VOL}|turn\s+(?:\w+\s+)?"
@@ -101,9 +101,10 @@ def _sound(plain: str) -> Command | None:
             return Command("mute_mic", seconds=duration(match.group("rest")))
     allowed = _BEFORE | _VOLUME_BEFORE
     found = _VOLUME_SET.search(plain)
-    if found and _at_clause_start(plain, found.start(), allowed | {"sube", "subele", "baja", "bajale"}) \
-            and int(found.group("level")) <= 100:
-        return Command("volume", amount=str(int(found.group("level"))))
+    level = found.group("level") if found else ""
+    value = int(level) if level.isdigit() else _NUMBERS.get(level, 999)
+    if found and _at_clause_start(plain, found.start(), allowed | {"sube", "subele", "baja", "bajale"}) and value <= 100:
+        return Command("volume", amount=str(value))
     for pattern, how in ((_VOLUME_UP, "up"), (_VOLUME_DOWN, "down")):
         found = pattern.search(plain)
         if found and _at_clause_start(plain, found.start(), allowed):
@@ -116,8 +117,12 @@ _NUMBERS = {"un": 1, "una": 1, "uno": 1, "a": 1, "an": 1, "one": 1, "dos": 2, "t
             "eight": 8, "nueve": 9, "nine": 9, "diez": 10, "ten": 10, "doce": 12, "twelve": 12, "quince": 15,
             "fifteen": 15, "veinte": 20, "twenty": 20, "veinticinco": 25, "treinta": 30, "thirty": 30,
             "cuarenta": 40, "forty": 40, "cuarenta y cinco": 45, "forty five": 45, "forty-five": 45,
-            "cincuenta": 50, "fifty": 50, "sesenta": 60, "sixty": 60, "noventa": 90, "ninety": 90}
+            "cincuenta": 50, "fifty": 50, "sesenta": 60, "sixty": 60, "setenta": 70, "seventy": 70, "ochenta": 80,
+            "eighty": 80, "noventa": 90, "ninety": 90, "cien": 100, "one hundred": 100, "a hundred": 100}
 _NUMBER = "|".join(sorted((re.escape(n) for n in _NUMBERS), key=len, reverse=True))
+# "volumen a treinta" / "volume to thirty" (Whisper writes small numbers as words); "a"/"an"/"un" aren't levels.
+_LEVEL_WORDS = "|".join(sorted((re.escape(n) for n in _NUMBERS if _NUMBERS[n] >= 5), key=len, reverse=True))
+_VOLUME_SET = re.compile(_VOLUME_SET_DIGITS.replace("{numbers}", _LEVEL_WORDS))
 _UNITS = {"h": 3600, "m": 60, "s": 1}
 _AMOUNT = re.compile(rf"\b(?P<n>\d+(?:[.,]\d+)?|{_NUMBER})\s*-?\s*(?P<unit>h|hrs?|horas?|hours?|m|mins?|minutos?|"
                      r"minutes?|s|segs?|segundos?|secs?|seconds?)\b")
@@ -132,16 +137,16 @@ def duration(text: str, bare_minutes: bool = False) -> int:
     half"); 0 when none. ``bare_minutes``: a lone number is minutes (her "¿cuánto tiempo?" answered "15")."""
     plain = _plain(text)
     seconds = 0.0
+    # "an hour and a half", "half an hour", "un cuarto de hora" first, and out of the text, so their "an hour"
+    # / "hora" isn't counted again below ("for half an hour" was 1 h 30).
+    for pattern, add in ((_AND_A_HALF, 1800), (_HALF_HOUR, 1800), (_QUARTER, 900)):
+        if pattern.search(plain):
+            seconds += add
+            plain = pattern.sub(" " if pattern is not _AND_A_HALF else " hora ", plain)
     for match in _AMOUNT.finditer(plain):
         n = match.group("n").replace(",", ".")
         value = float(n) if n[0].isdigit() else _NUMBERS[n]
         seconds += value * _UNITS[match.group("unit")[0]]
-    if _AND_A_HALF.search(plain):
-        seconds += 1800
-    elif _HALF_HOUR.search(plain):
-        seconds += 1800
-    if _QUARTER.search(plain):
-        seconds += 900
     if not seconds and bare_minutes:
         bare = _BARE.match(plain)
         word = plain.strip(" .!?¡¿").removesuffix(" porfa").strip()

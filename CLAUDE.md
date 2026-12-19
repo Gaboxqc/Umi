@@ -58,7 +58,7 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust); window, icons, permissions
-docs/                    requirements, design, tasks (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
+docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
                          voice_client)
@@ -66,7 +66,8 @@ tools/stage_c/           Stage C check scripts (embed_check: embedding models; m
                          facts across a restart; memory_talk: typed conversation with the core: tell, ask, tools, list)
 tools/pc/                PC checks for app control (open_check: find and open Start menu apps; windows_check:
                          close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
-                         games_check: game folders and the running game)
+                         games_check: game folders and the running game; spoken_commands_check: every command said
+                         in her voice, heard by Whisper and read by the core, nothing run)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -152,6 +153,8 @@ python tools\pc\audio_check.py --mute 10
 # T7: the game folders found, then watch for a game (start one from each launcher)
 python tools\pc\games_check.py
 python tools\pc\games_check.py --watch
+# T8 (A1): 32 command phrasings said in her voice, heard by Whisper, read by the core (runs nothing)
+python tools\pc\spoken_commands_check.py
 
 # Tests
 python -m pytest backend\tests -q

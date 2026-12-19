@@ -1,0 +1,57 @@
+# Gate review: "she runs your PC" (T8)
+
+Every acceptance criterion in `docs/requirements.md`, with what shows it. The PC checks ran on Gabox's PC
+through a Remote Control session, before each PR was merged (his rule: no untested code on `main`).
+Status: **PASS**, **WAIVED** (Gabox's choice), or **OPEN** (still to check). The version passes when
+Gabox approves this page.
+
+## Commands (stories 1-8)
+
+| # | Criterion | Evidence | Status |
+| --- | --- | --- | --- |
+| A1 | Each command works spoken and typed, ES and EN, 2 phrasings each | Typed: the reader tests (`test_commands.py`, `test_audio.py`), plus typed core checks on the PC for every command (T2-T5). Spoken: `tools/pc/spoken_commands_check.py` has 32 phrasings, said in her voice, heard by Whisper, and read against his Start menu | OPEN: spoken run |
+| A2 | Only the user's words in that turn trigger an action; never a proactive turn | Tests: word gates, `forbid_tool` persona probes, a mention runs nothing (`test_commands.py`), and the core ignores her tool lines once it read a command | PASS |
+| A3 | Acts at once on open, close (not launchers), switch, minimize all, close all, volume, mute | PC typed checks (T2-T5), persona `pc` scenario (`t4g` 42/42, `t5` 56/57) | PASS |
+| A4 | Asks first before shutdown and closing Steam/Epic; yes runs, anything else cancels | Tests (`test_confirm.py`); PC: shutdown, then "no", dropped it. Closing Steam asked first in all 3 `t4g`/`t5` runs | PASS |
+| A5 | 30 s countdown, announced; "Umi, cancela" stops it | PC typed: shutdown, "sí", "cancela", cancelled every time (event 1075, `shutdown /a` → 1116 after). Spoken run and a real shutdown waived by Gabox ("Its ok, lets continue", 2026-12-19) | PASS (typed), WAIVED (spoken) |
+| A6 | Finds X in the Start menu; asks when two fit; says so when none | Tests with a fake list; PC: "abre Photoshop" got "not in the Start menu" (T4) | PASS |
+| A7 | Opening a running app brings it to the front | PC: "cambia a Notepad" / "abre" on a running app → switched (T2, T3) | PASS |
+| A8 | "Close all" never closes Umi or her processes | Tests (`hers`, `kept_by_all`); PC: Warp running llama-server kept (T3) | PASS |
+| A9 | Mute with no time: she asks how long. With a time: unmutes by itself; typing or clicking unmutes early | Tests with a fake clock; PC: 2 min mute came back at 2:00; "Silencia mi micro" made her ask how long, and "1 minuto" set it; typing unmuted at once (T5) | PASS; OPEN: the app's Unmute button |
+| A10 | Every action, refusal and cancel is logged with the words | `pc: <action> … · words '…'` lines seen in every PC check (T2-T5) | PASS |
+| A11 | A failed command gets a short spoken answer; the conversation goes on | Not-found, several, not-running and Windows-refused notes (tests); PC: Photoshop, Epic not installed | PASS |
+
+## Game pause (story 9)
+
+| # | Criterion | Evidence | Status |
+| --- | --- | --- | --- |
+| G1 | A game = a process from a Steam, Epic, Riot or Xbox install folder; launchers aren't | Tests with fake libraries; PC `games_check.py` found his Steam library and LoL, TFT, VALORANT, without Riot Client. Wallpaper Engine excluded | PASS (folders); OPEN: one real game each (Steam, Riot; Epic and Xbox not installed) |
+| G2 | Within 10 s of a game starting, Umi's VRAM < 0.5 GB | Stand-in game: paused in 1.8 s, the core stopped. VRAM needs umi-run to own llama-server (not the Warp one) | OPEN: measured with a real game |
+| G3 | Paused: shown asleep, neither listens nor talks | The app hides her model and shows 💤; the core is stopped, so nothing listens | PASS (code); OPEN: seen in the app |
+| G4 | Back within 60 s of the last game closing | Stand-in game: running again 38 s after it closed | PASS (stand-in); OPEN: real game |
+| G5 | A game started any way is detected | Detection reads the process list, not the launcher | PASS (by design); checked with the real-game run |
+| G6 | Starts and stops llama-server and the core, hidden | PC (T6): no window, crash restart in 34 s, hard kill leaves nothing | PASS |
+
+## E0 fix (story 10)
+
+| # | Criterion | Evidence | Status |
+| --- | --- | --- | --- |
+| E1 | 3-run persona test: no invented memory, no wrong language | `t1b` 80/81 (T1); `t4g` language 100%, no invented memory | PASS |
+| E2 | "I have to wake up at 6" sets no timer; "despiértame a las 6" sets 06:00 | Tests (`test_tools.py`), persona tool probes | PASS |
+| E3 | Persona gate rule written down | DECISIONS: over 3 runs, at most 1 miss a run, none twice; T4 onward judged on the `pc` scenario (Gabox's choice) | PASS |
+
+## Still true
+
+| # | Criterion | Evidence | Status |
+| --- | --- | --- | --- |
+| R1 | Voice-to-voice median ≤ 2.5 s, no gaps | Time to her first sentence in the typed checks: 0.5-1.4 s. Commands run before she answers; open no longer waits for the window | OPEN: a spoken run |
+| R2 | All models within ~11 GB VRAM; no new model | No model added in T1-T7 | PASS (no change); OPEN: one reading |
+| R3 | CI passes | Green on every PR, 14-20 | PASS |
+
+## Known, not blocking
+
+- Persona memory and chat probes vary run to run. In T4, the guitar recall missed twice in three tests, then
+  passed in all 3 runs of `t4g`. These are logged against T1's 80/81, not fixed here (the companion is frozen).
+- She sometimes misstates a time she was given ("en 1 minuto" for a 5-minute mute), although the note is right.
+- When a stray `#tool: timer` comes after a mute, the gate ignores it.
+- A llama-server started by hand (Warp) keeps its VRAM during a game. Start her with umi-run for the pause.
