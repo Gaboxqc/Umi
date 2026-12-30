@@ -104,7 +104,7 @@ pip install -r backend\requirements-voice.txt
 python tools\stage_b\tts_check.py design --out voice\refs
 python tools\stage_d\setup_avatar.py --accept-license
 
-# 3. The app. It starts umi-run, which starts llama-server and the core (the first start takes about a minute)
+# 3. The app. It starts umi-run, which starts llama-server and the core (starting can take a few minutes)
 cd frontend
 npm install
 npm run tauri dev
