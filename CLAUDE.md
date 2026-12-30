@@ -50,10 +50,11 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
 frontend/                Desktop app: React + Tailwind (Vite), packaged with Tauri 2 (B6)
-  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, memories panel, timers,
-                         the hidden-capture spike
+  src/App.tsx            Her see-through window (Stage E S1): her figure and speech bubble; the chat panel beside
+                         her with status, subtitles, mic on/off, typing, stop, memories, timers
   src/Avatar.tsx         Her face: the Live2D model, or the emoji face and why there is none
-  src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts
+  src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts,
+                         desktop.ts (Stage E: her place on the desktop, the chat beside her)
   src/lib/avatar/        Live2D (ported from OpenAmika): banks.ts, director.ts (emotion/state → motions),
                          lipsync.ts, live2d.ts (PixiJS + pixi-live2d-display stage)
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)

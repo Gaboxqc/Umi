@@ -1,12 +1,15 @@
 // Umi's desktop window (task B6): talk to her, see subtitles, hear her, stop her.
 // Stage C: her memories in a panel (list, delete) and her timers (contract sections 7 and 8).
 // Stage D: her Live2D face, its emotion set as each sentence's audio starts (contract section 1).
+// Stage E (S1): she stands alone in a see-through, always-on-top window with her sentence in a bubble; the chat
+// opens beside her (the window widens). Her place and size are kept across starts.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, type AvatarHandle } from "./Avatar";
 import { CoreConnection, type ConnectionState } from "./lib/core";
 import { Mic } from "./lib/mic";
 import { VoicePlayer, WebAudioOut } from "./lib/player";
 import type { AvatarState, CoreMessage, Emotion, MemoryItem, RunStatus } from "./lib/protocol";
+import { CHAT_WIDTH, HER_SIZE, loadPlace, onScreen, type Place, savePlace, type Screen, withChat } from "./lib/desktop";
 
 const CORE_URL = (import.meta.env.VITE_CORE_URL as string | undefined) ?? "ws://127.0.0.1:8765/ws";
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -48,6 +51,13 @@ export default function App() {
   const [timers, setTimers] = useState<{ id: string; label: string; due: Date }[]>([]);
   const [mutedUntil, setMutedUntil] = useState<Date | null>(null);    // T5: Windows' mic is muted until then
   const [run, setRun] = useState<RunStatus | null>(null);             // T6: umi-run's state; null = not running under it
+  // Stage E (S1): the chat panel beside her (outside Tauri, in a browser, it is always shown)
+  const [chatOpen, setChatOpen] = useState(!IN_TAURI);
+  const [chatLeft, setChatLeft] = useState(false);
+  const [bubble, setBubble] = useState<string | null>(null);
+  const bubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const herPlace = useRef<Place | null>(null);       // her own window (chat closed), in logical pixels
+  const chatOpenRef = useRef(chatOpen);              // read by the move/resize listener
 
   useEffect(() => {
     let alive = true;
@@ -67,21 +77,90 @@ export default function App() {
     };
   }, []);
 
+  // S1 (D3): put her back where she was, on a screen that still exists, then show the window (it starts hidden
+  // so she doesn't jump). Her place is saved whenever she is moved or resized with the chat closed.
+  useEffect(() => {
+    if (!IN_TAURI) return;
+    let unlisten: (() => void)[] = [];
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    void (async () => {
+      const { getCurrentWindow, availableMonitors, LogicalPosition, LogicalSize } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      const screens: Screen[] = (await availableMonitors()).map((m) => ({
+        x: m.position.x / m.scaleFactor, y: m.position.y / m.scaleFactor,
+        width: m.size.width / m.scaleFactor, height: m.size.height / m.scaleFactor,
+      }));
+      const saved = loadPlace(localStorage);
+      const start = onScreen(saved ?? { x: Number.MAX_SAFE_INTEGER, y: 0, ...HER_SIZE }, screens);
+      await win.setSize(new LogicalSize(start.width, start.height));
+      await win.setPosition(new LogicalPosition(start.x, start.y));
+      herPlace.current = start;
+      await win.show();
+      const save = async () => {
+        if (chatOpenRef.current) return;
+        const scale = await win.scaleFactor();
+        const pos = (await win.outerPosition()).toLogical(scale);
+        const size = (await win.innerSize()).toLogical(scale);
+        herPlace.current = { x: pos.x, y: pos.y, width: size.width, height: size.height };
+        savePlace(localStorage, herPlace.current);
+      };
+      const later = () => {
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => void save(), 500);
+      };
+      unlisten = [await win.onMoved(later), await win.onResized(later)];
+    })();
+    return () => {
+      unlisten.forEach((u) => u());
+      if (saveTimer) clearTimeout(saveTimer);
+    };
+  }, []);
+
+  async function toggleChat() {
+    const open = !chatOpen;
+    if (IN_TAURI && herPlace.current) {
+      const { getCurrentWindow, currentMonitor, LogicalPosition, LogicalSize } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      let her = herPlace.current;
+      if (!open) {                                    // she may have been moved with the chat open
+        const scale = await win.scaleFactor();
+        const pos = (await win.outerPosition()).toLogical(scale);
+        her = { ...her, x: pos.x + (chatLeft ? CHAT_WIDTH : 0), y: pos.y };
+        herPlace.current = her;
+        savePlace(localStorage, her);
+      }
+      const m = await currentMonitor();
+      const screen = m && { x: m.position.x / m.scaleFactor, y: m.position.y / m.scaleFactor,
+                            width: m.size.width / m.scaleFactor, height: m.size.height / m.scaleFactor };
+      chatOpenRef.current = true;                     // the resize below is not her new size
+      const next = open ? withChat(her, screen) : { place: her, chatLeft: false };
+      setChatLeft(next.chatLeft);
+      await win.setSize(new LogicalSize(next.place.width, next.place.height));
+      await win.setPosition(new LogicalPosition(next.place.x, next.place.y));
+      setTimeout(() => (chatOpenRef.current = open), 800);
+    }
+    setChatOpen(open);
+  }
+
   const texts = useRef(new Map<string, string>());       // `${turn}:${seq}` → sentence text
   const audio = useMemo(() => new WebAudioOut(), []);
   const core = useRef<CoreConnection | null>(null);
   const face = useRef<AvatarHandle>({ director: null, stage: null });
   const player = useMemo(
     () => new VoicePlayer(audio, (m) => core.current?.send(m), (t, s) => texts.current.get(`${t}:${s}`) ?? "", {
-      onStart: (emotion) => {
+      onStart: (emotion, turnId, seq) => {
         const { director, stage } = face.current;
         if (stage) stage.talking = true;
         director?.speak(emotion);
+        if (bubbleTimer.current) clearTimeout(bubbleTimer.current);
+        setBubble(texts.current.get(`${turnId}:${seq}`) || null);     // S1 (D5): the sentence she is saying
       },
       onQuiet: () => {
         const { director, stage } = face.current;
         if (stage) stage.talking = false;
         director?.quiet();
+        if (bubbleTimer.current) clearTimeout(bubbleTimer.current);
+        bubbleTimer.current = setTimeout(() => setBubble(null), 4000);  // gone ~4 s after she stops
       },
     }),
     [audio],
@@ -245,9 +324,13 @@ export default function App() {
   const paused = run?.state === "paused";
   const dot = conn === "open" ? "bg-emerald-400" : conn === "connecting" ? "bg-amber-400" : "bg-rose-500";
 
-  return (
-    <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
-      <header className="flex items-center gap-3 border-b border-slate-800 px-4 py-3">
+  // S1/S3: the chat panel beside her (the window widens for it); her own column stays see-through.
+  const chatPanel = (
+    <div
+      className="relative flex h-full shrink-0 flex-col overflow-hidden rounded-xl bg-slate-950/95 text-slate-100"
+      style={{ width: IN_TAURI ? CHAT_WIDTH : "60%" }}
+    >
+      <header className="flex flex-wrap items-center gap-2 border-b border-slate-800 px-3 py-2">
         <div className="flex-1">
           <div className="font-semibold">Umi</div>
           <div className="text-sm text-slate-400">
@@ -284,21 +367,13 @@ export default function App() {
           Memories
         </button>
         <span className={`h-2.5 w-2.5 rounded-full ${dot}`} title={`core: ${conn}`} />
+        {IN_TAURI ? (
+          <button onClick={() => void toggleChat()} className="rounded-full bg-slate-800 px-2 py-1 text-sm" title="Close the chat">
+            ✕
+          </button>
+        ) : null}
       </header>
-
-      <div className="flex min-h-0 flex-1">
-      <aside className="w-2/5 min-w-[240px] max-w-[520px] border-r border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950">
-        {paused ? (
-          // T7 (G3): while a game runs she is asleep, and her model isn't drawn (no GPU work at all).
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
-            <div className="text-6xl">💤</div>
-            <div className="text-sm">Paused while {run?.game ?? "a game"} runs</div>
-          </div>
-        ) : (
-          <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
-        )}
-      </aside>
-      <div className="relative flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col">
       {memOpen ? (
         <section className="max-h-64 overflow-y-auto border-b border-slate-800 bg-slate-900 px-4 py-3 text-sm">
           <div className="mb-2 text-slate-400">What Umi remembers about you</div>
@@ -354,9 +429,7 @@ export default function App() {
         {spike ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm shadow">{spike}</div> : null}
       </div>
       </div>
-      </div>
-
-      <footer className="flex items-center gap-2 border-t border-slate-800 px-4 py-3">
+      <footer className="flex flex-wrap items-center gap-2 border-t border-slate-800 px-3 py-2">
         <button
           onClick={toggleMic}
           className={`rounded-full px-4 py-2 font-medium ${micOn ? "bg-emerald-600" : "bg-slate-700"}`}
@@ -389,6 +462,46 @@ export default function App() {
           </button>
         ) : null}
       </footer>
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen text-slate-100">
+      {chatOpen && chatLeft ? chatPanel : null}
+      <div className="group relative h-full min-w-0 flex-1 select-none">
+        <div className="h-full w-full" onClick={() => void toggleChat()} title={chatOpen ? undefined : "Click to talk"}>
+
+        {paused ? (
+          // T7 (G3): while a game runs she is asleep, and her model isn't drawn (no GPU work at all).
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
+            <div className="text-6xl">💤</div>
+            <div className="text-sm">Paused while {run?.game ?? "a game"} runs</div>
+          </div>
+        ) : (
+          <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
+        )}
+      
+        </div>
+        {bubble && !chatOpen ? (
+          // S1 (D5): her sentence in a bubble next to her, gone a few seconds after she stops
+          <div className="pointer-events-none absolute inset-x-3 top-3 rounded-2xl bg-white/90 px-3 py-2 text-sm text-slate-900 shadow-lg">
+            {bubble}
+          </div>
+        ) : null}
+        {!chatOpen ? (
+          // Until the tray (S4): mic, sleep and the chat on hover
+          <div className="absolute bottom-2 right-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+            <button onClick={toggleMic} className={`rounded-full px-2 py-1 text-xs ${micOn ? "bg-emerald-600" : "bg-slate-700/90"}`}
+                    title={micOn ? "Mic on" : "Mic off"}>🎙️</button>
+            <button onClick={() => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" })}
+                    className="rounded-full bg-slate-700/90 px-2 py-1 text-xs" title={asleep ? "Wake her" : "Sleep"}>
+              {asleep ? "☀️" : "🌙"}
+            </button>
+            <button onClick={() => void toggleChat()} className="rounded-full bg-slate-700/90 px-2 py-1 text-xs" title="Chat">💬</button>
+          </div>
+        ) : null}
+      </div>
+      {chatOpen && !chatLeft ? chatPanel : null}
     </div>
   );
 }

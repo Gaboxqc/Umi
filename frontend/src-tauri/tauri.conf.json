@@ -14,11 +14,18 @@
       {
         "label": "main",
         "title": "Umi",
-        "width": 480,
-        "height": 720,
-        "minWidth": 360,
-        "minHeight": 480,
-        "resizable": true
+        "width": 320,
+        "height": 480,
+        "minWidth": 200,
+        "minHeight": 300,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {

@@ -1,1 +1,8 @@
 @import "tailwindcss";
+
+/* Stage E (S1): her window is see-through; only her figure, the bubble and the chat panel are drawn. */
+html,
+body,
+#root {
+  background: transparent;
+}
