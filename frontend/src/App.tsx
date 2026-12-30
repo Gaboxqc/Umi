@@ -58,6 +58,9 @@ export default function App() {
   const bubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const herPlace = useRef<Place | null>(null);       // her own window (chat closed), in logical pixels
   const chatOpenRef = useRef(chatOpen);              // read by the move/resize listener
+  const herColumn = useRef<HTMLDivElement>(null);
+  const clickable = useRef<(HTMLDivElement | null)[]>([]);    // S2: the bubble, the hover buttons, the chat
+  const press = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -115,6 +118,46 @@ export default function App() {
       if (saveTimer) clearTimeout(saveTimer);
     };
   }, []);
+
+  // S2 (D2): tell the shell where clicks should reach her; everywhere else they pass through to the desktop.
+  useEffect(() => {
+    if (!IN_TAURI) return;
+    let last = "";
+    const id = setInterval(() => {
+      const boxes: { x: number; y: number; width: number; height: number }[] = [];
+      const col = herColumn.current?.getBoundingClientRect();
+      const fig = face.current.stage?.figureBox();
+      if (col) {
+        // her figure, or the middle of her column while the emoji face shows
+        boxes.push(fig ? { x: col.x + fig.x, y: col.y + fig.y, width: fig.width, height: fig.height }
+                       : { x: col.x + col.width * 0.2, y: col.y + col.height * 0.15, width: col.width * 0.6, height: col.height * 0.75 });
+      }
+      for (const el of clickable.current) {
+        const r = el?.getBoundingClientRect();
+        if (r && r.width > 0) boxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+      }
+      const key = JSON.stringify(boxes.map((b) => [b.x, b.y, b.width, b.height].map(Math.round)));
+      if (key === last) return;
+      last = key;
+      void import("@tauri-apps/api/core").then(({ invoke }) => invoke("set_hit_boxes", { boxes }));
+    }, 300);
+    return () => clearInterval(id);
+  }, []);
+
+  // S2: drag her by her figure; a press without a move is a click (opens or closes the chat).
+  function herDown(e: React.MouseEvent) {
+    if (e.button === 0) press.current = { x: e.screenX, y: e.screenY };
+  }
+  function herMove(e: React.MouseEvent) {
+    const p = press.current;
+    if (!p || !IN_TAURI || Math.hypot(e.screenX - p.x, e.screenY - p.y) < 4) return;
+    press.current = null;
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging());
+  }
+  function herUp() {
+    if (press.current) void toggleChat();
+    press.current = null;
+  }
 
   async function toggleChat() {
     const open = !chatOpen;
@@ -327,6 +370,7 @@ export default function App() {
   // S1/S3: the chat panel beside her (the window widens for it); her own column stays see-through.
   const chatPanel = (
     <div
+      ref={(el) => void (clickable.current[2] = el)}
       className="relative flex h-full shrink-0 flex-col overflow-hidden rounded-xl bg-slate-950/95 text-slate-100"
       style={{ width: IN_TAURI ? CHAT_WIDTH : "60%" }}
     >
@@ -468,8 +512,9 @@ export default function App() {
   return (
     <div className="flex h-screen text-slate-100">
       {chatOpen && chatLeft ? chatPanel : null}
-      <div className="group relative h-full min-w-0 flex-1 select-none">
-        <div className="h-full w-full" onClick={() => void toggleChat()} title={chatOpen ? undefined : "Click to talk"}>
+      <div ref={herColumn} className="group relative h-full min-w-0 flex-1 select-none">
+        <div className="h-full w-full cursor-grab" onMouseDown={herDown} onMouseMove={herMove} onMouseUp={herUp}
+             onMouseLeave={() => (press.current = null)} title={chatOpen ? undefined : "Click to talk, drag to move"}>
 
         {paused ? (
           // T7 (G3): while a game runs she is asleep, and her model isn't drawn (no GPU work at all).
@@ -484,13 +529,15 @@ export default function App() {
         </div>
         {bubble && !chatOpen ? (
           // S1 (D5): her sentence in a bubble next to her, gone a few seconds after she stops
-          <div className="pointer-events-none absolute inset-x-3 top-3 rounded-2xl bg-white/90 px-3 py-2 text-sm text-slate-900 shadow-lg">
+          <div ref={(el) => void (clickable.current[0] = el)}
+               className="pointer-events-none absolute inset-x-3 top-3 rounded-2xl bg-white/90 px-3 py-2 text-sm text-slate-900 shadow-lg">
             {bubble}
           </div>
         ) : null}
         {!chatOpen ? (
           // Until the tray (S4): mic, sleep and the chat on hover
-          <div className="absolute bottom-2 right-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+          <div ref={(el) => void (clickable.current[1] = el)}
+               className="absolute bottom-2 right-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
             <button onClick={toggleMic} className={`rounded-full px-2 py-1 text-xs ${micOn ? "bg-emerald-600" : "bg-slate-700/90"}`}
                     title={micOn ? "Mic on" : "Mic off"}>🎙️</button>
             <button onClick={() => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" })}

@@ -261,6 +261,14 @@ export class Live2DStage implements Rig {
     this.model.y = h / 2;
   }
 
+  /** Stage E (S2): where her figure is drawn, in CSS pixels of the canvas (null before the model loads). Clicks
+   *  inside it reach her; around it they pass through to the desktop. */
+  figureBox(): { x: number; y: number; width: number; height: number } | null {
+    if (!this.model) return null;
+    const b = this.model.getBounds();
+    return { x: b.x, y: b.y, width: b.width, height: b.height };
+  }
+
   destroy(): void {
     this.resize.disconnect();
     try { this.app.destroy(false, { children: true }); } catch { /* already gone */ }
