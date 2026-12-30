@@ -59,7 +59,8 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
                          lipsync.ts, live2d.ts (PixiJS + pixi-live2d-display stage)
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
-  src-tauri/             Tauri shell (Rust); window, icons, permissions
+  src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
+                         (Stage E S2-S6); icons, permissions
 docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
@@ -177,7 +178,9 @@ pip-audit -r backend\requirements.txt
 # Desktop app (needs Node.js LTS, Rust with the MSVC build tools; WebView2 ships with Windows 11)
 cd frontend
 npm install
-npm run tauri dev          # opens the Umi window; start llama-server and the core first
+npm run tauri dev          # opens her window; starts umi-run itself if nothing answers on 8766 (Stage E S5;
+                           # the repo is the build folder, or set UMI_HOME). Quit (tray) stops what it started.
+cd src-tauri; cargo test --lib; cd ..   # the shell's tests (click-through boxes)
 npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
 ```
