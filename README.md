@@ -1,12 +1,16 @@
 # Umi
 
 **A fully offline anime AI companion for a Windows PC.** Umi talks and listens in Spanish and English,
-remembers what you tell her, shows her feelings on a Live2D face, and (soon) lives on your desktop.
-Every model runs on your own GPU: no cloud APIs, no API keys, no telemetry.
+remembers what you tell her, shows her feelings on a Live2D face, runs your PC when you ask, and lives on your
+desktop. Every model runs on your own GPU: no cloud APIs, no API keys, no telemetry.
 
-> Personal project, built for one PC (NVIDIA 12 GB VRAM, 16 GB RAM, Windows 11). It works end to end,
-> and there is a test installer for other PCs with an NVIDIA card of 12 GB or more
-> ([releases](https://github.com/Gaboxqc/Umi/releases)).
+**[Download the test version](https://github.com/Gaboxqc/Umi/releases)** ·
+**[Quick start guide](docs/quick-start.md)**
+
+![Umi beside her chat: asked to open Steam, she says it is opening](docs/images/umi-chat.png)
+
+> Personal project, built on one PC (NVIDIA 12 GB VRAM, 16 GB RAM, Windows 11). It works end to end there. The
+> installer for other PCs is a first test version.
 
 ## What she can do
 
@@ -20,12 +24,19 @@ Every model runs on your own GPU: no cloud APIs, no API keys, no telemetry.
 - **Remember.** Facts about you go into a local SQLite store with multilingual embeddings. The few that
   matter to what you just said are brought back into the conversation. Recent conversation survives a
   restart, and you can make her forget anything, by voice or from the memories panel.
-- **Use small tools.** Timers ("remind me at 18:30") and forgetting, only when you ask for them.
+- **Run your PC.** Open, close and switch apps, minimize or close all windows, change the volume, mute your mic for
+  a while, turn off the PC. Only your own words can trigger an action, and she asks first before turning off the PC or
+  closing Steam or Epic Games Launcher.
+- **Live on your desktop.** A see-through window you can drag anywhere, a speech bubble, a chat that opens beside
+  her, and a tray icon. Clicks around her reach the desktop.
+- **Sleep and wake.** Asleep, she listens only for her name. She can start with Windows, asleep.
+- **Get out of the way of games.** While a Steam, Epic, Riot or Xbox game runs, her models are unloaded.
+- **Keep time.** Timers ("remind me at 18:30"), only when you ask for them.
 - **Show a face.** A Live2D avatar with an expression and motion per emotion, lip sync, and visible
   listening, thinking, speaking and idle states.
 - **Stay in her language.** She answers in the language you used, Spanish or English.
 
-Measured on the target PC: about **2.3 s from the end of your sentence to her first word**,
+Measured on the target PC: about **2 s from the end of your sentence to her first word**,
 **59 fps** while she speaks, and **about 9.7 GB of VRAM** for all her models together.
 
 ## How it works
@@ -38,14 +49,17 @@ Measured on the target PC: about **2.3 s from the end of your sentence to her fi
                                             MiniLM embeddings)  (Qwen3.5-9B GGUF)
 ```
 
+The app starts `umi-run`, a small supervisor that runs the core and llama-server hidden, restarts them if one exits,
+and stops both while a game runs.
+
 - `backend/`: the core. FastAPI with one WebSocket session per connection, the model engines
-  (`umi/engines/`), the turn manager, the reply parser, memory, tools and the avatar server.
+  (`umi/engines/`), the turn manager, the reply parser, memory, PC commands, tools, the avatar server and `umi-run`.
 - `backend/prompts/`: her character card (`umi.card.yaml`), system prompt template and the reply grammar
   that keeps the LLM in the tagged format.
-- `frontend/`: the desktop app, React + Tailwind (Vite) packaged with Tauri 2: mic capture, audio
-  playback, subtitles, typing, the memories panel and the Live2D stage.
-- `tools/`: check scripts for each build stage (persona test, voice and hearing checks, memory checks,
-  avatar setup).
+- `frontend/`: the desktop app, React + Tailwind (Vite) packaged with Tauri 2: her window and tray icon, mic
+  capture, audio playback, the chat, the memories panel and the Live2D stage.
+- `tools/`: check scripts for each build stage (persona test, voice, hearing, memory, PC control, desktop),
+  the avatar setup and the installer (`tools/installer/`).
 - `docs/`: the contracts every part follows (`CONTRACTS.md`), the decisions log with every measurement
   (`DECISIONS.md`), and one task file per stage.
 
@@ -59,17 +73,20 @@ Umi is built in lettered stages, each with a gate that has to pass on the real P
 | B | Give her a voice (speech in and out, barge-in) | Passed 2026-11-29 |
 | C | Let her remember (memory, history, timers, forgetting) | Passed 2026-12-04 |
 | D | Give her a face (Live2D, emotions, lip sync) | Passed 2026-12-04 |
-| E | Let her live on the desktop (transparent window, tray, sleep and gaming modes, wake word, start with Windows) | Next, after the PC control version |
-| Next version | She runs your PC: open, close and switch apps, volume, mic mute, shutdown, pause while you game | In progress |
+| PC control | She runs your PC: open, close and switch apps, volume, mic mute, shutdown, pause while you game | Built, last checks by a tester pending |
+| E | Let her live on the desktop (transparent window, tray, sleep, waking to her name, start with Windows) | Built, last checks by a tester pending |
 
-See [`docs/tasks.md`](docs/tasks.md) for the current work ([requirements](docs/requirements.md), [design](docs/design.md)) and
-[`docs/DECISIONS.md`](docs/DECISIONS.md) for how each stage went.
+Next: the results of the first test on another PC, then a phone app. See [`docs/tasks.md`](docs/tasks.md) and
+[`docs/stage_e/tasks.md`](docs/stage_e/tasks.md) for the open checks, and [`docs/DECISIONS.md`](docs/DECISIONS.md) for
+how each stage went.
 
-## Running it
+## Installing her
 
-To try her on another PC, use the installer from [releases](https://github.com/Gaboxqc/Umi/releases): it needs Windows 11, an
-NVIDIA card with 12 GB, 30 GB free, and downloads about 14 GB on the first start. The rest of this section is for
-developers.
+Get the installer from [releases](https://github.com/Gaboxqc/Umi/releases) and follow the
+[quick start guide](docs/quick-start.md). It needs Windows 11, an NVIDIA card with 12 GB (with 8 GB you can only type to
+her) and 30 GB free, and downloads about 14 GB on the first start.
+
+## Running from source
 
 You need Windows 11, an NVIDIA GPU with 12 GB of VRAM, Python 3.12 (not 3.13), Node.js LTS, Rust with the
 MSVC build tools, and a CUDA build of llama.cpp in `tools\llama.cpp\`. Models are downloaded into
@@ -87,13 +104,7 @@ pip install -r backend\requirements-voice.txt
 python tools\stage_b\tts_check.py design --out voice\refs
 python tools\stage_d\setup_avatar.py --accept-license
 
-# 3. The LLM server
-tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 99 --jinja --port 8080 --load-mode none --cache-ram 0
-
-# 4. The core (loads voice and hearing, ~35 s); check http://127.0.0.1:8765/health
-python -m uvicorn umi.app:app --app-dir backend --port 8765
-
-# 5. The app
+# 3. The app. It starts umi-run, which starts llama-server and the core (the first start takes about a minute)
 cd frontend
 npm install
 npm run tauri dev
@@ -123,8 +134,10 @@ character card updates [`docs/CONTRACTS.md`](docs/CONTRACTS.md) first.
 
 Parts of Umi are adapted from [OpenAmika](https://github.com/zeekk0/OpenAmika) (MIT, (c) 2026 MekaHime
 Inc.); every adapted file names its source. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-The Live2D placeholder model and the Cubism runtime are downloaded locally by the setup script and are not
-part of this repository. Umi's name, personality and voice are her own.
+The Live2D models and the Cubism runtime are not part of this repository. Umi's name, personality and voice are her own.
+
+The character in the pictures is Mao, the installer's example face until Umi has her own. This content uses sample data
+owned and copyrighted by Live2D Inc.
 
 ## License
 

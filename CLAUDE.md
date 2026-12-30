@@ -62,6 +62,7 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
                          (Stage E S2-S6); icons, permissions
+docs/quick-start.md      Guide for new users (its PDF is on the release page), pictures in docs/images/
 docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
