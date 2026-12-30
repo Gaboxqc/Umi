@@ -1,6 +1,6 @@
-// Messages of docs/CONTRACTS.md section 3 (contract v0.12). Keep in step with the contract.
+// Messages of docs/CONTRACTS.md section 3 (contract v0.13). Keep in step with the contract.
 
-export const CONTRACT = "0.12";
+export const CONTRACT = "0.13";
 export const MIC_RATE = 16000;            // mic frames: PCM16 mono 16 kHz
 export const FRAME_SAMPLES = 320;         // 20 ms = 640 bytes
 
@@ -35,6 +35,7 @@ export type CoreMessage =
   | { type: "timer.fired"; id: string; label: string }
   | { type: "mic.muted"; until: string }
   | { type: "mic.unmuted" }
+  | { type: "mode.changed"; mode: "normal" | "sleep"; reason: string }
   | { type: "error"; code: string; message: string; turn_id?: string }
   | { type: "pong" };
 

@@ -36,6 +36,8 @@ export default function App() {
   const [avatar, setAvatar] = useState<{ state: AvatarState; emotion: Emotion }>({ state: "idle", emotion: "neutral" });
   const [lines, setLines] = useState<Line[]>([]);
   const [micOn, setMicOn] = useState(false);
+  // Stage E (S0): asleep she hears only her name; the mic stays on (contract v0.13)
+  const [asleep, setAsleep] = useState(false);
   const [level, setLevel] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -146,6 +148,9 @@ export default function App() {
           break;
         case "mic.unmuted":
           setMutedUntil(null);
+          break;
+        case "mode.changed":
+          setAsleep(m.mode === "sleep");
           break;
         case "error":
           setNotice(`${m.code}: ${m.message}`);
@@ -358,6 +363,13 @@ export default function App() {
           aria-pressed={micOn}
         >
           {micOn ? "Mic on" : "Mic off"}
+        </button>
+        <button
+          onClick={() => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" })}
+          className="rounded-full bg-slate-700 px-3 py-2 text-sm"
+          title={asleep ? "Wake her (or say “Umi”)" : "Put her to sleep: she listens only for her name"}
+        >
+          {asleep ? "☀️ Wake" : "🌙 Sleep"}
         </button>
         <div className="h-2 w-16 overflow-hidden rounded bg-slate-800" title="mic level">
           <div className="h-full bg-emerald-400" style={{ width: `${Math.min(100, level * 400)}%` }} />

@@ -1,4 +1,4 @@
-# Umi contracts (v0.12)
+# Umi contracts (v0.13)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -47,7 +47,8 @@ avatar's expression and motion and the voice's tone.
 **Avatar states** (not emotions, set by the core): `idle`, `listening`, `thinking`, `speaking`, `sleeping`.
 The core sends `listening` at speech start, `thinking` when a turn begins, `speaking` (with the
 segment's emotion) on each `playback.started`, `idle` when the last segment finished or a turn
-ended without audio, and `sleeping` in sleep mode (which also turns the mic off).
+ended without audio, and `sleeping` in sleep mode (until v0.12 sleep also turned the mic off; since v0.13
+the mic stays on and the core listens only for her name, section 3).
 The app shows them with the state's bank (below) and where she looks: idle glances around near you,
 `listening` and speaking look at you, `thinking` looks up and to the side, `sleeping` looks down with heavy
 eyes. A state change while her voice plays waits until she is quiet.
@@ -179,7 +180,7 @@ read her memories, make her forget or talk to her. No message changes, so the ve
 | `playback.finished` | `turn_id`, `seq` | A sentence's last chunk finished |
 | `playback.stopped` | `turn_id`, `seq`, `last_words` | User talked over her; client stopped audio. `last_words` = the last 4–10 words she was saying |
 | `interrupt` | none | User pressed stop |
-| `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change |
+| `mode.set` | `mode`: `"normal"` \| `"gaming"` \| `"sleep"` | Mode change. `sleep` (v0.13): the mic stays on; the core only listens for her name (below). `gaming` acts like `normal` since v0.13 (the T7 game pause covers games) |
 | `memory.list` | none | The app wants her memories (section 7; Stage C) |
 | `memory.forget` | `id` | The user deleted a memory in the app (section 7; Stage C) |
 | `mic.unmute` | none | The user pressed Unmute while the mic is muted for a while (v0.11, T5) |
@@ -203,6 +204,7 @@ read her memories, make her forget or talk to her. No message changes, so the ve
 | `timer.fired` | `id`, `label` | A timer went off; her announcement follows as a `proactive` turn |
 | `mic.muted` | `until` | The core muted Windows' mic (v0.11, T5) until `until` (ISO 8601). The app shows "mic muted until hh:mm" and an Unmute button |
 | `mic.unmuted` | none | The mic is on again: the time ran out, the user typed to her or pressed Unmute, or asked her to (v0.11) |
+| `mode.changed` | `mode`: `"normal"` \| `"sleep"`, `reason` | She fell asleep or woke up (v0.13, Stage E). `reason`: `"app"` (a `mode.set`), `"asked"` ("a dormir"), `"quiet"` (no user turn for `sleep.after_min`, default 30 min, with nothing playing, pending or muted), `"typed"` (the user typed to her), `"timer"` (a timer went off: she wakes to say it), or `"name, heard '<word>'"` (she heard her name) |
 | `error` | `code`, `message`, `turn_id`? | Something failed; the UI shows it. Codes: `contract_mismatch`, `voice_unavailable` (TTS or STT didn't load; text still works), `unknown_message`, `bad_message`, `llm_error`, `stt_error`, `tts_error`, `memory_unavailable` (the embedder didn't load: she talks without memory), `memory_not_found` |
 | `pong` | none | Reply to `ping` |
 
@@ -455,6 +457,15 @@ ignored. A tool line that fails this check is logged and ignored. When the user'
 time (`18:30`) and her `timer` argument is a duration or a different clock time (`6:30`), the user's time
 is used (C7, Stage D gate). A single bare hour counts too (`at 6` → `06:00`, `a las 7 de la tarde` →
 `19:00`: pm, afternoon or night words add 12; Stage E0).
+
+**Sleep and her name (v0.13, Stage E S0):** asleep, the app keeps sending the mic. The core runs VAD as usual, but no
+`listening` state, transcript or turn comes of it: a sound of at most `sleep.wake_max_s` (3 s) goes to speech-to-text,
+anything longer is dropped unheard. If the words hold her name (`backend/umi/wake.py`: "umi" and the ways Whisper writes
+it), she wakes (`mode.changed`, state `idle`); if more than her name and a greeting was said ("Umi, ¿qué hora es?"), it
+becomes a normal voice turn with its `transcript.final`. Nothing else heard asleep is shown, kept or logged beyond a count.
+"Umi, a dormir" / "vete a dormir" / "duérmete" / "go to sleep" / "time to sleep" (at a clause start, with only her name,
+"ya", "please"... around it; "ya me voy a dormir" is not one) is the `sleep` command: the note `(Done: you're going to
+sleep now. Say good night in a few words.)`, and she sleeps once that reply has played.
 
 **The core reads PC commands (v0.10, Gabox's choice 2026-12-19, replaces design D1's "her tool line runs it"):**
 before she answers, `backend/umi/commands.py` reads the user's words (typed, or the final transcript; no speculative

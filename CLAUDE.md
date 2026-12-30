@@ -43,6 +43,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/games.py        Is a game running? Steam, Epic, Riot and Xbox app game folders; psutil process list (T7)
   umi/commands.py     Reads PC commands from the user's words before she answers (open, close, switch, all, shutdown,
                          volume, mute/unmute the mic)
+  umi/wake.py         Asleep she listens only for her name: the ways Whisper writes "Umi" (Stage E, S0)
   umi/confirm.py      Actions that wait for a yes (shutdown, closing Steam/Epic): yes/cancel words, notes (T4, D2)
   umi/avatar.py       Her Live2D model for the app: GET /avatar, model files, banks with fallbacks (Stage D)
   umi/prompt.py       Card + template -> system prompt

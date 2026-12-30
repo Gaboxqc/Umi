@@ -89,7 +89,7 @@ class Client:
             await self.session.handle_audio(frame)
 
     async def start(self):
-        await self.say(type="hello", client="main", contract="0.12")
+        await self.say(type="hello", client="main", contract="0.13")
         await self.say(type="mic.set", on=True)
 
     def of(self, kind, **match):
@@ -307,7 +307,7 @@ def test_cancelling_stops_the_stream_mid_sentence():
 def test_text_only_protects_on_the_first_segment():
     async def main():
         c = Client(R_EN, voice=False, hearing=False)
-        await c.say(type="hello", client="main", contract="0.12")
+        await c.say(type="hello", client="main", contract="0.13")
         assert c.of("error")[0]["code"] == "voice_unavailable"
         await c.say(type="mic.set", on=True)
         assert c.of("error")[-1]["code"] == "voice_unavailable" and not c.session.mic_on
@@ -336,17 +336,122 @@ def test_bad_and_unknown_messages_get_errors():
     run(main())
 
 
-def test_sleep_mode_turns_the_mic_off():
+def test_asleep_she_hears_only_her_name():
+    """v0.13 (Stage E, S0): asleep the mic stays on; a short sound that isn't her name is dropped unanswered,
+    "Umi" wakes her, and nothing she heard asleep is shown."""
     async def main():
-        c = Client()
+        c = Client(R_EN, heard=["What a day", "Umi"])
         await c.start()
         await c.say(type="mode.set", mode="sleep")
-        assert c.states()[-1] == "sleeping" and not c.session.mic_on
+        assert c.states()[-1] == "sleeping" and c.session.mic_on
+        assert c.of("mode.changed") == [{"type": "mode.changed", "mode": "sleep", "reason": "app"}]
         await c.talk(tone(640) + quiet(1200))
         await c.session.drain()
-        assert c.stt.calls == []
-        await c.say(type="mode.set", mode="normal")
-        assert c.states()[-1] == "idle"
+        assert len(c.stt.calls) == 1 and c.session.mode == "sleep" and c.session._ignored == 1
+        await c.talk(tone(640) + quiet(1200))
+        await c.session.drain()
+        assert c.session.mode == "normal" and c.states()[-1] == "idle"
+        assert c.of("mode.changed")[-1] == {"type": "mode.changed", "mode": "normal", "reason": "name, heard 'umi'"}
+        assert c.of("transcript.partial") == c.of("transcript.final") == c.of("turn.begin") == []
+        await c.session.close()
+    run(main())
+
+
+def test_her_name_and_a_question_wakes_her_and_gets_an_answer():
+    async def main():
+        c = Client(R_ES, heard=["Umi, ¿qué hora es?"], lang="es")
+        await c.start()
+        await c.say(type="mode.set", mode="sleep")
+        await c.talk(tone(640) + quiet(1200))
+        await c.session.drain()
+        final, = c.of("transcript.final")
+        assert final["text"] == "Umi, ¿qué hora es?" and c.session.mode == "normal"
+        assert len(c.of("turn.begin")) == 1
+        await c.session.close()
+    run(main())
+
+
+def test_asleep_a_long_sound_is_never_heard():
+    async def main():
+        c = Client(R_EN, heard=["Umi"])
+        await c.start()
+        await c.say(type="mode.set", mode="sleep")
+        await c.talk(tone(3500) + quiet(1200))            # longer than sleep.wake_max_s: not sent to Whisper
+        await c.session.drain()
+        assert c.stt.calls == [] and c.session.mode == "sleep" and c.session._ignored == 1
+        await c.session.close()
+    run(main())
+
+
+def test_typing_or_the_app_wakes_her():
+    async def main():
+        c = Client(R_EN)
+        await c.start()
+        await c.say(type="mode.set", mode="sleep")
+        await c.say(type="user.text", turn_id="t1", text="Hello?")
+        await c.session.drain()
+        assert c.session.mode == "normal" and c.of("mode.changed")[-1]["reason"] == "typed"
+        assert len(c.of("turn.begin")) == 1
+        await c.say(type="mode.set", mode="sleep")
+        await c.say(type="mode.set", mode="gaming")         # v0.13: gaming acts like normal
+        assert c.session.mode == "gaming" and c.states()[-1] == "idle"
+        assert c.of("mode.changed")[-1] == {"type": "mode.changed", "mode": "normal", "reason": "app"}
+        await c.session.close()
+    run(main())
+
+
+def test_a_dormir_says_good_night_then_sleeps():
+    async def main():
+        c = Client('[affectionate]"Buenas noches, Gabox."', voice=False)
+        await c.start()
+        await c.say(type="user.text", turn_id="t1", text="Umi, a dormir")
+        await c.session.drain()
+        assert "(Done: you're going to sleep now." in c.llm.requests[0][-1]["content"]
+        assert c.session.mode == "sleep" and c.of("mode.changed")[-1]["reason"] == "asked"
+        await c.session.close()
+    run(main())
+
+
+class QuietClock:
+    """The quiet watcher's clock: ``wait`` moves time on by what it was asked to wait."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    async def wait(self, seconds):
+        self.now += seconds
+        await asyncio.sleep(0)
+
+
+def test_she_falls_asleep_after_a_quiet_spell():
+    async def main():
+        settings = plain_settings()
+        settings.sleep.after_min = 1
+        c = Client(R_EN, voice=False, settings=settings)
+        clock = QuietClock()
+        c.session._clock, c.session._quiet_wait = clock, clock.wait
+        c.session._active_at = 0.0
+        await c.start()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if c.session.mode == "sleep":
+                break
+        assert c.session.mode == "sleep" and c.of("mode.changed")[-1]["reason"] == "quiet"
+        assert 60 <= clock.now <= 90
+        await c.session.close()
+    run(main())
+
+
+def test_no_quiet_watcher_when_after_min_is_0():
+    async def main():
+        settings = plain_settings()
+        settings.sleep.after_min = 0
+        c = Client(R_EN, voice=False, settings=settings)
+        await c.start()
+        assert c.session._quiet_task is None
         await c.session.close()
     run(main())
 
@@ -386,10 +491,10 @@ def receive_until(ws, kind, limit=50):
 def test_app_typed_turn_over_the_websocket():
     box = {}
     with TestClient(create_app(plain_settings(), loader=fake_loader(box))) as client:
-        assert client.get("/health").json() == {"status": "ok", "contract": "0.12", "voice": True,
+        assert client.get("/health").json() == {"status": "ok", "contract": "0.13", "voice": True,
                                                 "hearing": True, "memory": False}
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.12"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.13"})
             assert ws.receive_json() == {"type": "state", "state": "idle", "emotion": "neutral"}
             ws.send_json({"type": "user.text", "turn_id": "t1", "text": "Hi Umi"})
             got = receive_until(ws, "turn.end")
@@ -409,7 +514,7 @@ def test_app_spoken_turn_over_the_websocket():
     box = {}
     with TestClient(create_app(plain_settings(), loader=fake_loader(box))) as client:
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.12"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.13"})
             ws.receive_json()
             ws.send_json({"type": "mic.set", "on": True})
             for frame in frames(tone(640) + quiet(1200)):
@@ -438,7 +543,7 @@ def test_app_runs_text_only_when_the_voice_fails(monkeypatch):
     with TestClient(create_app(settings, loader=fake_llm_loader)) as client:
         assert client.get("/health").json()["voice"] is False
         with client.websocket_connect("/ws") as ws:
-            ws.send_json({"type": "hello", "client": "main", "contract": "0.12"})
+            ws.send_json({"type": "hello", "client": "main", "contract": "0.13"})
             first = ws.receive_json()
             assert first["type"] == "error" and first["code"] == "voice_unavailable"
             assert "voice: false" in first["message"]

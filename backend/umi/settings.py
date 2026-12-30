@@ -53,6 +53,14 @@ class TurnSettings:
 
 
 @dataclass
+class SleepSettings:
+    """Stage E (S0): asleep she only listens for her name; she falls asleep by herself after a quiet spell."""
+
+    after_min: float = 30.0            # no user turn for this long: she falls asleep (0 = never)
+    wake_max_s: float = 3.0            # asleep, only sounds this short go to Whisper (her name, maybe a few words)
+
+
+@dataclass
 class TTSSettings:
     """Umi's voice (Stage B decision: Qwen3-TTS 0.6B Base through faster-qwen3-tts)."""
 
@@ -140,6 +148,7 @@ class Settings:
     stt: STTSettings = field(default_factory=STTSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
     run: RunSettings = field(default_factory=RunSettings)
+    sleep: SleepSettings = field(default_factory=SleepSettings)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Settings":
