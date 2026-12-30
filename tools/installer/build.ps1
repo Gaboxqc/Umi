@@ -22,6 +22,8 @@ if ($LASTEXITCODE -ne 0) { throw "stage.py failed" }
 Set-Location (Join-Path $Repo "frontend")
 npm ci
 if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+# The compiled program keeps source paths for its error messages: without this they name the PC's user folder.
+$env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=home"
 npx tauri build --config ../tools/installer/tauri.installer.conf.json
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
 Get-ChildItem (Join-Path $Repo "frontend\src-tauri\target\release\bundle\nsis\*.exe") | ForEach-Object {

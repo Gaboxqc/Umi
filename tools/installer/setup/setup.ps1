@@ -114,7 +114,7 @@ try {
     if (-not $Name) { $Name = $saved.name }
     if (-not $Face) { $Face = $saved.face }
   }
-  if (-not $Name -and -not $Unattended) { $Name = Read-Host "What should Umi call you?" }
+  if (-not $Name -and -not $Unattended) { $Name = Read-Host "Your name (Umi will call you that)" }
   if (-not $Name) { $Name = "friend" }
   if (-not $Face) {
     Say ""
