@@ -2,13 +2,17 @@
 // Stage E (S2, design E2): clicks around her pass through to the desktop. The window ignores the mouse except
 // over the boxes the page sends (her figure, the bubble, the hover buttons, the chat). A 50 ms timer compares the
 // cursor with them, so the window starts taking clicks again as soon as the cursor is over her.
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// A box in CSS pixels, from the window's top-left corner.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -21,6 +25,12 @@ pub struct HitBox {
 
 #[derive(Default)]
 struct HitBoxes(Arc<Mutex<Vec<HitBox>>>);
+
+/// S6: started by Windows at login (``--asleep``): the page puts her to sleep as soon as it connects.
+#[tauri::command]
+fn started_asleep() -> bool {
+  std::env::args().any(|a| a == "--asleep")
+}
 
 /// The page tells where clicks should reach her. An empty list means the whole window takes clicks.
 #[tauri::command]
@@ -62,10 +72,73 @@ fn watch_cursor(window: WebviewWindow, boxes: Arc<Mutex<Vec<HitBox>>>) {
   });
 }
 
+// Stage E (S5, design E6): the app starts umi-run when nothing answers on its status port, and stops it on Quit
+// only if it started it. umi-run's job object then stops the core and llama-server. A fixed command and folder:
+// <repo>\backend\.venv\Scripts\pythonw.exe -m umi.run, in <repo>\backend. The repo is where the app was built
+// from (Umi runs on one PC), or UMI_HOME.
+#[derive(Default)]
+struct UmiRun(Mutex<Option<Child>>);
+
+const STATUS_PORT: u16 = 8766;
+
+fn repo_dir() -> PathBuf {
+  std::env::var_os("UMI_HOME")
+    .map(PathBuf::from)
+    .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
+}
+
+fn umi_run_answers() -> bool {
+  let addr = SocketAddr::from(([127, 0, 0, 1], STATUS_PORT));
+  TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok()
+}
+
+fn start_umi_run(app: &AppHandle) {
+  if umi_run_answers() {
+    log::info!("umi-run is already running: the app leaves it alone on Quit");
+    return;
+  }
+  let backend = repo_dir().join("backend");
+  let python = if cfg!(windows) {
+    backend.join(".venv").join("Scripts").join("pythonw.exe")
+  } else {
+    backend.join(".venv").join("bin").join("python")
+  };
+  let mut command = Command::new(&python);
+  command.args(["-m", "umi.run"]).current_dir(&backend);
+  #[cfg(windows)]
+  {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+  }
+  match command.spawn() {
+    Ok(child) => {
+      log::info!("started umi-run (pid {}) from {}", child.id(), backend.display());
+      if let Ok(mut held) = app.state::<UmiRun>().0.lock() {
+        *held = Some(child);
+      }
+    }
+    Err(err) => log::error!("couldn't start umi-run with {}: {err}", python.display()),
+  }
+}
+
+fn stop_umi_run(app: &AppHandle) {
+  if let Ok(mut held) = app.state::<UmiRun>().0.lock() {
+    if let Some(mut child) = held.take() {
+      let _ = child.kill();
+      let _ = child.wait();
+      log::info!("stopped umi-run");
+    }
+  }
+}
+
 // Stage E (S4, design E7): the tray. Show/Hide and Quit are handled here; Chat, Mic and Sleep/Wake go to the page as a
 // "tray" event, since the page holds the chat, the mic and the core connection.
 fn tray(app: &AppHandle) -> tauri::Result<()> {
   let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+  // S6 (W1): off until he turns it on; Windows then starts the app with --asleep.
+  let at_login = app.autolaunch().is_enabled().unwrap_or(false);
+  let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, at_login, None::<&str>)?;
   let menu = Menu::with_items(
     app,
     &[
@@ -74,6 +147,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
       &item("mic", "Mic on / off")?,
       &item("sleep", "Sleep / wake")?,
       &PredefinedMenuItem::separator(app)?,
+      &autostart,
+      &PredefinedMenuItem::separator(app)?,
       &item("quit", "Quit")?,
     ],
   )?;
@@ -81,8 +156,17 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     .tooltip("Umi")
     .menu(&menu)
     .show_menu_on_left_click(false)
-    .on_menu_event(|app, event| match event.id().as_ref() {
+    .on_menu_event(move |app, event| match event.id().as_ref() {
       "show" => toggle_window(app),
+      "autostart" => {
+        let launcher = app.autolaunch();
+        let on = !launcher.is_enabled().unwrap_or(false);
+        let done = if on { launcher.enable() } else { launcher.disable() };
+        if let Err(err) = done {
+          log::error!("start with Windows: {err}");
+        }
+        let _ = autostart.set_checked(launcher.is_enabled().unwrap_or(false));
+      }
       "quit" => app.exit(0),
       other => {
         show_window(app);
@@ -123,7 +207,9 @@ fn toggle_window(app: &AppHandle) {
 pub fn run() {
   tauri::Builder::default()
     .manage(HitBoxes::default())
-    .invoke_handler(tauri::generate_handler![set_hit_boxes])
+    .manage(UmiRun::default())
+    .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--asleep"])))
+    .invoke_handler(tauri::generate_handler![set_hit_boxes, started_asleep])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -137,6 +223,7 @@ pub fn run() {
         watch_cursor(window, boxes);
       }
       tray(app.handle())?;
+      start_umi_run(app.handle());
       Ok(())
     })
     .on_window_event(|window, event| {
@@ -146,8 +233,13 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|app, event| {
+      if let tauri::RunEvent::Exit = event {
+        stop_umi_run(app);
+      }
+    });
 }
 
 #[cfg(test)]

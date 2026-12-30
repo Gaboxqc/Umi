@@ -301,8 +301,16 @@ export default function App() {
           break;
       }
     };
+    let firstOpen = true;
     const c = new CoreConnection(CORE_URL, onMessage, setConn, () => {
       if (mic.on) c.send({ type: "mic.set", on: true });
+      if (firstOpen && IN_TAURI) {
+        // S6 (W1): started by Windows at login, she starts asleep (and listening for her name)
+        firstOpen = false;
+        void import("@tauri-apps/api/core").then(async ({ invoke }) => {
+          if (await invoke<boolean>("started_asleep")) c.send({ type: "mode.set", mode: "sleep" });
+        });
+      }
     });
     core.current = c;
     c.connect();

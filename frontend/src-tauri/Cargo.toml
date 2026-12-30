@@ -23,3 +23,4 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.13.0", features = ["tray-icon"] }
 tauri-plugin-log = "2"
+tauri-plugin-autostart = "2.7.0"     # Stage E S6: start with Windows (official plugin, approved 2026-12-29)
