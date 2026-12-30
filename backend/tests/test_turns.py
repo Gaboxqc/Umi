@@ -814,6 +814,28 @@ def test_the_honesty_note_reaches_the_request():
     assert "is asking what you remember" in sent and sent.endswith("(Reply in Spanish.)")
 
 
+@pytest.mark.parametrize("question", ["What's my name?", "Do you remember my name?", "¿Sabes cómo me llamo?",
+                                      "¿Te acuerdas de mi nombre?"])
+def test_no_honesty_note_for_the_users_own_name(question):
+    """The first installed copy: "I actually don't remember your name yet, Ana!"."""
+    from umi.turns import asks_own_name, asks_to_recall
+    assert asks_to_recall(question) and asks_own_name(question)
+
+    async def go():
+        h = Harness('[happy]"¡Claro que sí!"')
+        await h.tm.user_text(question)
+        await h.tm.wait_idle()
+        return h
+    assert "is asking what you remember" not in run(go()).llm.requests[0][-1]["content"]
+
+
+def test_other_names_still_get_the_honesty_note():
+    from umi.turns import asks_own_name
+    for text in ("What's my dog's name?", "¿Te acuerdas de cómo se llama mi gato?", "Do you remember my sister's name?",
+                 "What did I tell you about my job?"):
+        assert not asks_own_name(text), text
+
+
 def test_no_honesty_note_when_the_question_names_something_said_earlier():
     async def go():
         h = Harness(R_ES, '[happy]"¡Tu examen de cálculo!"')
