@@ -29,16 +29,15 @@ Do the tasks in order. Tick a box only when its "Done when" check passes.
 - [x] "I have to wake up at 6 tomorrow" gave `timer 6h wake up`, and the tool gate let it through: a
       clock time said as a bare hour ("a las 6", "at 6") should become `06:00`, and only a real request
       ("remind me", "despiértame", "pon una alarma") sets a timer.
-- [ ] The persona probe gate ("all 27") flakes at temperature 0.8 (25-27 per run all day on 2026-12-04):
-      *(to decide)* keep it per run, or judge it over 3 runs (for example at least 78/81 and no probe
-      failing more than once). Log the rule in `docs/DECISIONS.md`.
+- [x] The persona probe gate ("all 27") flakes at temperature 0.8 (25-27 per run all day on 2026-12-04):
+      *(decided 2026-12-30 by Gabox: judged over 3 runs, at least 75/81; DECISIONS.md)*.
 
 **Done when:** a 3-run persona test shows no invented memory and no wrong-language reply, the wake-up
 line sets `06:00` only when asked, and the gate rule is written down.
 
 ## E1. A desktop window for her
 
-- [ ] *(to decide)* The layout: her figure alone in a transparent, frameless, always-on-top window
+- [ ] *(decided 2026-12-30 by Gabox: her alone, the chat in a second window)* The layout: her figure alone in a transparent, frameless, always-on-top window
       (Tauri `transparent`, `decorations: false`, `alwaysOnTop`), with the chat as a second window or a
       panel that opens on click; or one window that switches between "desktop" and "chat".
 - [ ] Drag her anywhere; remember where she was and her size across restarts.
@@ -120,5 +119,5 @@ her name.
 | Start | after a reboot she is there, asleep, with no terminal opened by hand |
 | Speed | voice-to-voice median 2.5 s or less, no gaps |
 | VRAM and RAM | her models within ~11 GB; RAM logged over a long session |
-| Earlier gates | Stage A brain gates, the Stage C probes (by the rule from E0) and the Stage D face |
+| Earlier gates | Stage A brain gates, the probes over 3 runs (at least 75/81, E0) and the Stage D face |
 | Your rating | she feels like she lives on your desktop: 4/5 or more |

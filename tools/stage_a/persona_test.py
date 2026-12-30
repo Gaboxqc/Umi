@@ -21,6 +21,7 @@ Contract: docs/CONTRACTS.md (emotions, reply format). Gates: docs/STAGE_A_TASKS.
 from __future__ import annotations
 
 import argparse
+import math
 import datetime as dt
 import json
 import re
@@ -61,6 +62,11 @@ GATE_PROMPT_TOKENS = 2000
 GATE_FORMAT_RATE = 0.97
 GATE_EMOTION_RATE = 1.0
 GATE_LANGUAGE_RATE = 0.95
+# Probes (Stage E0, Gabox's choice 2026-12-30): over 3 runs or more, at least 75 of 81 (25 of 27 per run on
+# average); a single run still needs all of them. Five 3-run tests on 2026-12-04 landed at 74-78/81 whatever
+# the prompt wording: at temperature 0.8 the 9B misses one or two different probes per run.
+GATE_PROBE_RATE_RUNS = 75 / 81
+GATE_PROBE_MIN_RUNS = 3
 MAX_SEGMENTS = 4
 MAX_SPOKEN_WORDS = 70
 
@@ -317,7 +323,15 @@ def pct(n: int, d: int) -> str:
     return f"{(100 * n / d):.1f}%" if d else "n/a"
 
 
-def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple[dict, list[tuple]]:
+def probe_gate(ok: int, total: int, runs: int) -> tuple[str, bool]:
+    """The probe gate: all of them in fewer than 3 runs, else at least 75/81 of them."""
+    if runs < GATE_PROBE_MIN_RUNS:
+        return "all", ok == total
+    need = math.ceil(total * GATE_PROBE_RATE_RUNS - 1e-9)
+    return f">= {need} (75/81 over {runs} runs)", ok >= need
+
+
+def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool, runs: int = 1) -> tuple[dict, list[tuple]]:
     n = len(rows)
     fmt = sum(r["format_ok"] for r in rows)
     emo_rows = [r for r in rows if r["segments"]]
@@ -352,8 +366,8 @@ def summarize(rows: list[dict], prompt_tokens: int, tokens_exact: bool) -> tuple
         ("Replies in the user's language", pct(lang, len(lang_rows)), f">= {GATE_LANGUAGE_RATE:.0%}",
          (not lang_rows) or lang / len(lang_rows) >= GATE_LANGUAGE_RATE),
         ("Persona breaks", str(breaks), "0", breaks == 0),
-        ("Probes passed (recall, honesty, tone, facts)", f"{probes_ok}/{len(probes)}", "all",
-         probes_ok == len(probes)),
+        ("Probes passed (recall, honesty, tone, facts)", f"{probes_ok}/{len(probes)}",
+         *probe_gate(probes_ok, len(probes), runs)),
     ]
     return stats, gates
 
@@ -531,7 +545,7 @@ def main() -> int:
                               "backend/prompts/reply_format.gbnf (task A3).", file=sys.stderr)
                     return 1
 
-    stats, gates = summarize(rows, prompt_tokens, exact)
+    stats, gates = summarize(rows, prompt_tokens, exact, args.runs)
     meta = {"label": label, "date": dt.datetime.now().isoformat(timespec="seconds"), "model": model,
             "scenarios": [s["id"] for s in chosen], "runs": args.runs, "grammar": bool(grammar),
             "lang_hint": args.lang_hint,
