@@ -69,6 +69,7 @@ tools/pc/                PC checks for app control (open_check: find and open St
                          close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
                          games_check: game folders and the running game; spoken_commands_check: every command said
                          in her voice, heard by Whisper and read by the core, nothing run)
+tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -156,6 +157,10 @@ python tools\pc\games_check.py
 python tools\pc\games_check.py --watch
 # T8 (A1): 32 command phrasings said in her voice, heard by Whisper, read by the core (runs nothing)
 python tools\pc\spoken_commands_check.py
+
+# Stage E S0: sleep and wake with the running core ("a dormir", typing wakes her; --clip: a recording of "Umi")
+python tools\stage_e\sleep_check.py
+python tools\stage_e\sleep_check.py --clip "$HOME\Documents\Sound recordings\umi.m4a"
 
 # Tests
 python -m pytest backend\tests -q
