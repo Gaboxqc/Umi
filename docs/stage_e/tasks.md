@@ -104,7 +104,7 @@ in 1.5 s or less (S4). Mishearings found go into the wake list.
 
 ## S9. Gate review
 
-- [ ] A gate page for Stage E (as `docs/gate_review.md`), with the earlier checks still passing (R4) and his
+- [ ] A gate page for Stage E (`docs/stage_e/gate_review.md`, drafted; as `docs/gate_review.md`), with the earlier checks still passing (R4) and his
       rating (R6).
 - [ ] If it passes: log it in `docs/DECISIONS.md`, update "Current stage" in `CLAUDE.md`, and move the
       app-control version's docs next to the earlier stages'.
