@@ -30,27 +30,31 @@ least 78/81 probes (Stage D's best); the wake-up line sets a timer only when ask
 
 ## T2. First slice end to end: "Umi, open Steam"
 
-- [ ] Contract v0.8: tool `open <app>` in section 8, its command words, log line format.
-- [ ] `umi/apps.py`: Start menu index from `Get-StartApps` (cached), name matching (D3). Tests with a fake
+- [x] Contract v0.8: tool `open <app>` in section 8, its command words, log line format.
+- [x] `umi/apps.py`: Start menu index from `Get-StartApps` (cached), name matching (D3). Tests with a fake
       app list: exact, accent and "launcher" variants, two fit (asks), none fits.
-- [ ] `umi/pc.py`: `open` launches by AppID; already running → switch (A7). Windows calls behind a small
+- [x] `umi/pc.py`: `open` launches by AppID; already running → switch (A7). Windows calls behind a small
       interface so tests use a fake.
-- [ ] Session: run `open` after protection (rule 6) and the "user's words ask for it" gate; a bracketed
+- [x] Session: run `open` after protection (rule 6) and the "user's words ask for it" gate; a bracketed
       note when she must ask which app or says it wasn't found; every action logged (A10, A11).
-- [ ] Persona test: probes for "abre Steam", "open Brave", "¿me abres Epic?", and "Steam is so slow
+- [x] Persona test: probes for "abre Steam", "open Brave", "¿me abres Epic?", and "Steam is so slow
       today" (must run no tool).
-- [ ] App: nothing new to show; check the action appears in the subtitles flow as a normal reply.
+- [x] App: nothing new to show; check the action appears in the subtitles flow as a normal reply.
 
 **Done when:** tests pass; PC check: Steam, Brave and Epic Games Launcher open by voice and typed, in
 both languages; an unknown name gets a spoken "not found"; probes pass in a 3-run persona test.
+Built 2026-12-18/19 (PRs 14, 15): typed checks on the PC and persona `t2` (94/96) passed; Epic Games
+Launcher isn't installed (it gets "not found"). Spoken: OPEN, judged with Gabox's voice in T8 (A1).
 
 ## T3. Close, switch, minimize all, close all
 
-- [ ] Tools `close`, `switch`, `minimize_all`, `close_all` (contract, `pc.py` with `ctypes`, tests with a
+- [x] Tools `close`, `switch`, `minimize_all`, `close_all` (contract, `pc.py` with `ctypes`, tests with a
       fake window list).
-- [ ] Umi's own window and umi-run's processes are never touched (A8).
+- [x] Umi's own window and umi-run's processes are never touched (A8).
 
 **Done when:** PC check: each command works by voice in both languages; close-all leaves her window.
+Built 2026-12-19 (PR 16): typed checks on the PC passed; close all kept Warp and llama-server.
+Spoken: OPEN, judged with Gabox's voice in T8 (A1).
 
 ## T4. Confirmations and shutdown
 
@@ -68,10 +72,12 @@ shutdown checks.
 - [x] Add `pycaw` to `requirements.txt` (pinned); `volume` and `mute_mic` tools.
 - [x] Mute timer in the session; no duration → she asks how long (A9). Messages `mic.muted`,
       `mic.unmuted`, `mic.unmute` (contract section 3).
-- [ ] App: "mic muted until hh:mm" and an Unmute button.
+- [x] App: "mic muted until hh:mm" and an Unmute button.
 
 **Done when:** tests with a fake clock pass; PC check: "silencia mi micrófono por 2 minutos" mutes Windows'
 mic and it comes back by itself; the button unmutes early; volume up/down/to 30 works.
+Built 2026-12-19 (PR 18): tests and typed PC checks passed (mute came back by itself, volume levels
+matched). OPEN: the Unmute button seen working in the app.
 
 ## T6. umi-run: one start for her
 
@@ -85,13 +91,16 @@ brings it back.
 
 ## T7. Game pause
 
-- [ ] Game watcher (D5): Steam, Epic, Riot and Xbox folders, exclusions, extra folders in settings.
+- [x] Game watcher (D5): Steam, Epic, Riot and Xbox folders, exclusions, extra folders in settings.
       Tests with fake process lists and fake library files.
-- [ ] Pause: stop both processes within 10 s of a game starting; resume 10 s after the last game ends.
-- [ ] App: "paused" shows her asleep and stops drawing her.
+- [x] Pause: stop both processes within 10 s of a game starting; resume 10 s after the last game ends.
+- [x] App: "paused" shows her asleep and stops drawing her.
 
 **Done when:** PC check, one game from each launcher: Umi's VRAM under 0.5 GB while it runs (G2), she is
 back within 60 s after it closes (G4).
+Built 2026-12-19 (PR 20): stand-in game on the PC paused in 1.8 s and was back 38 s after it closed.
+OPEN: one real game each from Steam and Riot (Epic and Xbox aren't installed), with umi-run owning
+llama-server so its VRAM is freed (G2).
 
 ## T8. Gate review
 
