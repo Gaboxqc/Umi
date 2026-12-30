@@ -30,7 +30,7 @@ sys.path.insert(0, str(REPO / "backend"))
 
 from umi.settings import Settings  # noqa: E402
 
-GROUPS = ("app", "core", "llama-server")
+GROUPS = ("app", "core+umi-run", "llama-server")
 
 
 def vram_mb() -> int | None:
@@ -56,7 +56,7 @@ def group_of(p: psutil.Process) -> str | None:
     if name in ("pythonw.exe", "python.exe"):
         line = " ".join(p.cmdline()).lower()
         if "umi.run" in line or "umi.app" in line:
-            return "core"
+            return "core+umi-run"
     return None
 
 
@@ -112,9 +112,9 @@ def main() -> int:
     print()
     for g in GROUPS:
         if not any(ram[g]):
-            print(f"{g:13} not seen")
+            print(f"{g:14} not seen")
             continue
-        print(f"{g:13} RAM peak {max(ram[g]):6.0f} MB · CPU mean {statistics.mean(cpu[g]):4.1f}% "
+        print(f"{g:14} RAM peak {max(ram[g]):6.0f} MB · CPU mean {statistics.mean(cpu[g]):4.1f}% "
               f"(of the whole PC), first minute {statistics.mean(cpu[g][:30]):4.1f}%")
     if vram:
         ok.append(max(vram) <= 11 * 1024)

@@ -94,7 +94,7 @@ def count_log(since: str, minutes: float) -> int:
     for line in wakes:
         print("   " + line)
     ok = len(wakes) <= 2
-    print(f"S3 (at most 2 false wakes in the hour): {'PASS' if ok else 'FAIL'}")
+    print(f"S3 (at most 2 false wakes in the hour): {'PASS' if ok else 'FAIL'} (every wake by name counts: don't say \"Umi\" in that hour)")
     return 0 if ok else 1
 
 
@@ -128,9 +128,11 @@ def main() -> int:
     if args.others:
         wakes, n, t = run(args.others, stt, settings, False)
         took += t
-        false = sum(wakes)
-        results.append(false == 0)
-        print(f"Without her name: {false} false wakes of {n} ({'PASS' if false == 0 else 'FAIL'})")
+        false, heard = sum(wakes), len(t)
+        ok = false == 0 and heard > 0
+        results.append(ok)
+        print(f"Without her name: {false} false wakes of {heard} heard ({'PASS' if ok else 'FAIL'}"
+              + (": nothing short enough reached Whisper)" if heard == 0 else ")"))
     if took:
         took.sort()
         median = took[len(took) // 2]
