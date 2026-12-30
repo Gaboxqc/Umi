@@ -120,3 +120,8 @@ Parts of Umi are adapted from [OpenAmika](https://github.com/zeekk0/OpenAmika) (
 Inc.); every adapted file names its source. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 The Live2D placeholder model and the Cubism runtime are downloaded locally by the setup script and are not
 part of this repository. Umi's name, personality and voice are her own.
+
+## License
+
+Umi's code is under the [MIT License](LICENSE). Models, voices and Live2D files downloaded by the setup
+scripts keep their own licenses.
