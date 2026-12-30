@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
-use tauri::{Manager, WebviewWindow};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 
 /// A box in CSS pixels, from the window's top-left corner.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -60,6 +62,63 @@ fn watch_cursor(window: WebviewWindow, boxes: Arc<Mutex<Vec<HitBox>>>) {
   });
 }
 
+// Stage E (S4, design E7): the tray. Show/Hide and Quit are handled here; Chat, Mic and Sleep/Wake go to the page as a
+// "tray" event, since the page holds the chat, the mic and the core connection.
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+  let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+  let menu = Menu::with_items(
+    app,
+    &[
+      &item("show", "Show / hide Umi")?,
+      &item("chat", "Chat")?,
+      &item("mic", "Mic on / off")?,
+      &item("sleep", "Sleep / wake")?,
+      &PredefinedMenuItem::separator(app)?,
+      &item("quit", "Quit")?,
+    ],
+  )?;
+  let mut builder = TrayIconBuilder::with_id("umi")
+    .tooltip("Umi")
+    .menu(&menu)
+    .show_menu_on_left_click(false)
+    .on_menu_event(|app, event| match event.id().as_ref() {
+      "show" => toggle_window(app),
+      "quit" => app.exit(0),
+      other => {
+        show_window(app);
+        let _ = app.emit_to("main", "tray", other.to_string());
+      }
+    })
+    .on_tray_icon_event(|tray, event| {
+      // The icon fires on mouse down and up (CLAUDE.md gotcha): act on the left button's Up only.
+      if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+        show_window(tray.app_handle());
+      }
+    });
+  if let Some(icon) = app.default_window_icon() {
+    builder = builder.icon(icon.clone());
+  }
+  builder.build(app)?;
+  Ok(())
+}
+
+fn show_window(app: &AppHandle) {
+  if let Some(window) = app.get_webview_window("main") {
+    let _ = window.show();
+    let _ = window.set_focus();
+  }
+}
+
+fn toggle_window(app: &AppHandle) {
+  if let Some(window) = app.get_webview_window("main") {
+    if window.is_visible().unwrap_or(false) {
+      let _ = window.hide();
+    } else {
+      show_window(app);
+    }
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -77,7 +136,15 @@ pub fn run() {
         let boxes = app.state::<HitBoxes>().0.clone();
         watch_cursor(window, boxes);
       }
+      tray(app.handle())?;
       Ok(())
+    })
+    .on_window_event(|window, event| {
+      // T3: closing her window (Alt+F4) hides her to the tray; Quit in the tray ends the app.
+      if let WindowEvent::CloseRequested { api, .. } = event {
+        api.prevent_close();
+        let _ = window.hide();
+      }
     })
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

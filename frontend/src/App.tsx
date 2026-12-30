@@ -144,6 +144,28 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
+  // S4: the tray's Chat, Mic and Sleep/Wake items (Show/Hide and Quit are handled in the shell)
+  const trayActions = useRef<Record<string, () => void>>({});
+  trayActions.current = {
+    chat: () => void toggleChat(),
+    mic: () => void toggleMic(),
+    sleep: () => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" }),
+  };
+  useEffect(() => {
+    if (!IN_TAURI) return;
+    let unlisten: (() => void) | null = null;
+    let gone = false;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const u = await listen<string>("tray", (e) => trayActions.current[e.payload]?.());
+      if (gone) u();
+      else unlisten = u;
+    });
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  }, []);
+
   // S2: drag her by her figure; a press without a move is a click (opens or closes the chat).
   function herDown(e: React.MouseEvent) {
     if (e.button === 0) press.current = { x: e.screenX, y: e.screenY };
