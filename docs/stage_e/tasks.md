@@ -97,10 +97,11 @@ in 1.5 s or less (S4). Mishearings found go into the wake list.
 
 ## S8. Cost and speed
 
-- [ ] VRAM, app RAM, idle CPU, frame rate while she speaks, voice-to-voice, all on the desktop (R1-R3):
+- [x] VRAM, app RAM, idle CPU, frame rate while she speaks, voice-to-voice, all on the desktop (R1-R3):
       `tools/stage_e/cost_check.py`.
 
-**Done when:** the numbers are in `docs/DECISIONS.md` and within budget.
+**Done when:** the numbers are in `docs/DECISIONS.md` and within budget. Passed on the PC 2026-12-30: VRAM 10.6 GB
+whole GPU, voice-to-voice median 1.97 s, 59 fps while she speaks.
 
 ## S9. Gate review
 

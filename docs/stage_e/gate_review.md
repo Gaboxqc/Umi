@@ -44,9 +44,9 @@ has evidence and Gabox approves this page.
 
 | # | Criterion | Evidence | Status |
 | --- | --- | --- | --- |
-| R1 | Voice-to-voice median 2.5 s or less | `cost_check.py` while he talks to her | OPEN |
-| R2 | Her models within about 11 GB of VRAM; no new model | `cost_check.py`, idle on the desktop with everything running (2026-12-30): whole-GPU peak **10,440 MB**. No model added | PASS (idle); OPEN: while she speaks |
-| R3 | 30 fps or more while she speaks; idle CPU logged | Idle: 59-60 fps; app (umi.exe + WebView2) **664 MB** RAM, **3.9%** CPU; core 3.1 GB RAM, llama-server 1.1 GB RAM, both 0% CPU idle | Idle logged; OPEN: fps while she speaks |
+| R1 | Voice-to-voice median 2.5 s or less | `cost_check.py` (2026-12-30), 4 spoken turns in her own voice clips through `voice_client.py`: median **1.97 s**, worst 3.56 s (the first turn after start), no gaps. Whisper final 1.3-1.6 s after the words end, LLM first sentence 0.6-0.7 s, TTS first chunk 0.4 s | PASS; OPEN: his voice through the app mic |
+| R2 | Her models within about 11 GB of VRAM; no new model | `cost_check.py`, idle on the desktop with everything running (2026-12-30): whole-GPU peak **10,440 MB**; while she speaks **10,586 MB** (about 0.8 GB of it Windows and his apps). No model added | PASS |
+| R3 | 30 fps or more while she speaks; idle CPU logged | **59 fps**, lowest 59 while she spoke. Idle: app (umi.exe + WebView2) 664 MB RAM, 3.9% CPU; core 3.1 GB, llama-server 1.1 GB RAM, both 0% CPU. During the talking run: app 699 MB, core 3.4 GB, llama-server 1.6 GB peak | PASS |
 | R4 | App-control commands and the game pause still pass | No change to `umi/pc.py`, `apps.py`, `audio.py`, `games.py`, `run.py` in Stage E; pytest passes | PASS (tests); the T8 open items still stand |
 | R5 | CI passes | PR 26 and PR 27 green | PASS |
 | R6 | His rating: she lives on the desktop, 4/5 or more | | OPEN |
