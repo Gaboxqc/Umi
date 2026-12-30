@@ -10,6 +10,9 @@ import type { AvatarInfo } from "./banks";
 import type { PoseKind, Rig } from "./director";
 import { LipSync, type Mouth } from "./lipsync";
 
+const HIT_SLOP = 6;                                    // px around her that still count as her (E1)
+const HIT_ALPHA = 24;                                  // 0-255: fainter pixels (soft edges, shadow) are not her
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare global {
   interface Window {
@@ -97,6 +100,7 @@ export class Live2DStage implements Rig {
   private lastMs = 0;
   private resize = new ResizeObserver(() => this.place());
   frames = 0;                                          // drawn frames, for the fps check (D5)
+  private probe: { x: number; y: number; answer: (hit: boolean) => void } | null = null;
 
   private constructor(private app: any, private area: HTMLElement, private info: Ready) {}
 
@@ -118,6 +122,8 @@ export class Live2DStage implements Rig {
     stage.place();
     stage.resize.observe(area);
     app.ticker.add(() => stage.frame());
+    // After the frame is drawn (UTILITY runs after the renderer's LOW): answer a hit test (E1).
+    app.ticker.add(() => stage.readProbe(), undefined, PIXI.UPDATE_PRIORITY?.UTILITY ?? -50);
     return stage;
   }
 
@@ -251,6 +257,39 @@ export class Live2DStage implements Rig {
     }
   }
 
+  /**
+   * Is her figure drawn at (x, y), in CSS pixels of the area, or within a few pixels of it? Answered
+   * right after the next frame is drawn, from the canvas's alpha (E1 click-through outside her figure).
+   */
+  hitTest(x: number, y: number): Promise<boolean> {
+    return new Promise((answer) => {
+      this.probe?.answer(false);
+      this.probe = { x, y, answer };
+    });
+  }
+
+  private readProbe(): void {
+    const probe = this.probe;
+    if (!probe) return;
+    this.probe = null;
+    try {
+      const gl: WebGLRenderingContext = this.app.renderer.gl;
+      const res: number = this.app.renderer.resolution ?? 1;
+      const r = Math.max(1, Math.round(HIT_SLOP * res));
+      const cx = Math.round(probe.x * res), cy = gl.drawingBufferHeight - 1 - Math.round(probe.y * res);
+      const x0 = Math.max(0, cx - r), y0 = Math.max(0, cy - r);
+      const w = Math.min(gl.drawingBufferWidth, cx + r + 1) - x0, h = Math.min(gl.drawingBufferHeight, cy + r + 1) - y0;
+      if (w < 1 || h < 1) return probe.answer(false);
+      const px = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (let i = 3; i < px.length; i += 4) if (px[i] > HIT_ALPHA) return probe.answer(true);
+      probe.answer(false);
+    } catch {
+      probe.answer(true);                              // can't tell: keep her clickable
+    }
+  }
+
   private place(): void {
     const w = this.area.clientWidth, h = this.area.clientHeight;
     if (!this.model || w < 1 || h < 1) return;
@@ -263,6 +302,8 @@ export class Live2DStage implements Rig {
 
   destroy(): void {
     this.resize.disconnect();
+    this.probe?.answer(false);
+    this.probe = null;
     try { this.app.destroy(false, { children: true }); } catch { /* already gone */ }
   }
 }

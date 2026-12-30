@@ -128,6 +128,11 @@ actually spoken (see turn rules), without metadata lines.
 One WebSocket: `ws://127.0.0.1:<core_port>/ws`. Text frames are JSON objects with a `type` field.
 Binary frames carry microphone audio.
 
+The desktop app holds this one connection in her window (Stage E1): the mic, her voice and her face
+live there. The chat window has no connection of its own; it sends typed messages, `memory.list`,
+`memory.forget`, mic on/off and stop through her window (app events), and gets every core message but
+`audio.chunk` back the same way. Typed and spoken turns are therefore one session.
+
 **Microphone audio (client → core, binary):** PCM16 little-endian, mono, 16 kHz, 20 ms frames
 (640 bytes). Sent only while the mic is on. The webview captures it with
 `echoCancellation`, `noiseSuppression` and `autoGainControl` enabled, as OpenAmika does.

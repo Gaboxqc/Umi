@@ -14,11 +14,27 @@
       {
         "label": "main",
         "title": "Umi",
-        "width": 480,
-        "height": 720,
+        "width": 340,
+        "height": 560,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "resizable": false,
+        "maximizable": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
+      },
+      {
+        "label": "chat",
+        "title": "Umi chat",
+        "width": 460,
+        "height": 640,
         "minWidth": 360,
-        "minHeight": 480,
-        "resizable": true
+        "minHeight": 420,
+        "visible": false,
+        "center": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {

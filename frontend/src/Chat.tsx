@@ -1,16 +1,12 @@
-// Umi's desktop window (task B6): talk to her, see subtitles, hear her, stop her.
-// Stage C: her memories in a panel (list, delete) and her timers (contract sections 7 and 8).
-// Stage D: her Live2D face, its emotion set as each sentence's audio starts (contract section 1).
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Avatar, type AvatarHandle } from "./Avatar";
-import { CoreConnection, type ConnectionState } from "./lib/core";
-import { Mic } from "./lib/mic";
-import { VoicePlayer, WebAudioOut } from "./lib/player";
+// The chat window (Stage E1): the conversation as subtitles, typing, mic on/off, stop, her memories
+// (Stage C) and her timers. It opens when you click her and hides when closed; the core connection,
+// the mic and her voice live in her window, and everything goes through it (lib/bus.ts).
+import { useEffect, useRef, useState } from "react";
+import type { Bus } from "./lib/bus";
+import type { ConnectionState } from "./lib/core";
+import { hideOnClose } from "./lib/deskWindow";
+import { IN_TAURI } from "./lib/env";
 import type { AvatarState, CoreMessage, Emotion, MemoryItem } from "./lib/protocol";
-
-const CORE_URL = (import.meta.env.VITE_CORE_URL as string | undefined) ?? "ws://127.0.0.1:8765/ws";
-const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-const HTTP_BASE = CORE_URL.replace(/^ws/, "http").replace(/\/ws\/?$/, "");
 
 const FACES: Record<Emotion, string> = {
   neutral: "🙂", happy: "😊", excited: "🤩", teasing: "😏", affectionate: "🥰",
@@ -30,70 +26,40 @@ interface Line {
   stopped?: boolean;
 }
 
-export default function App() {
+/** ``window``: the chat is its own Tauri window (its close button hides it). */
+export function Chat(props: { bus: Bus; window: boolean }) {
+  const { bus } = props;
   const [conn, setConn] = useState<ConnectionState>("connecting");
-  const [avatar, setAvatar] = useState<{ state: AvatarState; emotion: Emotion }>({ state: "idle", emotion: "neutral" });
+  const [herState, setHerState] = useState<AvatarState>("idle");
   const [lines, setLines] = useState<Line[]>([]);
   const [micOn, setMicOn] = useState(false);
   const [level, setLevel] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [spike, setSpike] = useState<string | null>(null);
   const [memOpen, setMemOpen] = useState(false);
   const [memories, setMemories] = useState<MemoryItem[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [timers, setTimers] = useState<{ id: string; label: string; due: Date }[]>([]);
-
-  const texts = useRef(new Map<string, string>());       // `${turn}:${seq}` → sentence text
-  const audio = useMemo(() => new WebAudioOut(), []);
-  const core = useRef<CoreConnection | null>(null);
-  const face = useRef<AvatarHandle>({ director: null, stage: null });
-  const player = useMemo(
-    () => new VoicePlayer(audio, (m) => core.current?.send(m), (t, s) => texts.current.get(`${t}:${s}`) ?? "", {
-      onStart: (emotion) => {
-        const { director, stage } = face.current;
-        if (stage) stage.talking = true;
-        director?.speak(emotion);
-      },
-      onQuiet: () => {
-        const { director, stage } = face.current;
-        if (stage) stage.talking = false;
-        director?.quiet();
-      },
-    }),
-    [audio],
-  );
-  const mic = useMemo(() => new Mic((frame) => core.current?.sendAudio(frame)), []);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const onMessage = (m: CoreMessage) => {
+    const onCore = (m: CoreMessage) => {
       switch (m.type) {
         case "state":
-          setAvatar({ state: m.state, emotion: m.emotion });
-          face.current.director?.setState(m.state);
-          // The core heard the user start talking while her audio plays: barge-in (rule 5).
-          if (m.state === "listening" && player.current()) player.bargeIn();
+          setHerState(m.state);
           break;
         case "transcript.partial":
         case "transcript.final":
-          face.current.director?.heard();               // she nods at your words
           setLines((ls) => upsert(ls, { who: "you", turnId: "you:" + m.turn_id, seq: 0, text: m.text,
                                         partial: m.type === "transcript.partial" }, true));
           break;
         case "reply.segment":
-          texts.current.set(`${m.turn_id}:${m.seq}`, m.text);
           setLines((ls) => upsert(ls, { who: "umi", turnId: m.turn_id, seq: m.seq, text: m.text, emotion: m.emotion }));
-          break;
-        case "audio.chunk":
-          player.push(m);
           break;
         case "turn.end":
           if (m.status === "cancelled") {
-            player.stopTurn(m.turn_id);
             setLines((ls) => ls.filter((l) => l.turnId !== m.turn_id && l.turnId !== "you:" + m.turn_id));
           } else if (m.status === "interrupted") {
-            player.stopTurn(m.turn_id);
             setLines((ls) => ls.map((l) => (l.turnId === m.turn_id ? { ...l, stopped: true } : l)));
           }
           break;
@@ -125,19 +91,28 @@ export default function App() {
           break;
       }
     };
-    const c = new CoreConnection(CORE_URL, onMessage, setConn, () => {
-      if (mic.on) c.send({ type: "mic.set", on: true });
+    const off = bus.onChat((m) => {
+      switch (m.kind) {
+        case "core":
+          onCore(m.msg);
+          break;
+        case "status":
+          setConn(m.conn);
+          setMicOn(m.mic);
+          break;
+        case "level":
+          setLevel(m.level);
+          break;
+        case "notice":
+          setNotice(m.text);
+          break;
+      }
     });
-    core.current = c;
-    c.connect();
-    const meter = setInterval(() => setLevel(mic.on ? mic.level : 0), 100);
-    return () => {
-      clearInterval(meter);
-      c.close();
-      void mic.stop();
-      player.stopAll();
-    };
-  }, [mic, player]);
+    bus.toDesk({ kind: "hello" });
+    return off;
+  }, [bus]);
+
+  useEffect(() => (props.window && IN_TAURI ? hideOnClose() : undefined), [props.window]);
 
   useEffect(() => {
     if (!toast) return;
@@ -145,79 +120,38 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  function toggleMemories() {
-    const open = !memOpen;
-    setMemOpen(open);
-    if (open) core.current?.send({ type: "memory.list" });
-  }
-
-  function forget(id: number) {
-    core.current?.send({ type: "memory.forget", id });
-  }
-
   useEffect(() => {
     void bottom.current?.scrollIntoView({ behavior: "smooth" });   // may return a Promise: not a cleanup
   }, [lines]);
 
-  async function toggleMic() {
-    await audio.resume();
-    try {
-      if (mic.on) {
-        await mic.stop();
-        core.current?.send({ type: "mic.set", on: false });
-        setMicOn(false);
-      } else {
-        await mic.start();
-        core.current?.send({ type: "mic.set", on: true });
-        setMicOn(true);
-      }
-    } catch (err) {
-      setNotice(`Microphone: ${(err as Error).message}`);
-    }
+  function toggleMemories() {
+    const open = !memOpen;
+    setMemOpen(open);
+    if (open) bus.toDesk({ kind: "send", msg: { type: "memory.list" } });
   }
 
-  function stop() {
-    player.stopAll();
-    core.current?.send({ type: "interrupt" });
+  function forget(id: number) {
+    bus.toDesk({ kind: "send", msg: { type: "memory.forget", id } });
   }
 
-  async function sendText(e: React.FormEvent) {
+  function sendText(e: React.FormEvent) {
     e.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    await audio.resume();
     const turnId = crypto.randomUUID();
-    core.current?.send({ type: "user.text", turn_id: turnId, text });
+    bus.toDesk({ kind: "send", msg: { type: "user.text", turn_id: turnId, text } });
     setLines((ls) => [...ls, { who: "you", turnId: "you:" + turnId, seq: 0, text }]);
     setDraft("");
-  }
-
-  // B6 spike: does the webview keep capturing while the window is hidden?
-  async function hiddenSpike() {
-    if (!mic.on) {
-      setSpike("Turn the mic on first.");
-      return;
-    }
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    const win = getCurrentWindow();
-    const before = mic.frames;
-    setSpike("Hidden for 10 s…");
-    await win.hide();
-    await new Promise((r) => setTimeout(r, 10000));
-    const sent = mic.frames - before;
-    await win.show();
-    await win.setFocus();
-    setSpike(`While hidden for 10 s the mic sent ${sent} frames (500 expected).`);
   }
 
   const dot = conn === "open" ? "bg-emerald-400" : conn === "connecting" ? "bg-amber-400" : "bg-rose-500";
 
   return (
-    <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
+    <div className="relative flex h-full min-w-0 flex-1 flex-col bg-slate-950 text-slate-100">
       <header className="flex items-center gap-3 border-b border-slate-800 px-4 py-3">
         <div className="flex-1">
           <div className="font-semibold">Umi</div>
-          <div className="text-sm text-slate-400">{STATE_LABEL[avatar.state]}</div>
+          <div className="text-sm text-slate-400">{STATE_LABEL[herState]}</div>
         </div>
         {timers.map((t) => (
           <span key={t.id} className="rounded-full bg-slate-800 px-2 py-1 text-xs" title="timer">
@@ -230,11 +164,6 @@ export default function App() {
         <span className={`h-2.5 w-2.5 rounded-full ${dot}`} title={`core: ${conn}`} />
       </header>
 
-      <div className="flex min-h-0 flex-1">
-      <aside className="w-2/5 min-w-[240px] max-w-[520px] border-r border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950">
-        <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
-      </aside>
-      <div className="relative flex min-w-0 flex-1 flex-col">
       {memOpen ? (
         <section className="max-h-64 overflow-y-auto border-b border-slate-800 bg-slate-900 px-4 py-3 text-sm">
           <div className="mb-2 text-slate-400">What Umi remembers about you</div>
@@ -264,7 +193,7 @@ export default function App() {
         </section>
       ) : null}
 
-      <main className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+      <main className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
         {lines.map((l) => (
           <div key={`${l.turnId}:${l.seq}`} className={l.who === "you" ? "text-right" : ""}>
             <span
@@ -279,22 +208,20 @@ export default function App() {
         ))}
         <div ref={bottom} />
       </main>
-      {/* Notices float over the chat so the row (and her face) never changes height. */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 space-y-2 px-4 pb-2">
+
+      {/* Notices float over the conversation so nothing changes height. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-16 space-y-2 px-4 pb-2">
         {notice ? (
           <div className="pointer-events-auto rounded bg-rose-900/90 px-3 py-2 text-sm shadow" onClick={() => setNotice(null)}>
             {notice}
           </div>
         ) : null}
         {toast ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm text-slate-300 shadow">{toast}</div> : null}
-        {spike ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm shadow">{spike}</div> : null}
-      </div>
-      </div>
       </div>
 
       <footer className="flex items-center gap-2 border-t border-slate-800 px-4 py-3">
         <button
-          onClick={toggleMic}
+          onClick={() => bus.toDesk({ kind: "mic", on: !micOn })}
           className={`rounded-full px-4 py-2 font-medium ${micOn ? "bg-emerald-600" : "bg-slate-700"}`}
           aria-pressed={micOn}
         >
@@ -311,12 +238,9 @@ export default function App() {
             className="min-w-0 flex-1 rounded-full bg-slate-800 px-4 py-2 outline-none focus:ring-2 focus:ring-sky-600"
           />
         </form>
-        <button onClick={stop} className="rounded-full bg-rose-600 px-4 py-2 font-medium">Stop</button>
-        {IN_TAURI ? (
-          <button onClick={hiddenSpike} className="rounded-full bg-slate-700 px-3 py-2 text-sm" title="B6 spike">
-            Hide 10 s
-          </button>
-        ) : null}
+        <button onClick={() => bus.toDesk({ kind: "stop" })} className="rounded-full bg-rose-600 px-4 py-2 font-medium">
+          Stop
+        </button>
       </footer>
     </div>
   );

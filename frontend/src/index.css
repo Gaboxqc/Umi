@@ -1,1 +1,16 @@
 @import "tailwindcss";
+
+/* Her window is transparent (Stage E1): only her figure and her bubble are drawn on the desktop. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+html.chat,
+html.chat body {
+  background: #020617; /* slate-950: no white flash while the chat window opens */
+}

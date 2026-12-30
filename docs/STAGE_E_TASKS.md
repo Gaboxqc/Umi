@@ -40,6 +40,8 @@ line sets `06:00` only when asked, and the gate rule is written down.
 - [ ] *(decided 2026-12-30 by Gabox: her alone, the chat in a second window)* The layout: her figure alone in a transparent, frameless, always-on-top window
       (Tauri `transparent`, `decorations: false`, `alwaysOnTop`), with the chat as a second window or a
       panel that opens on click; or one window that switches between "desktop" and "chat".
+      Built 2026-12-30: her window ("main") holds the core connection, mic, voice and face; the chat window
+      ("chat") starts hidden, opens and closes when you click her, and its close button only hides it.
 - [ ] Drag her anywhere; remember where she was and her size across restarts.
 - [ ] Clicks on the empty, transparent parts reach the desktop behind her (click-through outside her
       figure), so she never blocks what you're doing.

@@ -1,14 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: default permissions, plus hide/show for the B6 hidden-capture spike",
+  "description": "Her window and the chat window (Stage E1): events between them, her place, click-through, dragging, showing and hiding the chat",
   "windows": [
-    "main"
+    "main",
+    "chat"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-hide",
     "core:window:allow-show",
-    "core:window:allow-set-focus"
+    "core:window:allow-set-focus",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size",
+    "core:window:allow-set-ignore-cursor-events",
+    "core:window:allow-start-dragging"
   ]
 }
