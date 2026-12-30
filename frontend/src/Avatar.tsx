@@ -49,7 +49,19 @@ export function Avatar(props: {
     let director: AvatarDirector | null = null;
     (async () => {
       try {
-        const info = (await (await fetch(`${httpBase}/avatar`)).json()) as AvatarInfo;
+        // Stage E (S5): the app may start the core itself, ~40-60 s before /avatar answers: keep asking until then.
+        let reply: Response | null = null;
+        for (let tries = 0; !reply; tries++) {
+          try {
+            reply = await fetch(`${httpBase}/avatar`);
+          } catch (err) {
+            if (cancelled) return;
+            if (tries >= 100) throw err;                 // about 5 minutes
+            await new Promise((r) => setTimeout(r, 3000));
+            if (cancelled) return;
+          }
+        }
+        const info = (await reply.json()) as AvatarInfo;
         if (!info.ok) throw new Error(info.reason);
         if (cancelled || !canvas.current || !area.current) return;
         stage = await Live2DStage.create(canvas.current, area.current, info, httpBase);

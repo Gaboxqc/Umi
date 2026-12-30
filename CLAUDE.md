@@ -50,15 +50,17 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/settings.py     Settings defaults; overrides in backend/settings.yaml (optional)
   tests/                 pytest (conftest.py puts backend/ on the import path)
 frontend/                Desktop app: React + Tailwind (Vite), packaged with Tauri 2 (B6)
-  src/App.tsx            The window: status, subtitles, mic on/off, typing, stop, memories panel, timers,
-                         the hidden-capture spike
+  src/App.tsx            Her see-through window (Stage E S1): her figure and speech bubble; the chat panel beside
+                         her with status, subtitles, mic on/off, typing, stop, memories, timers
   src/Avatar.tsx         Her face: the Live2D model, or the emoji face and why there is none
-  src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts
+  src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts,
+                         desktop.ts (Stage E: her place on the desktop, the chat beside her)
   src/lib/avatar/        Live2D (ported from OpenAmika): banks.ts, director.ts (emotion/state → motions),
                          lipsync.ts, live2d.ts (PixiJS + pixi-live2d-display stage)
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
-  src-tauri/             Tauri shell (Rust); window, icons, permissions
+  src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
+                         (Stage E S2-S6); icons, permissions
 docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
 tools/stage_b/           Stage B check scripts (stream_reply, stt_check, tts_check, speak_transcript, hearing_check,
@@ -69,7 +71,8 @@ tools/pc/                PC checks for app control (open_check: find and open St
                          close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
                          games_check: game folders and the running game; spoken_commands_check: every command said
                          in her voice, heard by Whisper and read by the core, nothing run)
-tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core)
+tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core; wake_check: his "Umi"
+                         and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -161,6 +164,11 @@ python tools\pc\spoken_commands_check.py
 # Stage E S0: sleep and wake with the running core ("a dormir", typing wakes her; --clip: a recording of "Umi")
 python tools\stage_e\sleep_check.py
 python tools\stage_e\sleep_check.py --clip "$HOME\Documents\Sound recordings\umi.m4a"
+# S7: his "Umi" 20 times (10 Spanish, 10 English) and 10 sentences without it; then an hour asleep in the app
+python tools\stage_e\wake_check.py --names umi20.m4a --others frases.m4a
+python tools\stage_e\wake_check.py --log "2026-12-30 14:00" --minutes 60
+# S8: with the app and umi-run running; leave her alone, then talk to her
+python tools\stage_e\cost_check.py --minutes 5
 
 # Tests
 python -m pytest backend\tests -q
@@ -176,7 +184,9 @@ pip-audit -r backend\requirements.txt
 # Desktop app (needs Node.js LTS, Rust with the MSVC build tools; WebView2 ships with Windows 11)
 cd frontend
 npm install
-npm run tauri dev          # opens the Umi window; start llama-server and the core first
+npm run tauri dev          # opens her window; starts umi-run itself if nothing answers on 8766 (Stage E S5;
+                           # the repo is the build folder, or set UMI_HOME). Quit (tray) stops what it started.
+cd src-tauri; cargo test --lib; cd ..   # the shell's tests (click-through boxes)
 npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
 ```
