@@ -1,4 +1,4 @@
-# Umi contracts (v0.11)
+# Umi contracts (v0.12)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -247,12 +247,21 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    in `backend/umi/memory.py`) gets no block either, so she doesn't open with a list of her notes.
    A message that asks what she remembers ("What did I tell you about my job?", "¿Te acuerdas de…?";
    `asks_to_recall` in `backend/umi/turns.py`) also gets, at the end of the block (or alone),
-   `(<user> is asking what you remember. If <user> told you, it is in your notes above or earlier in this
-   conversation: answer it. If it isn't there, you don't know it: say so honestly and ask. A note about
-   something else (a dog when asked about a cat) doesn't answer it. Never guess or make it up.)` ("your
-   notes above or" only when there is a block). Stage E0: she invented a job now and then; the first
+   `(<user> is asking what you remember about "<topic>". If a note above or something <user> said earlier in
+   this conversation says exactly that, answer it. A note about something else doesn't answer it: a dog is not a
+   cat, a sister is not a brother. If nothing says it, you don't know it: say so honestly and ask. Never guess,
+   and never give a name, band, place or job you weren't told. Reply in <language>.)` when there is a block,
+   or, with no block, `(<user> is asking what you remember about "<topic>". You have no notes about it. If
+   <user> didn't say it earlier in this conversation, you don't know it: say so honestly and ask <user> to tell
+   you. Never guess, and never give a name, band, place or job you weren't told. Reply in <language>.)`.
+   `<topic>` is the question's own words minus function and recall words (`recall_topic` in `turns.py`:
+   "gato" in "¿Te acuerdas de cómo se llama mi gato?"); with none, ` about "<topic>"` is left out, and so is
+   ` Reply in <language>.` when the language isn't known. Stage E0: she invented a job now and then; the first
    wording, "answer only from your notes", made her forget things said a few turns before. The dog/cat
    sentence (v0.7): asked her cat's name with only "a dog named Toby" in her notes, she said "Toby".
+   v0.12 (T8): with the older, vaguer note she still invented a favorite band ("The Weeknd") with no notes at
+   all, said "tu gato Toby" once, and answered the Spanish cat question in English once, so the note now names
+   the topic, says plainly when there are no notes, and names the reply language.
    The note is left out when the question names something the user said earlier in this conversation
    (a word of 3+ letters, not a function or recall word, found in an earlier user message: `said_earlier`
    in `turns.py`): then the answer is there, and with the note she said "no me lo has dicho" (T1 run).

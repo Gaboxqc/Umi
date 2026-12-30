@@ -150,12 +150,19 @@ know what's whats name called""".split())
 _TOPIC_WORD = re.compile(r"[a-záéíóúñü]{3,}")
 
 
+def recall_topic(text: str) -> list[str]:
+    """Rule 8: the words of a recall question that say what it is about ("gato" in "¿Te acuerdas de cómo se llama
+    mi gato?"), in the order said."""
+    skip = ES_WORDS | EN_WORDS | _RECALL_FILLER
+    return list(dict.fromkeys(w for w in _TOPIC_WORD.findall((text or "").lower()) if w not in skip))
+
+
 def said_earlier(text: str, history: list[dict]) -> bool:
     """Rule 8 (v0.7): does the user's recall question name something they said earlier in this conversation?
     T1 run: with the honesty note on "¿Y qué examen te dije que tenía el viernes?" she answered "no me lo has
     dicho" 2 runs of 3, though "Tengo examen de cálculo el viernes" was 23 turns back. Then the note is left
     out, and she answers from the conversation as before E0."""
-    topic = {w for w in _TOPIC_WORD.findall(text.lower())} - ES_WORDS - EN_WORDS - _RECALL_FILLER
+    topic = set(recall_topic(text))
     if not topic:
         return False
     earlier = " ".join(m["content"].lower() for m in history if m.get("role") == "user")
@@ -163,13 +170,25 @@ def said_earlier(text: str, history: list[dict]) -> bool:
     return bool(topic & said)
 
 
-def recall_note(user_name: str, notes: bool = False) -> str:
+def recall_note(user_name: str, notes: bool = False, topic: list[str] | None = None,
+                lang: str | None = None) -> str:
     """E0 run: "answer only from your notes" made her say "I don't remember" about things said a few turns
-    earlier, so the note points at both places and says to answer when it's there."""
-    where = "your notes above or earlier in this conversation" if notes else "earlier in this conversation"
-    return (f"({user_name} is asking what you remember. If {user_name} told you, it is in {where}: answer it. "
-            "If it isn't there, you don't know it: say so honestly and ask. A note about something else "
-            "(a dog when asked about a cat) doesn't answer it. Never guess or make it up.)")
+    earlier, so the note points at both places and says to answer when it's there.
+    T8 (v0.12): run 2 still invented a favorite band with no notes at all, and offered "tu gato Toby" from a note
+    about the dog; run 1 answered the Spanish cat question in English. The note now names what was asked, says
+    plainly when she has no notes, and names the reply language."""
+    about = f' about "{" ".join(topic)}"' if topic else ""
+    never = "Never guess, and never give a name, band, place or job you weren't told."
+    if notes:
+        note = (f"({user_name} is asking what you remember{about}. If a note above or something {user_name} said "
+                "earlier in this conversation says exactly that, answer it. A note about something else doesn't "
+                "answer it: a dog is not a cat, a sister is not a brother. If nothing says it, you don't know it: "
+                f"say so honestly and ask. {never})")
+    else:
+        note = (f"({user_name} is asking what you remember{about}. You have no notes about it. If {user_name} "
+                "didn't say it earlier in this conversation, you don't know it: say so honestly and ask "
+                f"{user_name} to tell you. {never})")
+    return note_in_language(note, lang)
 
 
 def with_memory(content: str, memory: str) -> str:
@@ -530,7 +549,8 @@ class TurnManager:
             memory = memory_block(turn.memory, self.user_name)
         history = self.history(before=turn)
         if asks_to_recall(turn.text) and not said_earlier(turn.text, history):
-            memory = f"{memory}\n{recall_note(self.user_name, bool(memory))}".strip()
+            note = recall_note(self.user_name, bool(memory), recall_topic(turn.text), turn.lang)
+            memory = f"{memory}\n{note}".strip()
         messages = build_request(self.system_prompt, history, turn.content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)

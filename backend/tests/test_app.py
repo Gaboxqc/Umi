@@ -13,7 +13,7 @@ def client():
 
 def test_health():
     with client() as c:
-        assert c.get("/health").json() == {"status": "ok", "contract": "0.11", "voice": True, "hearing": True,
+        assert c.get("/health").json() == {"status": "ok", "contract": "0.12", "voice": True, "hearing": True,
                                           "memory": False}
 
 
@@ -25,7 +25,7 @@ def test_ping_pong():
 
 def test_hello_sends_state():
     with client() as c, c.websocket_connect("/ws") as ws:
-        ws.send_json({"type": "hello", "client": "main", "contract": "0.11"})
+        ws.send_json({"type": "hello", "client": "main", "contract": "0.12"})
         assert ws.receive_json() == {"type": "state", "state": "idle", "emotion": "neutral"}
 
 

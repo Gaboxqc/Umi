@@ -72,6 +72,11 @@ def test_mute_mic():
     ("pon el volumen al 30%", Command("volume", amount="30")),
     ("Set the volume to 30, please.", Command("volume", amount="30")),
     ("sube el volumen a 50", Command("volume", amount="50")),
+    ("Pon el volumen a treinta.", Command("volume", amount="30")),           # T8: Whisper writes words
+    ("Set the volume to thirty.", Command("volume", amount="30")),
+    ("el volumen al cien", Command("volume", amount="100")),
+    ("Umi, mute my microphone for half an hour.", Command("mute_mic", seconds=1800)),
+    ("Umi, silenci el micro por media hora", Command("mute_mic", seconds=1800)),   # T8: as Whisper heard it
     ("Can you turn up the volume?", Command("volume", amount="up")),
     ("Turn the volume down", Command("volume", amount="down")),
     ("Umi, mute my mic for 20 minutes", Command("mute_mic", seconds=1200)),
@@ -91,7 +96,7 @@ def test_sound_commands(text, command):
 
 @pytest.mark.parametrize("text", [
     "¿por qué bajaste el volumen?", "el volumen está muy alto", "no silencies mi micro", "¿por qué silenciaste mi micro?",
-    "my mic is broken", "This song is so loud", "volumen 300", "I muted my mic yesterday",
+    "my mic is broken", "This song is so loud", "volumen 300", "I muted my mic yesterday", "volumen a un lado",
 ])
 def test_not_sound_commands(text):
     assert read(text, nothing) is None
@@ -100,7 +105,7 @@ def test_not_sound_commands(text):
 @pytest.mark.parametrize("text, bare, seconds", [
     ("15 min", False, 900), ("veinte minutos", False, 1200), ("media hora", False, 1800),
     ("un cuarto de hora", False, 900), ("1 hora y 30 minutos", False, 5400), ("una hora y media", False, 5400),
-    ("2 hours", False, 7200), ("90 segundos", False, 90), ("15", False, 0), ("15", True, 900),
+    ("2 hours", False, 7200), ("for half an hour", False, 1800), ("an hour and a half", False, 5400), ("90 segundos", False, 90), ("15", False, 0), ("15", True, 900),
     ("quince", True, 900), ("15 minutos, porfa", True, 900), ("no sé", True, 0), ("mañana", True, 0),
 ])
 def test_duration(text, bare, seconds):

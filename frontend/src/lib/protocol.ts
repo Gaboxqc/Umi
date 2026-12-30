@@ -1,6 +1,6 @@
-// Messages of docs/CONTRACTS.md section 3 (contract v0.11). Keep in step with the contract.
+// Messages of docs/CONTRACTS.md section 3 (contract v0.12). Keep in step with the contract.
 
-export const CONTRACT = "0.11";
+export const CONTRACT = "0.12";
 export const MIC_RATE = 16000;            // mic frames: PCM16 mono 16 kHz
 export const FRAME_SAMPLES = 320;         // 20 ms = 640 bytes
 
