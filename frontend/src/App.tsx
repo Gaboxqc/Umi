@@ -44,7 +44,6 @@ export default function App() {
   const [level, setLevel] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [spike, setSpike] = useState<string | null>(null);
   const [memOpen, setMemOpen] = useState(false);
   const [memories, setMemories] = useState<MemoryItem[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -376,24 +375,6 @@ export default function App() {
     setDraft("");
   }
 
-  // B6 spike: does the webview keep capturing while the window is hidden?
-  async function hiddenSpike() {
-    if (!mic.on) {
-      setSpike("Turn the mic on first.");
-      return;
-    }
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    const win = getCurrentWindow();
-    const before = mic.frames;
-    setSpike("Hidden for 10 s…");
-    await win.hide();
-    await new Promise((r) => setTimeout(r, 10000));
-    const sent = mic.frames - before;
-    await win.show();
-    await win.setFocus();
-    setSpike(`While hidden for 10 s the mic sent ${sent} frames (500 expected).`);
-  }
-
   const paused = run?.state === "paused";
   const dot = conn === "open" ? "bg-emerald-400" : conn === "connecting" ? "bg-amber-400" : "bg-rose-500";
 
@@ -500,7 +481,6 @@ export default function App() {
           </div>
         ) : null}
         {toast ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm text-slate-300 shadow">{toast}</div> : null}
-        {spike ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm shadow">{spike}</div> : null}
       </div>
       </div>
       <footer className="flex flex-wrap items-center gap-2 border-t border-slate-800 px-3 py-2">
@@ -530,11 +510,6 @@ export default function App() {
           />
         </form>
         <button onClick={stop} className="rounded-full bg-rose-600 px-4 py-2 font-medium">Stop</button>
-        {IN_TAURI ? (
-          <button onClick={hiddenSpike} className="rounded-full bg-slate-700 px-3 py-2 text-sm" title="B6 spike">
-            Hide 10 s
-          </button>
-        ) : null}
       </footer>
     </div>
   );
