@@ -3,4 +3,4 @@
 # uninstaller itself.
 $umiHome = (Split-Path $PSScriptRoot -Parent).TrimEnd("\") + "\"
 Get-Process | Where-Object { $_.Name -notlike "uninstall*" -and $_.Path -and $_.Path.StartsWith($umiHome, [StringComparison]::OrdinalIgnoreCase) } |
-  Stop-Process -Force -ErrorAction SilentlyContinue
+  Stop-Process -Force -PassThru -ErrorAction SilentlyContinue | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue

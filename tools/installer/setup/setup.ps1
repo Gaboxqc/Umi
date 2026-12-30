@@ -70,7 +70,7 @@ try {
   $pins = Get-Content -LiteralPath (Join-Path $SetupDir "downloads.json") -Raw | ConvertFrom-Json
 
   Say "Hi! This gets Umi ready on this PC. It happens once." "White"
-  Say "It downloads about 13 GB, so it can take from 20 minutes to a few hours, depending on your internet."
+  Say "It downloads about 14 GB, so it can take from 20 minutes to a few hours, depending on your internet."
   Say "You can close this window and open Umi later: it goes on from where it stopped."
 
   Step "1 of 6: checking this PC"
@@ -157,7 +157,7 @@ try {
   if (-not (Test-Path -LiteralPath $Python)) { Run "Making her Python folder" $basePython @("-m", "venv", $Venv) }
   Say "  ready"
 
-  Step "4 of 6: her libraries (about 5 GB)"
+  Step "4 of 6: her libraries (about 4 GB)"
   $lock = Join-Path $UmiHome "backend\requirements-lock.txt"
   $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
   $lockDone = Join-Path $Venv "umi-lock.txt"
@@ -168,7 +168,7 @@ try {
   }
   Say "  ready"
 
-  Step "5 of 6: her brain, voice, hearing and memory (about 8 GB)"
+  Step "5 of 6: her brain, voice, hearing and memory (about 10 GB)"
   $llama = Join-Path $UmiHome "tools\llama.cpp"
   $llamaDone = Join-Path $llama "umi-build.txt"
   if (-not ((Test-Path -LiteralPath $llamaDone) -and ((Get-Content -LiteralPath $llamaDone -Raw).Trim() -eq $pins.llama_cpp.build))) {

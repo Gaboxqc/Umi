@@ -194,7 +194,7 @@ cd src-tauri; cargo test --lib; cd ..   # the shell's tests (click-through boxes
 npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # her window only, for this PC (it runs the core from this repo)
 cd ..
-# The installer for another PC (its first start downloads ~13 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+# The installer for another PC (its first start downloads ~14 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
 powershell -ExecutionPolicy Bypass -File tools\installer\build.ps1
 # When the libraries or downloads change: bump tools\installer\setup\version.txt, so installed copies run the setup again.
 ```
