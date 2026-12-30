@@ -1,6 +1,6 @@
 # Umi requirements: Stage E ("she lives on your desktop")
 
-Status: **draft, waiting for Gabox's approval** (2026-12-29). Replaces the draft in `docs/STAGE_E_TASKS.md`,
+Status: approved by Gabox on 2026-12-29 (PR 23); the 5 questions answered the same day (recommended answers). Replaces the draft in `docs/STAGE_E_TASKS.md`,
 which was written before the app-control version and is kept only as history. Formats stay in
 `docs/CONTRACTS.md`; decisions go in `docs/DECISIONS.md`. Design and tasks come after this file is approved.
 
@@ -93,7 +93,7 @@ Every check runs on the PC with the real models unless it says "test" (pytest or
 - Proactive chatter beyond what she does today.
 - Multiple monitors beyond remembering which one she was on.
 
-## Questions for Gabox (answer before the design)
+## Questions for Gabox (answered 2026-12-29: the recommended answer to each, and 30 minutes for 3)
 
 1. **Layout:** her alone on the desktop with the chat as a second small window that opens next to her
    (recommended), or one window that switches between "just her" and "chat"?
