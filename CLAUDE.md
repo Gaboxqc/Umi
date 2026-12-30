@@ -71,7 +71,8 @@ tools/pc/                PC checks for app control (open_check: find and open St
                          close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
                          games_check: game folders and the running game; spoken_commands_check: every command said
                          in her voice, heard by Whisper and read by the core, nothing run)
-tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core)
+tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core; wake_check: his "Umi"
+                         and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -163,6 +164,11 @@ python tools\pc\spoken_commands_check.py
 # Stage E S0: sleep and wake with the running core ("a dormir", typing wakes her; --clip: a recording of "Umi")
 python tools\stage_e\sleep_check.py
 python tools\stage_e\sleep_check.py --clip "$HOME\Documents\Sound recordings\umi.m4a"
+# S7: his "Umi" 20 times (10 Spanish, 10 English) and 10 sentences without it; then an hour asleep in the app
+python tools\stage_e\wake_check.py --names umi20.m4a --others frases.m4a
+python tools\stage_e\wake_check.py --log "2026-12-30 14:00" --minutes 60
+# S8: with the app and umi-run running; leave her alone, then talk to her
+python tools\stage_e\cost_check.py --minutes 5
 
 # Tests
 python -m pytest backend\tests -q

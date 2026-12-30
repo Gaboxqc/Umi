@@ -89,14 +89,16 @@ Built (3d04485, tauri-plugin-autostart 2.7.0). PC 2026-12-30: the tray item show
 ## S7. Wake check
 
 - [ ] `tools/stage_e/wake_check.py`: his recording of "Umi" 10 times per language plus 10 sentences without it;
-      `--listen 60`: an hour of the room, counting wakes.
+      `--log`: the wakes the core logged in an hour he leaves her asleep in the app (the real mic path, so no
+      second mic reader).
 
 **Done when (PC check):** 9 of 10 or better per language (S2), at most 2 false wakes in the hour (S3), wake
 in 1.5 s or less (S4). Mishearings found go into the wake list.
 
 ## S8. Cost and speed
 
-- [ ] VRAM, app RAM, idle CPU, frame rate while she speaks, voice-to-voice, all on the desktop (R1-R3).
+- [ ] VRAM, app RAM, idle CPU, frame rate while she speaks, voice-to-voice, all on the desktop (R1-R3):
+      `tools/stage_e/cost_check.py`.
 
 **Done when:** the numbers are in `docs/DECISIONS.md` and within budget.
 
