@@ -38,6 +38,7 @@ sys.path.insert(0, str(REPO / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from hearing_check import read_wav, speech_span  # noqa: E402
+from umi import CONTRACT_VERSION  # noqa: E402
 from umi.engines.stt import SAMPLE_RATE, pcm16_to_float  # noqa: E402
 from umi.engines.vad import FRAME_BYTES  # noqa: E402
 
@@ -219,7 +220,7 @@ async def main_async(args) -> int:
         c.buffer_ms = args.buffer_ms
         receiver = asyncio.create_task(c.receive())
         player = asyncio.create_task(c.player())
-        await c.send(type="hello", client="main", contract="0.11")
+        await c.send(type="hello", client="main", contract=CONTRACT_VERSION)
         await c.send(type="mic.set", on=True)
         for n, wav in enumerate(args.wavs):
             print(f"\n> {Path(wav).name}")

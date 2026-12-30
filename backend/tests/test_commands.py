@@ -138,3 +138,24 @@ def test_the_note_names_the_reply_language():
     assert 'now. Say so in a few words. Reply in English.)' in first_user(c)
     c, _ = say('[happy]"¡Abriendo Steam!"', "Umi, abre Steam", desktop=FakeDesktop())
     assert 'now. Say so in a few words. Reply in Spanish.)' in first_user(c)
+
+
+@pytest.mark.parametrize("text", ["Umi, a dormir.", "Vete a dormir", "Duérmete ya", "Go to sleep, Umi.",
+                                  "Okay Umi, go to sleep now please", "Umi, time to sleep"])
+def test_go_to_sleep(text):
+    assert read(text, lambda name: False) == Command("sleep")
+
+
+@pytest.mark.parametrize("text", ["Ya me voy a dormir.", "I need to go to sleep early today",
+                                  "No pude dormir anoche", "My dog won't go to sleep"])
+def test_talking_about_sleep_is_not_a_command(text):
+    assert read(text, lambda name: False) is None
+
+
+def test_wake_words():
+    from umi.wake import heard_name, said_more
+    assert heard_name("Umi.") == "umi" and heard_name("¿UMI?") == "umi" and heard_name("Hola, Humi") == "humi"
+    assert heard_name("U mi, despierta") == "u mi"
+    assert heard_name("You me") is None and heard_name("Mi mamá") is None and heard_name("") is None
+    assert not said_more("Hola Umi") and not said_more("Umi, despierta")
+    assert said_more("Umi, ¿qué hora es?") and said_more("Umi open Steam please")

@@ -5,6 +5,7 @@
     read("Steam está lentísimo hoy.", known)   # None: no command, she just talks
     read("sube el volumen", known)           # Command("volume", amount="up")       (T5)
     read("mute my mic for 20 minutes", known)  # Command("mute_mic", seconds=1200)  (T5)
+    read("Umi, a dormir", known)             # Command("sleep")                     (Stage E, S0)
 
 The session runs the command at once (or holds it for a yes) and adds a bracketed note to the user's message,
 so her reply says what really happened. Her own ``#tool:`` lines stay as a backup for phrasings this misses.
@@ -24,7 +25,7 @@ from typing import Callable
 @dataclass(frozen=True)
 class Command:
     action: str                 # open | switch | close | minimize_all | close_all | shutdown | volume | mute_mic
-                                # | unmute_mic
+                                # | unmute_mic | sleep
     app: str = ""               # open / switch / close: the app as the user named it
     known: bool = True          # False: a clear open/close of a name that isn't in the Start menu
     amount: str = ""            # volume: "up", "down" or a level "0".."100"
@@ -84,7 +85,26 @@ _VOLUME_BEFORE = {"pon", "ponme", "ponle", "set", "put", "change", "cambia", "ca
 def read(text: str, known: Callable[[str], bool]) -> Command | None:
     """The PC command in the user's words, or None."""
     plain = _plain(text)
-    return _sound(plain) or _apps(plain, text, known)
+    return _sleep(plain) or _sound(plain) or _apps(plain, text, known)
+
+
+# Stage E (S0): "Umi, a dormir" / "go to sleep" puts her to sleep. Only at a clause start, so "ya me voy a dormir"
+# (the user going to bed) is not a command for her.
+_SLEEP = re.compile(r"\b(?:(?:vete\s+|ve\s+|anda\s+|ir\s+|hora\s+de\s+)?a\s+dormir|duermete|dormite|a\s+mimir"
+                    r"|(?:go|time)\s+to\s+sleep|go\s+sleep|sleep\s+now)\b")
+
+
+_SLEEP_AROUND = {"umi", "oye", "hey", "ok", "okay", "bueno", "ya", "ahora", "now", "please", "porfa", "por", "favor",
+                 "and", "y", "can", "could", "you", "puedes", "podrias", "just", "mejor", "pls", "plis"}
+
+
+def _sleep(plain: str) -> Command | None:
+    """Only her name, "ya", "please"... around it in its clause: "I need to go to sleep early" is about the user."""
+    for match in _SLEEP.finditer(plain):
+        after = _CLAUSE.split(plain[match.end():])[0].split()
+        if _at_clause_start(plain, match.start(), _SLEEP_AROUND) and all(w in _SLEEP_AROUND for w in after):
+            return Command("sleep")
+    return None
 
 
 def _at_clause_start(plain: str, start: int, allowed: set[str] = _BEFORE) -> bool:

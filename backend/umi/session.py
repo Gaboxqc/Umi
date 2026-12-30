@@ -51,6 +51,7 @@ from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_cl
                        parse_timer, parse_tool, sound_note, timer_note)
 from umi.reply_parser import DEFAULT_EMOTION, Segment
 from umi.settings import Settings
+from umi.wake import heard_name, said_more
 from umi.turns import (CANCELLED, DONE, ENDED, ERROR, GENERATING, INTERRUPTED, QUEUED, Turn, TurnManager,
                        asks_to_recall)
 
@@ -58,6 +59,7 @@ log = logging.getLogger("umi.session")
 
 Send = Callable[[dict], Awaitable[None]]
 MODES = ("normal", "gaming", "sleep")
+SLEEP_NOTE = "(Done: you're going to sleep now. Say good night in a few words.)"
 
 
 @dataclass
@@ -134,6 +136,12 @@ class VoiceSession:
         self._answered: dict[str, str] = {}     # turn_id → the action its yes ran (her reply can't ask again)
         self._muted: asyncio.Task | None = None     # T5: the mic is muted; this task unmutes it when time is up
         self._sleep = asyncio.sleep                 # the mute timer's clock (tests use a fake one)
+        # Stage E (S0): asleep she only listens for her name; quiet for sleep.after_min, she falls asleep
+        self._clock: Callable[[], float] = time.monotonic   # the quiet clock (tests use a fake one)
+        self._active_at = self._clock()
+        self._quiet_task: asyncio.Task | None = None   # not in _tasks: it runs as long as the session does
+        self._quiet_wait = asyncio.sleep        # the quiet watcher's own wait (tests use a fake one)
+        self._ignored = 0                       # sounds heard while asleep that weren't her name
         self._handlers = {
             "hello": self._on_hello, "ping": self._on_ping, "mic.set": self._on_mic_set,
             "user.text": self._on_user_text, "playback.started": self._on_playback_started,
@@ -166,6 +174,9 @@ class VoiceSession:
             await self._error("memory_unavailable", self.engines.memory_problem)
         self._state = None
         await self._set_state("sleeping" if self.mode == "sleep" else "idle")
+        if self._quiet_task is None and self.settings.sleep.after_min > 0:
+            self._quiet_task = asyncio.create_task(self._fall_asleep_when_quiet(), name="quiet")
+            self._quiet_task.add_done_callback(_log_failure)
 
     async def _on_ping(self, msg: dict) -> None:
         await self._send({"type": "pong"})
@@ -191,6 +202,9 @@ class VoiceSession:
         self._spawn(self._typed(text, turn_id or str(uuid.uuid4())))
 
     async def _typed(self, text: str, turn_id: str) -> None:
+        self._active_at = self._clock()
+        if self.mode == "sleep":                # S0: typing to her wakes her
+            await self._wake("typed")
         if self._muted is not None:             # A9: typing to her turns the mic back on
             await self._unmute("typed")
         await self.turns.user_text(text, turn_id, note=await self._before_reply(text, turn_id))
@@ -238,20 +252,99 @@ class VoiceSession:
         mode = _field(msg, "mode", str)
         if mode not in MODES:
             raise _BadMessage(f"mode must be one of {', '.join(MODES)}")
-        self.mode = mode
         if mode == "sleep":
-            await self._on_mic_set({"on": False})
-            await self._set_state("sleeping")
-        elif self._state and self._state[0] == "sleeping":
-            await self._set_state("idle")
+            await self._go_to_sleep("app")
+        elif self.mode == "sleep":
+            await self._wake("app", mode)
+        else:
+            self.mode = mode                    # "gaming" acts like "normal" (v0.13): the T7 pause covers games
+
+    # ------------------------------------------------------------------ sleep and wake (Stage E, S0)
+
+    async def _go_to_sleep(self, why: str) -> None:
+        """Asleep (v0.13): the mic stays on, but she only listens for her name; nothing she half-heard goes on."""
+        if self.mode == "sleep":
+            return
+        self.mode = "sleep"
+        if self.vad is not None:
+            self.vad.reset()
+        self._version += 1
+        self._utt, self._carry, self._committed = None, "", None
+        self._ignored = 0
+        log.info("asleep (%s)", why)
+        await self._send({"type": "mode.changed", "mode": "sleep", "reason": why})
+        await self._set_state("sleeping")
+
+    async def _wake(self, why: str, mode: str = "normal") -> None:
+        if self.mode != "sleep":
+            return
+        self.mode = mode
+        self._active_at = self._clock()
+        if self.vad is not None:
+            self.vad.reset()
+        log.info("awake (%s; %d other sounds ignored while asleep)", why, self._ignored)
+        await self._send({"type": "mode.changed", "mode": "normal", "reason": why})
+        self._state = None
+        await self._set_state("idle")
+
+    async def _fall_asleep_when_quiet(self, check_s: float = 30.0) -> None:
+        """No user turn for sleep.after_min, nothing playing, nothing waiting: she falls asleep (v0.13)."""
+        after_s = self.settings.sleep.after_min * 60
+        while not self._closed:
+            await self._quiet_wait(min(check_s, after_s))
+            if self.mode == "sleep" or self._clock() - self._active_at < after_s:
+                continue
+            if self._idle() and self._pending is None and self._muted is None and self._shutdown_until is None:
+                await self._go_to_sleep("quiet")
+
+    async def _sleep_after_reply(self, turn_id: str, wait_s: float = 60.0) -> None:
+        """"A dormir": her short good-night plays first, then she sleeps."""
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline and not self._closed:
+            await asyncio.sleep(0.25)
+            turn = self.turns.find(turn_id)
+            if turn is not None and turn.status in ENDED and self._idle():
+                break
+        if not self._closed:
+            await self._go_to_sleep("asked")
+
+    async def _on_vad_asleep(self, event: VadEvent) -> None:
+        """Asleep: a short sound goes to Whisper to hear whether it's her name; anything longer is dropped unheard."""
+        if event.kind != SPEECH_END:
+            return
+        if event.audio_ms > self.settings.sleep.wake_max_s * 1000:
+            self._ignored += 1
+            return
+        self._queue_stt(self._wake_check(event.audio, self._version))
+
+    async def _wake_check(self, audio: bytes, version: int) -> None:
+        heard = await self._transcribe(audio)
+        if self.mode != "sleep" or version != self._version:
+            return
+        name = heard_name(heard.text) if heard is not None else None
+        if heard is None or name is None:
+            self._ignored += 1
+            return
+        await self._wake(f"name, heard {name!r}")
+        if said_more(heard.text):             # "Umi, ¿qué hora es?": answered as a normal turn
+            turn_id = str(uuid.uuid4())
+            lang = heard.lang if heard.lang in ("es", "en") else (self.turns.languages.last or "?")
+            await self._send({"type": "transcript.final", "turn_id": turn_id, "text": heard.text, "lang": lang})
+            note = await self._before_reply(heard.text, turn_id)
+            turn = await self.turns.voice_turn(heard.text, heard.lang, turn_id=turn_id, note=note)
+            self._committed = _Committed(turn, heard.text)
 
     # ------------------------------------------------------------------ microphone
 
     async def handle_audio(self, frame: bytes) -> None:
-        if not self.mic_on or self.vad is None or self.mode == "sleep":
+        if not self.mic_on or self.vad is None:
             return
         event = self.vad.process(frame)
-        if event is not None:
+        if event is None:
+            return
+        if self.mode == "sleep":
+            await self._on_vad_asleep(event)
+        else:
             await self._on_vad(event)
 
     async def _on_vad(self, event: VadEvent) -> None:
@@ -331,6 +424,7 @@ class VoiceSession:
         else:
             turn_id = str(uuid.uuid4())
         self._mark(turn_id, "final")
+        self._active_at = self._clock()
         await self._send({"type": "transcript.final", "turn_id": turn_id, "text": text, "lang": lang})
         if alive and spec is not None and spec.protected and turn_id == spec.turn_id:
             turn = spec
@@ -582,11 +676,14 @@ class VoiceSession:
         """A PC command in the user's own words (Gabox's choice, 2026-12-19): run it now, or hold it for a yes,
         and return what she is told. None when the words hold no command."""
         pc = self.engines.pc
-        if pc is None and self.engines.audio is None:
-            return None
         command = await asyncio.to_thread(read_command, text, pc.known if pc is not None else _no_app)
         if command is None:
             return None
+        if command.action == "sleep":           # Stage E (S0): she says good night, then sleeps
+            self._answered[turn_id] = "sleep"
+            log.info("sleep · words %r (read by the core)", text)
+            self._spawn(self._sleep_after_reply(turn_id))
+            return SLEEP_NOTE
         if command.action in ("volume", "mute_mic", "unmute_mic"):
             if self.engines.audio is None:
                 return None
@@ -784,6 +881,7 @@ class VoiceSession:
             self._timers.pop(timer_id, None)
             log.info("timer %r went off", label)
             await self._send({"type": "timer.fired", "id": timer_id, "label": label})
+            await self._wake("timer")           # a timer still rings while she sleeps (v0.13)
             await self._say_proactively(timer_note(label, self.settings.user_name))
         except asyncio.CancelledError:
             self._timers.pop(timer_id, None)
@@ -946,6 +1044,9 @@ class VoiceSession:
         if self._muted is not None:             # never leave the mic muted when the app goes away
             await self._unmute("the app disconnected", tell_app=False)
         self._closed = True
+        if self._quiet_task is not None:
+            self._quiet_task.cancel()
+            await asyncio.gather(self._quiet_task, return_exceptions=True)
         for task, _, _ in list(self._timers.values()):
             task.cancel()
         self._version += 1
