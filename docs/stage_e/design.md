@@ -1,6 +1,6 @@
 # Umi design: Stage E ("she lives on your desktop")
 
-Status: **draft, waiting for Gabox's approval** (2026-12-29). Implements `docs/stage_e/requirements.md`
+Status: approved by Gabox on 2026-12-29 ("Ok", with `tauri-plugin-autostart`). Implements `docs/stage_e/requirements.md`
 (D = desktop, T = tray, S = sleep and wake, W = start with Windows, R = still true). It assumes the recommended
 answers to the requirements' 5 questions; if he picks otherwise, the sections marked with that question change.
 Message changes land in `docs/CONTRACTS.md` (v0.13) with the code that uses them.
