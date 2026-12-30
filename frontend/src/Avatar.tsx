@@ -20,13 +20,14 @@ export function Avatar(props: {
   analyser: AnalyserNode;
   emotion: Emotion;                    // the fallback face shows the core's latest emotion
   handle: React.MutableRefObject<AvatarHandle>;
+  onCredit?: (credit: string | null) => void;   // the credit line of the model that loaded
 }) {
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [fps, setFps] = useState<{ now: number; speaking: number | null } | null>(null);
-  const { httpBase, analyser, handle } = props;
+  const { httpBase, analyser, handle, onCredit } = props;
 
   // D5: frames per second, now and the lowest second while she spoke (shown in `npm run tauri dev` only).
   useEffect(() => {
@@ -56,7 +57,7 @@ export function Avatar(props: {
             reply = await fetch(`${httpBase}/avatar`);
           } catch (err) {
             if (cancelled) return;
-            if (tries >= 100) throw err;                 // about 5 minutes
+            if (tries >= 400) throw err;                 // about 20 minutes: a slow disk takes 4 or more
             await new Promise((r) => setTimeout(r, 3000));
             if (cancelled) return;
           }
@@ -69,6 +70,7 @@ export function Avatar(props: {
         stage.listenTo(analyser);
         director = new AvatarDirector(stage, info.banks);
         handle.current = { director, stage };
+        onCredit?.(info.config.credit ?? null);
         setProblem(null);
       } catch (err) {
         if (!cancelled) setProblem((err as Error).message || String(err));
@@ -82,7 +84,7 @@ export function Avatar(props: {
       stage?.destroy();
       handle.current = { director: null, stage: null };
     };
-  }, [httpBase, analyser, handle]);
+  }, [httpBase, analyser, handle, onCredit]);
 
   return (
     <div ref={area} className="relative h-full w-full overflow-hidden" title={problem ?? undefined}>

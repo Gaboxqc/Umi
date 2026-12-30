@@ -143,6 +143,17 @@ def asks_to_recall(text: str) -> bool:
     return _RECALL.search(text or "") is not None
 
 
+# Rule 8 (v0.14): "what's my name?" reads like a recall question, but the answer is in the system prompt.
+_OWN_NAME = re.compile(r"\bmy (?:own )?name\b|\bwho am i\b|\bc[oó]mo me llamo\b|\bmi (?:propio )?nombre\b"
+                       r"|\bqui[eé]n soy\b", re.IGNORECASE)
+
+
+def asks_own_name(text: str) -> bool:
+    """Rule 8: is the user asking for their own name? With the honesty note ("You have no notes about it... say so
+    honestly") she denied knowing it in 12 of 30 tries on the first installed copy, and in 0 of 30 without it."""
+    return _OWN_NAME.search(text or "") is not None
+
+
 # Words of a recall question that say nothing about what is asked ("¿Qué te dije que tenía...?").
 _RECALL_FILLER = frozenset("""acuerdas recuerdas acuerdo recuerdo recordás dije dijiste conté mencioné tenía tenia
 llama llamaba llaman sabes cuál cual remember recall forgot forget tell told said say mention mentioned
@@ -548,7 +559,7 @@ class TurnManager:
                 return
             memory = memory_block(turn.memory, self.user_name)
         history = self.history(before=turn)
-        if asks_to_recall(turn.text) and not said_earlier(turn.text, history):
+        if asks_to_recall(turn.text) and not asks_own_name(turn.text) and not said_earlier(turn.text, history):
             note = recall_note(self.user_name, bool(memory), recall_topic(turn.text), turn.lang)
             memory = f"{memory}\n{note}".strip()
         messages = build_request(self.system_prompt, history, turn.content, turn.lang,

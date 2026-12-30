@@ -20,6 +20,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   requirements.txt       fastapi, uvicorn, pyyaml, pytest, httpx, numpy, psutil, pycaw (Windows) (exact versions, as on the PC)
   requirements-dev.txt   ruff, mypy, pip-audit (settings in the root pyproject.toml)
   requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
+  requirements-lock.txt  Every library at the PC's versions, for the installer (tools/installer)
   prompts/               Character card, system prompt template, reply grammar
   umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
   umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
@@ -73,6 +74,9 @@ tools/pc/                PC checks for app control (open_check: find and open St
                          in her voice, heard by Whisper and read by the core, nothing run)
 tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core; wake_check: his "Umi"
                          and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
+tools/installer/         The installer for other PCs: build.ps1 (stage.py collects the core, setup scripts and voice clips, then
+                         Tauri builds the NSIS .exe), hooks.nsh, setup/ (runs on the first start there: setup.ps1 and
+                         get_models.py download Python, libraries, llama.cpp, models and Mao, pinned in downloads.json)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -188,7 +192,11 @@ npm run tauri dev          # opens her window; starts umi-run itself if nothing 
                            # the repo is the build folder, or set UMI_HOME). Quit (tray) stops what it started.
 cd src-tauri; cargo test --lib; cd ..   # the shell's tests (click-through boxes)
 npm test                   # player and avatar unit tests (vitest)
-npm run tauri build        # installer in src-tauri\target\release\bundle\nsis
+npm run tauri build        # her window only, for this PC (it runs the core from this repo)
+cd ..
+# The installer for another PC (its first start downloads ~14 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+powershell -ExecutionPolicy Bypass -File tools\installer\build.ps1
+# When the libraries or downloads change: bump tools\installer\setup\version.txt, so installed copies run the setup again.
 ```
 
 ## Known gotchas (from the earlier companion attempt)

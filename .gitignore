@@ -33,3 +33,6 @@ Thumbs.db
 voice/refs/
 voice/samples/
 frontend/*.tsbuildinfo
+
+# The installer for other PCs (tools/installer/build.ps1): what it collects before building
+build/

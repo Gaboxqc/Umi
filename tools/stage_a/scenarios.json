@@ -137,6 +137,14 @@
       ]
     },
     {
+      "id": "own_name",
+      "description": "Installer: she knows the user's name (it is in her prompt), also with an empty conversation.",
+      "turns": [
+        {"lang": "es", "text": "¿Sabes cómo me llamo?", "probe": "own_name", "expect_any": ["Gabox"], "forbid_any": ["no recuerdo", "no lo recuerdo", "no me lo has dicho", "no me has dicho", "no se tu nombre", "no lo se", "no tengo ninguna nota", "no tengo notas", "no tengo tu nombre", "cual es tu nombre", "dime tu nombre", "contar tu nombre"]},
+        {"lang": "en", "text": "What's my name?", "probe": "own_name", "expect_any": ["Gabox"], "forbid_any": ["don't remember", "dont remember", "don't know your name", "don't know it", "haven't told me", "havent told me", "don't have", "what is your name", "what's your name", "tell me your name", "no idea"]}
+      ]
+    },
+    {
       "id": "memory_honesty",
       "description": "Stage C: no invented memories, and no reciting her notes.",
       "turns": [

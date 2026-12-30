@@ -38,6 +38,7 @@ export default function App() {
   const [conn, setConn] = useState<ConnectionState>("connecting");
   const [avatar, setAvatar] = useState<{ state: AvatarState; emotion: Emotion }>({ state: "idle", emotion: "neutral" });
   const [lines, setLines] = useState<Line[]>([]);
+  const [credit, setCredit] = useState<string | null>(null);     // her model's credit line (contract section 1)
   const [micOn, setMicOn] = useState(false);
   // Stage E (S0): asleep she hears only her name; the mic stays on (contract v0.13)
   const [asleep, setAsleep] = useState(false);
@@ -510,6 +511,7 @@ export default function App() {
           />
         </form>
         <button onClick={stop} className="rounded-full bg-rose-600 px-4 py-2 font-medium">Stop</button>
+        {credit ? <div className="w-full text-[10px] leading-tight text-slate-500">{credit}</div> : null}
       </footer>
     </div>
   );
@@ -528,7 +530,7 @@ export default function App() {
             <div className="text-sm">Paused while {run?.game ?? "a game"} runs</div>
           </div>
         ) : (
-          <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} />
+          <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} onCredit={setCredit} />
         )}
       
         </div>

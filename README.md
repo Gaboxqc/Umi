@@ -5,7 +5,8 @@ remembers what you tell her, shows her feelings on a Live2D face, and (soon) liv
 Every model runs on your own GPU: no cloud APIs, no API keys, no telemetry.
 
 > Personal project, built for one PC (NVIDIA 12 GB VRAM, 16 GB RAM, Windows 11). It works end to end,
-> but it is not packaged for other machines yet.
+> and there is a test installer for other PCs with an NVIDIA card of 12 GB or more
+> ([releases](https://github.com/Gaboxqc/Umi/releases)).
 
 ## What she can do
 
@@ -65,6 +66,10 @@ See [`docs/tasks.md`](docs/tasks.md) for the current work ([requirements](docs/r
 [`docs/DECISIONS.md`](docs/DECISIONS.md) for how each stage went.
 
 ## Running it
+
+To try her on another PC, use the installer from [releases](https://github.com/Gaboxqc/Umi/releases): it needs Windows 11, an
+NVIDIA card with 12 GB, 30 GB free, and downloads about 14 GB on the first start. The rest of this section is for
+developers.
 
 You need Windows 11, an NVIDIA GPU with 12 GB of VRAM, Python 3.12 (not 3.13), Node.js LTS, Rust with the
 MSVC build tools, and a CUDA build of llama.cpp in `tools\llama.cpp\`. Models are downloaded into
