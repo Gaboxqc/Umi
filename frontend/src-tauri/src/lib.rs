@@ -3,7 +3,7 @@
 // over the boxes the page sends (her figure, the bubble, the hover buttons, the chat). A 50 ms timer compares the
 // cursor with them, so the window starts taking clicks again as soon as the cursor is over her.
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -75,16 +75,59 @@ fn watch_cursor(window: WebviewWindow, boxes: Arc<Mutex<Vec<HitBox>>>) {
 // Stage E (S5, design E6): the app starts umi-run when nothing answers on its status port, and stops it on Quit
 // only if it started it. umi-run's job object then stops the core and llama-server. A fixed command and folder:
 // <repo>\backend\.venv\Scripts\pythonw.exe -m umi.run, in <repo>\backend. The repo is where the app was built
-// from (Umi runs on one PC), or UMI_HOME.
+// from, or UMI_HOME. In a copy made by the installer for other PCs (tools/installer) it is the folder of umi.exe.
 #[derive(Default)]
 struct UmiRun(Mutex<Option<Child>>);
 
 const STATUS_PORT: u16 = 8766;
 
+/// The install folder, when this copy came from the installer: it has setup\setup.ps1 next to umi.exe.
+fn installed_home() -> Option<PathBuf> {
+  if cfg!(debug_assertions) {
+    return None; // tauri dev runs from target\debug
+  }
+  let home = std::env::current_exe().ok()?.parent()?.to_path_buf();
+  home.join("setup").join("setup.ps1").is_file().then_some(home)
+}
+
 fn repo_dir() -> PathBuf {
   std::env::var_os("UMI_HOME")
     .map(PathBuf::from)
+    .or_else(installed_home)
     .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
+}
+
+/// The setup finished for this version: done.txt is a copy of version.txt that setup.ps1 leaves at the end.
+fn setup_done(home: &Path) -> bool {
+  let read = |name: &str| std::fs::read_to_string(home.join("setup").join(name)).ok();
+  match (read("version.txt"), read("done.txt")) {
+    (Some(version), Some(done)) => version.trim() == done.trim(),
+    _ => false,
+  }
+}
+
+/// First start of an installed copy: open the setup in its own console window (a fixed command) and leave. The setup
+/// starts the app again when it is done.
+fn needs_setup() -> bool {
+  let Some(home) = installed_home() else { return false };
+  if std::env::var_os("UMI_HOME").is_some() || setup_done(&home) {
+    return false;
+  }
+  let mut command = Command::new("powershell.exe");
+  command
+    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+    .arg(home.join("setup").join("setup.ps1"))
+    .current_dir(&home);
+  #[cfg(windows)]
+  {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    command.creation_flags(CREATE_NEW_CONSOLE);
+  }
+  if let Err(err) = command.spawn() {
+    log::error!("couldn't open the setup: {err}");
+  }
+  true
 }
 
 fn umi_run_answers() -> bool {
@@ -105,6 +148,11 @@ fn start_umi_run(app: &AppHandle) {
   };
   let mut command = Command::new(&python);
   command.args(["-m", "umi.run"]).current_dir(&backend);
+  if installed_home().is_some() {
+    // The setup already downloaded every model: from here on nothing asks the internet for anything.
+    command.env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1");
+    command.env("HF_HOME", repo_dir().join("models").join("hf")).env("PYTHONNOUSERSITE", "1");
+  }
   #[cfg(windows)]
   {
     use std::os::windows::process::CommandExt;
@@ -205,6 +253,9 @@ fn toggle_window(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  if needs_setup() {
+    return;
+  }
   tauri::Builder::default()
     .manage(HitBoxes::default())
     .manage(UmiRun::default())
@@ -253,5 +304,19 @@ mod tests {
     assert!(!inside(&[her], 10.0, 100.0));
     assert!(!inside(&[her], 100.0, 470.0));
     assert!(inside(&[], 0.0, 0.0)); // no boxes yet: the whole window takes clicks
+  }
+
+  #[test]
+  fn the_setup_runs_until_it_is_done_for_this_version() {
+    let home = std::env::temp_dir().join(format!("umi-setup-test-{}", std::process::id()));
+    let setup = home.join("setup");
+    std::fs::create_dir_all(&setup).unwrap();
+    std::fs::write(setup.join("version.txt"), "2\n").unwrap();
+    assert!(!setup_done(&home)); // never ran
+    std::fs::write(setup.join("done.txt"), "1\r\n").unwrap();
+    assert!(!setup_done(&home)); // ran for an older version
+    std::fs::write(setup.join("done.txt"), "2\r\n").unwrap();
+    assert!(setup_done(&home));
+    std::fs::remove_dir_all(&home).unwrap();
   }
 }

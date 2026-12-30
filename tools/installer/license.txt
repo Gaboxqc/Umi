@@ -1,0 +1,20 @@
+UMI: TEST VERSION
+
+Umi is an offline AI companion for one Windows PC. Everything she hears, says and remembers stays on that PC.
+This is a test version: things can fail, and it comes with no warranty of any kind.
+
+1. Umi's own code is under the MIT License, Copyright (c) 2026 Gabriel Mayorga. The full text is in the file LICENSE
+   in the install folder.
+
+2. This program contains Live2D Cubism Core, (c) Live2D Inc., used to draw her face. By installing Umi you accept the
+   Live2D Proprietary Software License Agreement for that part:
+   https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html
+   You may not copy it out of Umi, change it or take it apart.
+
+3. On the first start, Umi downloads other free software and AI models from their own pages (Python, PyTorch, NVIDIA
+   CUDA libraries, llama.cpp, Qwen3.5, Qwen3-TTS, Whisper, a MiniLM model). Each keeps its own license. They are listed
+   in THIRD_PARTY_NOTICES.md in the install folder.
+
+4. Umi's voice was made by an AI model. It isn't a recording of a real person.
+
+5. Umi is an AI, not a person. She can be wrong. Don't rely on her for medical, legal or safety advice.

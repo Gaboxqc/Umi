@@ -1,0 +1,227 @@
+{
+ "config": {
+  "display_name": "Mao",
+  "mouth_open_param": "ParamA",
+  "credit": "Example face: Mao. This content uses sample data owned and copyrighted by Live2D Inc."
+ },
+ "banks": {
+  "neutral": {
+   "emotes": [
+    {
+     "name": "exp_01",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_02",
+     "likelihood": 100
+    }
+   ]
+  },
+  "happy": {
+   "emotes": [
+    {
+     "name": "exp_02",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_02",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_03",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_04",
+     "likelihood": 100
+    }
+   ]
+  },
+  "excited": {
+   "emotes": [
+    {
+     "name": "exp_04",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_04",
+     "likelihood": 100
+    },
+    {
+     "name": "special_01",
+     "likelihood": 100
+    }
+   ]
+  },
+  "teasing": {
+   "emotes": [
+    {
+     "name": "exp_01",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_03",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_04",
+     "likelihood": 100
+    }
+   ]
+  },
+  "affectionate": {
+   "emotes": [
+    {
+     "name": "exp_06",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_02",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_03",
+     "likelihood": 100
+    }
+   ]
+  },
+  "flustered": {
+   "emotes": [
+    {
+     "name": "exp_06",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_03",
+     "likelihood": 100
+    }
+   ]
+  },
+  "surprised": {
+   "emotes": [
+    {
+     "name": "exp_07",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_04",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_02",
+     "likelihood": 100
+    }
+   ]
+  },
+  "sad": {
+   "emotes": [
+    {
+     "name": "exp_05",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    }
+   ]
+  },
+  "worried": {
+   "emotes": [
+    {
+     "name": "exp_05",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_03",
+     "likelihood": 100
+    }
+   ]
+  },
+  "annoyed": {
+   "emotes": [
+    {
+     "name": "exp_08",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_02",
+     "likelihood": 100
+    },
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    }
+   ]
+  },
+  "__idle__": {
+   "movements": [
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    },
+    {
+     "name": "sample_01",
+     "likelihood": 100
+    }
+   ]
+  },
+  "__listening__": {
+   "movements": [
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    }
+   ]
+  },
+  "__thinking__": {
+   "movements": [
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    }
+   ]
+  },
+  "__sleeping__": {
+   "emotes": [
+    {
+     "name": "exp_03",
+     "likelihood": 100
+    }
+   ],
+   "movements": [
+    {
+     "name": "mtn_01",
+     "likelihood": 100
+    }
+   ]
+  }
+ }
+}
