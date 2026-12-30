@@ -65,6 +65,7 @@ try {
   $env:PYTHONUTF8 = "1"
   $env:PYTHONNOUSERSITE = "1"
   $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
+  $env:PIP_CACHE_DIR = Join-Path $Downloads "pip"     # so an interrupted install doesn't download it all again
   Remove-Item Env:PYTHONHOME, Env:PYTHONPATH -ErrorAction SilentlyContinue
   $pins = Get-Content -LiteralPath (Join-Path $SetupDir "downloads.json") -Raw | ConvertFrom-Json
 
@@ -161,7 +162,7 @@ try {
   $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
   $lockDone = Join-Path $Venv "umi-lock.txt"
   if (-not ((Test-Path -LiteralPath $lockDone) -and ((Get-Content -LiteralPath $lockDone -Raw).Trim() -eq $lockHash))) {
-    Run "Installing her libraries" $Python @("-m", "pip", "install", "--no-deps", "--no-cache-dir", "--retries", "10", "--timeout", "60",
+    Run "Installing her libraries" $Python @("-m", "pip", "install", "--no-deps", "--retries", "10", "--timeout", "60",
       "--extra-index-url", "https://download.pytorch.org/whl/cu128", "-r", $lock)
     Set-Content -LiteralPath $lockDone -Value $lockHash -Encoding ASCII
   }

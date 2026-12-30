@@ -1,9 +1,29 @@
 {
  "_": "What the friend's PC downloads on the first start (setup.ps1 and get_models.py). Pinned: a revision per model, a SHA-256 per file.",
+ "python": {
+  "name": "python.3.12.10.nupkg",
+  "url": "https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg",
+  "sha256": "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8"
+ },
+ "llama_cpp": {
+  "build": "b12843-cuda-13.5",
+  "files": [
+   {
+    "name": "llama-b12843-bin-win-cuda-13.5-x64.zip",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-win-cuda-13.5-x64.zip",
+    "sha256": "9ae93d86884d4defa4a628b2d90954492160775878712cc7bc09a3e5cb959bae"
+   },
+   {
+    "name": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12843/cudart-llama-bin-win-cuda-13.5-x64.zip",
+    "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
+   }
+  ]
+ },
  "huggingface": [
   {
    "repo": "unsloth/Qwen3.5-9B-GGUF",
-   "revision": "TODO",
+   "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
    "files": [
     "Qwen3.5-9B-Q4_K_M.gguf"
    ],
@@ -28,16 +48,33 @@
   },
   {
    "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
-   "revision": "TODO",
-   "files": null,
+   "revision": "5d83992436eae1d760afd27aff78a71d676296fc",
+   "files": [
+    "config.json",
+    "generation_config.json",
+    "merges.txt",
+    "model.safetensors",
+    "preprocessor_config.json",
+    "tokenizer_config.json",
+    "vocab.json",
+    "speech_tokenizer/config.json",
+    "speech_tokenizer/configuration.json",
+    "speech_tokenizer/model.safetensors",
+    "speech_tokenizer/preprocessor_config.json"
+   ],
    "to": "models/tts",
    "needs_voice": true,
    "license": "Apache 2.0"
   },
   {
    "repo": "Systran/faster-whisper-small",
-   "revision": "TODO",
-   "files": null,
+   "revision": "536b0662742c02347bc0e980a01041f333bce120",
+   "files": [
+    "config.json",
+    "model.bin",
+    "tokenizer.json",
+    "vocabulary.txt"
+   ],
    "to": "models/whisper-small",
    "needs_voice": true,
    "license": "MIT"
