@@ -57,7 +57,7 @@ export function Avatar(props: {
             reply = await fetch(`${httpBase}/avatar`);
           } catch (err) {
             if (cancelled) return;
-            if (tries >= 100) throw err;                 // about 5 minutes
+            if (tries >= 400) throw err;                 // about 20 minutes: a slow disk takes 4 or more
             await new Promise((r) => setTimeout(r, 3000));
             if (cancelled) return;
           }

@@ -81,6 +81,13 @@ struct UmiRun(Mutex<Option<Child>>);
 
 const STATUS_PORT: u16 = 8766;
 
+/// Where this was built. Empty in the installer's build (tools/installer/build.ps1): that copy runs from its own
+/// folder, and the program shouldn't name the folders of the PC it was built on.
+const BUILD_DIR: &str = match option_env!("UMI_INSTALLER_BUILD") {
+  Some(_) => "",
+  None => env!("CARGO_MANIFEST_DIR"),
+};
+
 /// The install folder, when this copy came from the installer: it has setup\setup.ps1 next to umi.exe.
 fn installed_home() -> Option<PathBuf> {
   if cfg!(debug_assertions) {
@@ -94,7 +101,7 @@ fn repo_dir() -> PathBuf {
   std::env::var_os("UMI_HOME")
     .map(PathBuf::from)
     .or_else(installed_home)
-    .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
+    .unwrap_or_else(|| PathBuf::from(BUILD_DIR).join("..").join(".."))
 }
 
 /// The setup finished for this version: done.txt is a copy of version.txt that setup.ps1 leaves at the end.

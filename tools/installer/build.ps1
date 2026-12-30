@@ -23,9 +23,14 @@ Set-Location (Join-Path $Repo "frontend")
 npm ci
 if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
 # The compiled program keeps source paths for its error messages: without this they name the PC's user folder.
-$env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=home"
+$env:UMI_INSTALLER_BUILD = "1"
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE\.cargo=cargo" + [char]0x1f + "--remap-path-prefix=$Repo=umi"
 npx tauri build --config ../tools/installer/tauri.installer.conf.json
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
+$bytes = [IO.File]::ReadAllBytes((Join-Path $Repo "frontend\src-tauri\target\release\umi.exe"))
+if ([Text.Encoding]::GetEncoding(28591).GetString($bytes) -match "[A-Za-z]:[\\/]+Users[\\/]") {
+  throw "umi.exe still names a user folder: don't publish this build"
+}
 Get-ChildItem (Join-Path $Repo "frontend\src-tauri\target\release\bundle\nsis\*.exe") | ForEach-Object {
   "{0}  {1:N1} MB  SHA-256 {2}" -f $_.FullName, ($_.Length / 1MB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash
 }

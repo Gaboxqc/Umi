@@ -89,7 +89,8 @@ def write_settings(name: str, voice: bool) -> None:
              f"user_name: {json.dumps(clean_name(name), ensure_ascii=False)}",
              f"voice: {'true' if voice else 'false'}",
              "tts:", "  model: models/tts",
-             "stt:", "  model: models/whisper-small"]
+             "stt:", "  model: models/whisper-small",
+             "run:", "  start_timeout_s: 900      # a slow disk needs minutes to load her"]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

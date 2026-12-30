@@ -10,6 +10,7 @@
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
         "headerImage": "../../tools/installer/header.bmp",
         "sidebarImage": "../../tools/installer/sidebar.bmp",
         "installerHooks": "../../tools/installer/hooks.nsh"

@@ -193,7 +193,7 @@ try {
   Copy-Item -LiteralPath (Join-Path $SetupDir "version.txt") -Destination (Join-Path $SetupDir "done.txt") -Force
 
   Write-Host ""
-  Say "Done! Umi is starting. The first time she needs a minute or two to wake up." "Green"
+  Say "Done! Umi is starting. She needs 1 to 4 minutes to wake up each time: longest on a hard disk, fastest on an SSD." "Green"
   if (-not $NoStart) { Start-Process -FilePath (Join-Path $UmiHome "umi.exe") -WorkingDirectory $UmiHome }
   if (-not $Unattended) { Start-Sleep -Seconds 8 }
 } catch {
