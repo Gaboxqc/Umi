@@ -30,6 +30,9 @@ def known(name: str) -> bool:
     ("Close all windows, please.", Command("close_all")),
     ("cierra todas las ventanas", Command("close_all")),
     ("Umi Cierratora Ventanas", Command("close_all")),               # how Whisper heard it on the friend's PC
+    ("Umi Sierra Steam.", Command("close", "steam")),                       # "sierra" sounds like "cierra"
+    ("Sierra todas las ventanas", Command("close_all")),
+    ("UMI Sierra Word", Command("close", "Word", known=False)),
     ("Umi, apaga la compu.", Command("shutdown")),
     ("turn off my pc", Command("shutdown")),
     ("oye Umi, puedes abrir el Xbox", Command("open", "xbox")),
@@ -40,6 +43,7 @@ def test_commands(text, command):
 
 
 @pytest.mark.parametrize("text", [
+    "Sierra Nevada está preciosa en invierno.", "Fui a la sierra con Steam abierto.",
     "Steam está lentísimo hoy.", "I opened Brave earlier and it crashed on me.", "Brave se cerró solo otra vez, qué raro.",
     "Uf, qué día, ya quiero apagar todo e irme a dormir.", "no abras Steam", "don't close Brave", "¿cómo abro Steam?",
     "how do I open Brave?", "I start work at 9", "cierra la puerta", "apaga la luz", "Thanks! How was your day?",

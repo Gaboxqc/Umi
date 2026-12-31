@@ -39,13 +39,14 @@ def _plain(text: str) -> str:
 # Verbs, on accent-free lowercase text. "Opened", "cerró", "closed" are not here: they tell, they don't ask.
 _OPEN = r"(?:abre|abreme|abrelo|abrir|abres|open|launch|lanza|lanzame|inicia|iniciame|start|run|ejecuta|pon|ponme)"
 _SWITCH = r"(?:cambia(?:me)?\s+a|cambiate\s+a|switch\s+to|switch|ve\s+a|vete\s+a|go\s+to|bring\s+up|llevame\s+a)"
-_CLOSE = r"(?:cierra|cierrame|cierralo|cerrar|cierras|close|quit|exit)"
+# "Sierra" sounds exactly like "cierra" in Latin America, and speech-to-text often writes it (PC test 2026-12-31).
+_CLOSE = r"(?:cierra|cierrame|cierralo|cerrar|cierras|sierra|close|quit|exit)"
 _OFF = r"(?:apaga|apagame|apagala|apagalo|apagar|apagas|turn\s+off|shut\s*down|power\s+off)"
 _MIN = r"(?:minimiza|minimizame|minimizar|minimizas|minimize|minimise)"
 _VERB = re.compile(rf"\b(?P<verb>{_SWITCH}|{_OPEN}|{_CLOSE}|{_OFF}|{_MIN})\b(?P<rest>.*)")
 _PC = re.compile(r"^.{0,30}\b(?:pc|compu\w*|computadora|ordenador|equipo|maquina|computer|laptop)\b")
 # How Whisper wrote "cierra todas las ventanas" on the friend's PC: "Cierratora Ventanas" (2026-12-30).
-_CLOSE_ALL_SLURRED = re.compile(r"\bcierra\s?to[drl]\w*\s+(?:las\s+)?ventanas\b")
+_CLOSE_ALL_SLURRED = re.compile(r"\b[cs]ierra\s?to[drl]\w*\s+(?:las\s+)?ventanas\b")
 _ALL = re.compile(r"^.{0,40}\b(?:todo|todas|todos|all|everything|every)\b")
 # What may come before the verb in its clause: her name, a greeting, "can you", "quiero", "please"...
 # "I start work at 9" or "no abras Steam" or "¿cómo abro Steam?" are not commands.
@@ -61,6 +62,7 @@ _TRAILING = {"umi", "app", "programa", "aplicacion", "porfa", "please", "por", "
 # "quit smoking" can mean other things), with no article or pronoun before it ("abre la puerta", "close your
 # eyes", "open it") unless the user wrote it with a capital ("abre el Photoshop"), and at most three words.
 _STRONG = re.compile(r"(?:abre|abreme|abrir|abres|open|launch|lanza|lanzame|cierra|cierrame|cerrar|cierras|close)")
+_HER_NAME_LAST = re.compile(r"\bumi\W*$")
 _NOT_AN_APP = {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "the", "a", "an", "mi", "mis", "my", "tu",
                "tus", "your", "su", "sus", "his", "her", "their", "our", "it", "this", "that", "these", "those", "eso",
                "esto", "ese", "esa", "este", "esta", "up", "sesion", "ojos", "puerta", "boca", "ventana", "ventanas",
@@ -199,7 +201,9 @@ def _apps(plain: str, text: str, known: Callable[[str], bool]) -> Command | None
         name = _app_name(rest, known)
         if name:
             return Command(action, name)
-        if action != "switch" and re.fullmatch(_STRONG, verb):
+        # "Umi, Sierra Brey" is a misheard "cierra Brave"; "Sierra Nevada" without her name is just a place.
+        strong = re.fullmatch(_STRONG, verb) or (verb == "sierra" and _HER_NAME_LAST.search(plain[:match.start()]))
+        if action != "switch" and strong:
             unknown = _unknown_name(rest, text)
             if unknown:
                 return Command(action, unknown, known=False)
