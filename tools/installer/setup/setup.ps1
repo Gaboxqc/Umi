@@ -208,7 +208,13 @@ try {
   $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
   $lockDone = Join-Path $Venv "umi-lock.txt"
   if (-not ((Test-Path -LiteralPath $lockDone) -and ((Get-Content -LiteralPath $lockDone -Raw).Trim() -eq $lockHash))) {
-    Run "Installing her libraries" $Python @((Join-Path $SetupDir "install_libraries.py"))
+    # The three big ones first, with curl: they are nine tenths of the bytes, and pip can't go on from half a file.
+    $before = 0
+    $wheels = foreach ($item in $pins.wheels) {
+      Get-Pinned $item ($item.name -split "-")[0] $before $pins.libraries.bytes
+      $before += $item.bytes
+    }
+    Run "Installing her libraries" $Python (@((Join-Path $SetupDir "install_libraries.py")) + $wheels)
     Set-Content -LiteralPath $lockDone -Value $lockHash -Encoding ASCII
   }
   Say "  ready"

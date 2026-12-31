@@ -25,6 +25,7 @@ export interface SetupState {
   busy: string;
   bytes: { done: number; total: number; what: string } | null;
   samples: { at: number; done: number }[];                                 // the last seconds, for the speed
+  since: { at: number; done: number } | null;                              // where this download began, for the time left
   asked: boolean;
   why: string;
   log: string[];
@@ -32,7 +33,7 @@ export interface SetupState {
 
 export const START: SetupState = {
   phase: "checking", update: false, step: 0, pc: null, notes: [], name: "", busy: "", bytes: null, samples: [],
-  asked: false, why: "", log: [],
+  since: null, asked: false, why: "", log: [],
 };
 
 /** What the page lists. Step 2, the questions, is a page of its own. */
@@ -52,7 +53,7 @@ export function next(state: SetupState, e: SetupEvent, at: number): SetupState {
     case "hello":
       return { ...START, update: e.update, name: state.name, log: state.log };
     case "step":
-      return { ...state, step: e.n, phase: e.n > 2 ? "working" : state.phase, busy: "", bytes: null, samples: [] };
+      return { ...state, step: e.n, phase: e.n > 2 ? "working" : state.phase, busy: "", bytes: null, samples: [], since: null };
     case "pc":
       return { ...state, pc: { card: e.card, version: e.version, free: e.free, drive: e.drive, ram: e.ram } };
     case "note":
@@ -62,10 +63,10 @@ export function next(state: SetupState, e: SetupEvent, at: number): SetupState {
     case "bytes": {
       const same = state.bytes?.total === e.total && e.done >= state.bytes.done;
       const samples = [...(same ? state.samples : []), { at, done: e.done }].filter((s) => at - s.at <= WINDOW_MS);
-      return { ...state, bytes: { done: e.done, total: e.total, what: e.what }, samples, busy: "" };
+      return { ...state, bytes: { done: e.done, total: e.total, what: e.what }, samples, since: (same && state.since) || { at, done: e.done }, busy: "" };
     }
     case "busy":
-      return { ...state, busy: e.text, bytes: null, samples: [] };
+      return { ...state, busy: e.text, bytes: null, samples: [], since: null };
     case "why":
     case "stop":
       return { ...state, why: state.why || e.text };
@@ -80,10 +81,10 @@ export function next(state: SetupState, e: SetupEvent, at: number): SetupState {
   }
 }
 
-/** Bytes per second over the last seconds, or null while there is too little to tell. */
-export function speed(samples: SetupState["samples"]): number | null {
-  const first = samples[0];
-  const last = samples[samples.length - 1];
+type Sample = SetupState["samples"][number];
+
+/** Bytes per second between two moments, or null when there is too little to tell. */
+export function speed(first: Sample | null | undefined, last: Sample | undefined): number | null {
   if (!first || !last || last.at - first.at < 3000 || last.done <= first.done) return null;
   return ((last.done - first.done) * 1000) / (last.at - first.at);
 }
@@ -104,8 +105,12 @@ export function timeLeft(seconds: number): string {
 export function progress(state: SetupState): string {
   if (!state.bytes) return "";
   const { done, total } = state.bytes;
-  const rate = speed(state.samples);
+  const last = state.samples[state.samples.length - 1];
+  const now = speed(state.samples[0], last);
+  // The time comes from the whole download: a row of tiny files is slow, and would say hours for a minute.
+  const average = speed(state.since, last);
   const parts = [`${size(done)} of ${size(total)}`];
-  if (rate) parts.push(`${rate >= 1e6 ? (rate / 1e6).toFixed(rate >= 1e7 ? 0 : 1) : (rate / 1e6).toFixed(2)} MB/s`, timeLeft((total - done) / rate));
+  if (now) parts.push(`${(now / 1e6).toFixed(now >= 1e7 ? 0 : now >= 1e6 ? 1 : 2)} MB/s`);
+  if (average) parts.push(timeLeft((total - done) / average));
   return parts.join(" · ");
 }

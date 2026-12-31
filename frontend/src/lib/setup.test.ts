@@ -32,8 +32,15 @@ describe("the setup's window", () => {
     const bytes = (gb: number): SetupEvent => ({ t: "bytes", done: gb * 1e9, total: 6e9, what: "her brain" });
     expect(progress(play([bytes(1)]))).toBe("1.0 GB of 6.0 GB");
     const s = play([1, 1.02, 1.04, 1.06, 1.08].map(bytes));
-    expect(speed(s.samples)).toBeCloseTo(20e6);
+    expect(speed(s.samples[0], s.samples[4])).toBeCloseTo(20e6);
     expect(progress(s)).toBe("1.1 GB of 6.0 GB · 20 MB/s · about 4 min left");
+  });
+
+  it("isn't scared by a row of tiny files", () => {
+    const fast = play(Array.from({ length: 101 }, (_, i): SetupEvent => ({ t: "bytes", done: i * 20e6, total: 4e9, what: "torch" })));
+    const slow = Array.from({ length: 30 }, (_, i): SetupEvent => ({ t: "bytes", done: 2e9 + i * 1e4, total: 4e9, what: "six" }));
+    const s = slow.reduce((st, e, i) => next(st, e, (101 + i) * 1000), fast);
+    expect(progress(s)).toBe("2.0 GB of 4.0 GB · 0.01 MB/s · about 2 min left");
   });
 
   it("forgets the speed when another download starts", () => {

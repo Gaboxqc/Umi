@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 
@@ -39,3 +40,5 @@ class Meter:
             if new or self.top == self.total or now - self.last >= self.every_s:
                 self.last = now
                 tell("bytes", done=self.top, total=self.total, what=self.what)
+                if not ON and sys.stdout.isatty():      # by hand, in a console
+                    print(f"\r    {100 * self.top // max(self.total, 1)}% ", end="", flush=True)
