@@ -104,7 +104,7 @@ _CLOSE = re.compile(r"\b(?:ci[eé]rra\w*|cerrar\w*|cerr[aá](?:me|lo|la|s)?|clos
 _ASKS = {
     # Stage E0: no bare digit or "hour" any more: "I have to wake up at 6 tomorrow" set `timer 6h wake up`.
     "timer": re.compile(
-        r"timer|temporizador|alarm|recu[eé]rd(?:a|e)me|record[aá]me|recu[eé]rdale|recordatorio|av[ií]s(?:a|e)me|remind|wake me|"
+        r"timer|temporizador|alarm|recu[eé]rd(?:a|e)me|record(?:[aáeé]|ad)me|recu[eé]rdale|recordatorio|av[ií]s(?:a|e)me|remind|wake me|"
         r"despi[eé]rta(?:me)?|despert[aá]me|cron[oó]metro|countdown|cuenta regresiva|"
         r"\b(?:set|start|put|pon|ponme|pon[eé]|pon[eé]me|p[oó]n|inici[aá]|empieza|cuenta|count)\b.{0,40}"
         r"(?:\d|minut|segund|second|hour|hora)", re.I),

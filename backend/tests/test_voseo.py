@@ -67,6 +67,28 @@ def test_not_orders(words):
     assert read(words, known) is None
 
 
+@pytest.mark.parametrize("heard, action, app", [
+    ("Umi, abrís Team.", "open", "steam"), ("Umi, abristim.", "open", "steam"), ("Umi, abristiam.", "open", "steam"),
+    ("¿Me abrís team vos?", "open", "steam"), ("Aprime Brave, porfa.", "open", "brave"), ("Umi, abrís Brave.", "open", "brave"),
+    ("Umi, serra brave.", "close", "brave"), ("Umi será Brave.", "close", "brave"), ("Umi, sera brave.", "close", "brave"),
+    ("Cambias Steam", "switch", "steam"), ("Cambia, Steam!", "switch", "steam"), ("Minimizad todo, porfa.", "minimize_all", ""),
+    ("Silencié mi micrófono por 15 minutos.", "mute_mic", ""),
+])
+def test_as_parakeet_writes_them(heard, action, app):
+    """PC test 2026-12-31: her synthetic voice, heard by Parakeet."""
+    command = read(heard, known)
+    assert command is not None and (command.action, command.app) == (action, app)
+
+
+@pytest.mark.parametrize("words", [
+    "Será Brave el mejor navegador", "Umi, será Brave el mejor navegador", "¿Será Steam?", "Umi, será todo por hoy",
+    "Umi, será mejor mañana", "Cambia Spotify de canción", "Umi, abrís los ojos", "Ayer abristi se trabó.",
+    "Silencié mi micrófono ayer", "Ya silencié el micro",
+])
+def test_sound_alikes_that_are_not_orders(words):
+    assert read(words, known) is None
+
+
 def test_an_app_she_does_not_have():
     command = read("Umi, abrí Photoshop", known)
     assert command is not None and (command.app, command.known) == ("Photoshop", False)

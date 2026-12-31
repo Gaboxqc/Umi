@@ -38,12 +38,12 @@ def _plain(text: str) -> str:
 
 # Both "tú" and "vos" ("abre" / "abrí", "ciérrame" / "cerrame", "¿puedes?" / "¿podés?"): Gabox speaks with voseo.
 # Verbs, on accent-free lowercase text. "Opened", "cerró", "closed" are not here: they tell, they don't ask.
-_OPEN = r"(?:abre|abreme|abrelo|abrir|abres|abri|abrime|abrilo|me\s+abris|abras|open|launch|lanza|lanzame|inicia|iniciame|start|run|ejecuta|pon|ponme|pone|poneme)"
+_OPEN = r"(?:abre|abreme|abrelo|abrir|abres|abri|abrime|aprime|abrilo|me\s+abris|abras|open|launch|lanza|lanzame|inicia|iniciame|start|run|ejecuta|pon|ponme|pone|poneme)"
 _SWITCH = r"(?:cambia(?:me)?\s+a|cambiate\s+a|switch\s+to|switch|ve\s+a|vete\s+a|anda\s+a|andate\s+a|pasa(?:me|te)\s+a|go\s+to|bring\s+up|llevame\s+a)"
 # "Sierra" sounds exactly like "cierra" in Latin America, and speech-to-text often writes it (PC test 2026-12-31).
-_CLOSE = r"(?:cierra|cierrame|cierralo|cerrar|cierras|cerra|cerrame|cerralo|me\s+cerras|cerres|sierra|close|quit|exit)"
+_CLOSE = r"(?:cierra|cierrame|cierralo|cerrar|cierras|cerra|cerrame|cerralo|me\s+cerras|cerres|sierra|serra|serrame|close|quit|exit)"
 _OFF = r"(?:apaga|apagame|apagala|apagalo|apagar|apagas|turn\s+off|shut\s*down|power\s+off)"
-_MIN = r"(?:minimiza|minimizame|minimizar|minimizas|minimize|minimise)"
+_MIN = r"(?:minimiza|minimizad|minimizame|minimizar|minimizas|minimize|minimise)"
 _VERB = re.compile(rf"\b(?P<verb>{_SWITCH}|{_OPEN}|{_CLOSE}|{_OFF}|{_MIN})\b(?P<rest>.*)")
 _PC = re.compile(r"^.{0,30}\b(?:pc|compu\w*|computadora|ordenador|equipo|maquina|computer|laptop)\b")
 # How Whisper wrote "cierra todas las ventanas" on the friend's PC: "Cierratora Ventanas" (2026-12-30).
@@ -64,10 +64,16 @@ _TRAILING = {"umi", "app", "programa", "aplicacion", "porfa", "please", "por", "
 # eyes", "open it") unless the user wrote it with a capital ("abre el Photoshop"), and at most three words.
 _STRONG = re.compile(r"(?:abre|abreme|abrir|abres|abri|abrime|me\s+abris|open|launch|lanza|lanzame|cierra|cierrame|cerrar|cierras|cerra|cerrame|me\s+cerras|close)")
 # "Abrí Steam" is an order to her with "vos", and also "I opened Steam"; so is "subí el volumen". These say it is a story.
-_PAST_TOO = {"abri", "subi"}
+_PAST_TOO = {"abri", "subi", "silencie"}
 _STORY = re.compile(r"\b(?:ayer|anoche|antier|anteayer|antes|recien|hace|rato|pasad[oa]|(?:esta|en\s+la)\s+(?:manana|tarde|noche)|"
                     r"y\s+(?:se|no|casi|me\s+(?!abris|cerras|pones|subis|bajas))|pero\s+(?:se|no|me))\b")
 _SENTENCE = re.compile(r"[.;!?]")
+# What Parakeet wrote for "Umi, abrí Steam", "Umi, cerrá Brave" and "Cambiá a Steam" (PC test 2026-12-31): "Umi, abrís
+# Team" or "Umi, abristim", "Umi, será Brave", "Cambia, Steam". The first two are orders only right after her name, and
+# all of them only when the rest is exactly an app.
+_STEAM_HEARD = re.compile(r"\babris\s*t(?:eam|im|iam)\b")
+_HEARD = re.compile(r"\b(?P<verb>abris|sera|cambias?)\b\W*(?P<rest>[^.;:!?]*)")
+_HEARD_AS = {"abris": "open", "sera": "close", "cambia": "switch", "cambias": "switch"}
 _HER_NAME_LAST = re.compile(r"\bumi\W*$")
 _NOT_AN_APP = {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "the", "a", "an", "mi", "mis", "my", "tu",
                "tus", "your", "su", "sus", "his", "her", "their", "our", "it", "this", "that", "these", "those", "eso",
@@ -78,7 +84,7 @@ _NOT_AN_APP = {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "the
 
 # T5: the mic and the volume.
 _MIC = re.compile(r"^.{0,25}?\b(?:mic|mics|micro|microfono|microphone|mike)\b")
-_MUTE = re.compile(r"\b(?P<verb>silencia(?:me|lo|r|s)?|silenci|mutea(?:me|lo|r|s)?|mute|apaga(?:me|lo|r|s)?|turn\s+off|"
+_MUTE = re.compile(r"\b(?P<verb>silencia(?:me|lo|r|s)?|silencie?|mutea(?:me|lo|r|s)?|mute|apaga(?:me|lo|r|s)?|turn\s+off|"
                    r"desactiva(?:me|lo|r|s)?|(?P<on>desmutea(?:me|lo|r|s)?|unmute|activa(?:me|lo|r|s)?|"
                    r"prende(?:me|lo|r|s)?|enciende(?:me|lo|s)?|encende(?:me|lo|r|s)?|turn\s+on|"
                    r"vuelve\s+a\s+(?:activar|prender|encender)))\b(?P<rest>.*)")
@@ -131,7 +137,8 @@ def _told(verb: str, plain: str, start: int) -> bool:
 def _sound(plain: str) -> Command | None:
     """T5: mute or unmute the mic, or change the volume."""
     for match in _MUTE.finditer(plain):
-        if _at_clause_start(plain, match.start()) and _MIC.search(match.group("rest")):
+        if _at_clause_start(plain, match.start()) and _MIC.search(match.group("rest")) \
+                and not _told(match.group("verb"), plain, match.start()):
             if match.group("on"):
                 return Command("unmute_mic")
             return Command("mute_mic", seconds=duration(match.group("rest")))
@@ -198,6 +205,8 @@ def duration(text: str, bare_minutes: bool = False) -> int:
 
 
 def _apps(plain: str, text: str, known: Callable[[str], bool]) -> Command | None:
+    if known("steam"):
+        plain = _STEAM_HEARD.sub("abri steam", plain)
     slurred = _CLOSE_ALL_SLURRED.search(plain)
     if slurred and _at_clause_start(plain, slurred.start()):
         return Command("close_all")
@@ -227,6 +236,21 @@ def _apps(plain: str, text: str, known: Callable[[str], bool]) -> Command | None
                 continue                        # "Abrí regalos toda la tarde"
             if unknown:
                 return Command(action, unknown, known=False)
+    return _misheard(plain, known)
+
+
+def _misheard(plain: str, known: Callable[[str], bool]) -> Command | None:
+    for match in _HEARD.finditer(plain):
+        verb = match.group("verb")
+        named = _HER_NAME_LAST.search(plain[:match.start()])
+        if not (named or (verb.startswith("cambia") and _at_clause_start(plain, match.start()))):
+            continue
+        words = match.group("rest").replace(",", " ").split()
+        while words and words[-1] in _TRAILING:
+            words = words[:-1]
+        name = " ".join(words)
+        if name and _app_name(name, known) == name:
+            return Command(_HEARD_AS[verb], name)
     return None
 
 

@@ -117,7 +117,7 @@ _TIME_WORDS = re.compile(
     r"time|hour|hours|clock|o'clock|date|calendar|timer|alarm|remind|minutes?|seconds?"
     r"|what\s+day|which\s+day|day\s+is\s+it"
     r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
-    r"|hora|horas|reloj|fecha|calendario|temporizador|alarma|recu[eé]rdame|record[aá]me|av[ií]same|minutos?|segundos?"
+    r"|hora|horas|reloj|fecha|calendario|temporizador|alarma|recu[eé]rdame|record(?:[aáeé]|ad)me|av[ií]same|minutos?|segundos?"
     r"|qu[eé]\s+d[ií]a|cu[aá]l\s+d[ií]a"
     r"|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo"
     r")\b", re.IGNORECASE)
