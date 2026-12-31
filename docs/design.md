@@ -124,7 +124,7 @@ None, by design: one user on one PC. The guard is the network edge: everything l
 | App not found / two fit | She says so / asks which (A6) |
 | Windows refuses focus or close | She says it didn't work; logged (A11) |
 | Pending action expires or he says something else | Cancelled silently, logged |
-| Mute and the core crashes | umi-run unmutes the mic when it restarts the core (never left muted) |
+| Mute and the core crashes | umi-run unmutes the mic when it restarts the core, if she had muted it (`data/mic_muted`); a mute made in Windows stays |
 | Game starts mid-reply | Reply cut, core stopped; history already on disk (C5) |
 | llama-server or core won't start | umi-run retries 3 times, then `/status` = `failed` with the reason; the app shows it |
 | Game detection misses a game | Pause doesn't happen; extra folder in settings |

@@ -60,6 +60,21 @@ def test_mute_mic():
     assert not Audio(FakeEndpoints(fail=True)).mute_mic(True)
 
 
+def test_only_her_own_mute_is_undone_after_the_core_stops(tmp_path):
+    ends, marker = FakeEndpoints(), tmp_path / "data" / "mic_muted"
+    assert Audio(ends, marker).undo_her_mute() is None and ends.muted == []    # the user muted it in Windows: it stays
+    Audio(ends, marker).mute_mic(True)
+    assert Audio(ends, marker).undo_her_mute() is True and ends.muted == [True, False]    # another process: umi-run
+    assert Audio(ends, marker).undo_her_mute() is None and ends.muted == [True, False]
+
+
+def test_a_mute_windows_would_not_undo_is_tried_again(tmp_path):
+    marker = tmp_path / "mic_muted"
+    Audio(FakeEndpoints(), marker).mute_mic(True)
+    assert Audio(FakeEndpoints(fail=True), marker).undo_her_mute() is False
+    assert marker.exists()
+
+
 # --------------------------------------------------------------------------- reading the words
 
 
