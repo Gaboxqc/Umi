@@ -358,3 +358,13 @@ def test_a_weekday_the_user_never_said_came_from_the_time_note():
     assert kept("User asked what to do this weekend in December 2026", "¿Qué hago este fin de semana?") \
         == "a date from the time note"
     assert kept("User's birthday is on March 14.", "Mi cumpleaños es el 14 de marzo") is None
+
+
+@pytest.mark.parametrize("fact, kept", [
+    ("Memo decided to close Windows to rest", False), ("User owns a DMR No. and plans to test it for 15 seconds", False),
+    ("User asked to mute the microphone", False), ("User is turning off the PC", False),
+    ("User builds an AI companion app.", True), ("User wants to close the shop on Sundays", True),
+    ("User prefers Windows over Linux", True), ("User is opening a bakery in March", True),
+])
+def test_a_moment_at_the_pc_is_not_a_memory(fact, kept):
+    assert (check(fact) is None) is kept          # the first two: friend's test, 2026-12-30

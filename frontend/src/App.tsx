@@ -13,7 +13,7 @@ import { Mic } from "./lib/mic";
 import { VoicePlayer, WebAudioOut } from "./lib/player";
 import type { AvatarState, CoreMessage, Emotion, MemoryItem, RunStatus } from "./lib/protocol";
 import {
-  CHAT_KEY, chatBeside, HER_SIZE, loadPlace, loadView, onScreen, type Place, savePlace, type Screen, VIEW_KEY, type View, zoomAt,
+  CHAT_KEY, chatBeside, HER_SIZE, loadPlace, loadView, onScreen, type Place, panBy, savePlace, type Screen, VIEW_KEY, type View, zoomAt,
 } from "./lib/desktop";
 
 const CORE_URL = (import.meta.env.VITE_CORE_URL as string | undefined) ?? "ws://127.0.0.1:8765/ws";
@@ -44,6 +44,10 @@ export default function App() {
   const press = useRef<{ x: number; y: number } | null>(null);
   const chatBusy = useRef(false);                    // one open or close of the chat at a time
   const [view, setView] = useState<View>(() => loadView(localStorage));   // her zoom and framing
+  const panning = useRef<{ x: number; y: number } | null>(null);   // the right button is moving her in her window
+  const boxesStale = useRef(false);
+  const hoveredAt = useRef(-1e9);
+  const pausedRef = useRef(false);
   const saveView = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -104,21 +108,32 @@ export default function App() {
     if (!IN_TAURI) return;
     let last = "";
     const id = setInterval(() => {
+      if (panning.current) return;                  // herDown opened the whole window to the mouse
       const boxes: { x: number; y: number; width: number; height: number }[] = [];
       const col = herColumn.current?.getBoundingClientRect();
-      const fig = face.current.stage?.figureBox();
-      if (col) {
-        // her figure, or the middle of her column while the emoji face shows
-        boxes.push(fig ? { x: col.x + fig.x, y: col.y + fig.y, width: fig.width, height: fig.height }
-                       : { x: col.x + col.width * 0.2, y: col.y + col.height * 0.15, width: col.width * 0.6, height: col.height * 0.75 });
+      const fig = pausedRef.current ? null : face.current.stage?.figureBoxes();
+      if (col && pausedRef.current) {
+        // only the 💤, if he shows her during a game
+        boxes.push({ x: col.x + col.width / 2 - 40, y: col.y + col.height / 2 - 50, width: 80, height: 80 });
+      } else if (col && fig) {
+        for (const b of fig) boxes.push({ x: col.x + b.x, y: col.y + b.y, width: b.width, height: b.height });
+      } else if (col) {
+        // the middle of her column while the emoji face shows
+        boxes.push({ x: col.x + col.width * 0.2, y: col.y + col.height * 0.15, width: col.width * 0.6, height: col.height * 0.75 });
       }
-      for (const el of clickable.current) {
+      // The buttons take clicks only while they show, and a moment longer, so the cursor can get from her to them.
+      if (herColumn.current?.matches(":hover")) hoveredAt.current = performance.now();
+      const buttons = performance.now() - hoveredAt.current < 1500;
+      clickable.current.forEach((el, i) => {
         const r = el?.getBoundingClientRect();
-        if (r && r.width > 0) boxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
-      }
-      const key = JSON.stringify(boxes.map((b) => [b.x, b.y, b.width, b.height].map(Math.round)));
-      if (key === last) return;
+        if (r && r.width > 0 && (i === 0 || buttons)) boxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+      });
+      if (boxes.length === 0) boxes.push({ x: 0, y: 0, width: 0, height: 0 });   // none at all means "everywhere"
+      // to 4 pixels: her breathing alone shouldn't send new boxes all the time
+      const key = JSON.stringify(boxes.map((b) => [b.x, b.y, b.width, b.height].map((n) => Math.round(n / 4))));
+      if (key === last && !boxesStale.current) return;
       last = key;
+      boxesStale.current = false;
       void import("@tauri-apps/api/core").then(({ invoke }) => invoke("set_hit_boxes", { boxes }));
     }, 300);
     return () => clearInterval(id);
@@ -147,7 +162,13 @@ export default function App() {
   }, []);
 
   // S2: drag her by her figure; a press without a move is a click (opens or closes the chat).
+  // The right button moves her inside her window instead, to frame her face when she is zoomed in.
   function herDown(e: React.MouseEvent) {
+    if (e.button === 2) {
+      panning.current = { x: e.clientX, y: e.clientY };
+      // The whole window takes the mouse while she is moved, so the drag goes on when the cursor leaves her.
+      if (IN_TAURI) void import("@tauri-apps/api/core").then(({ invoke }) => invoke("set_hit_boxes", { boxes: [] }));
+    }
     if (e.button === 0) press.current = { x: e.screenX, y: e.screenY };
   }
   function herMove(e: React.MouseEvent) {
@@ -156,6 +177,30 @@ export default function App() {
     press.current = null;
     void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging());
   }
+  useEffect(() => {
+    const move = (e: MouseEvent) => {
+      const from = panning.current;
+      const box = herColumn.current?.getBoundingClientRect();
+      if (!from || !box) return;
+      if (!(e.buttons & 2)) return stop();             // released outside the window
+      panning.current = { x: e.clientX, y: e.clientY };
+      changeView((v) => panBy(v, e.clientX - from.x, e.clientY - from.y, { width: box.width, height: box.height }));
+    };
+    const stop = () => {
+      if (!panning.current) return;
+      panning.current = null;
+      boxesStale.current = true;                       // her own boxes again
+    };
+    const up = (e: MouseEvent) => e.button === 2 && stop();
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    window.addEventListener("blur", stop);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      window.removeEventListener("blur", stop);
+    };
+  }, []);
   function herUp() {
     if (press.current) void toggleChat();
     press.current = null;
@@ -201,8 +246,11 @@ export default function App() {
   function herWheel(e: React.WheelEvent) {
     const box = herColumn.current?.getBoundingClientRect();
     if (!box || e.deltaY === 0) return;
+    changeView((v) => zoomAt(v, e.deltaY, e.clientX - box.x, e.clientY - box.y, { width: box.width, height: box.height }));
+  }
+  function changeView(how: (v: View) => View) {
     setView((v) => {
-      const next = zoomAt(v, e.deltaY, e.clientX - box.x, e.clientY - box.y, { width: box.width, height: box.height });
+      const next = how(v);
       if (saveView.current) clearTimeout(saveView.current);
       saveView.current = setTimeout(() => localStorage.setItem(VIEW_KEY, JSON.stringify(next)), 500);
       return next;
@@ -415,16 +463,19 @@ export default function App() {
   }, []);
 
   const paused = run?.state === "paused";
+  pausedRef.current = paused;
 
   return (
     <div className="flex h-screen text-slate-100">
       <div ref={herColumn} className="group relative h-full min-w-0 flex-1 select-none">
         <div className="h-full w-full cursor-grab" onMouseDown={herDown} onMouseMove={herMove} onMouseUp={herUp}
              onWheel={herWheel} onAuxClick={(e) => e.button === 1 && resetView()}
-             onMouseLeave={() => (press.current = null)} title="Click for the chat, drag to move, scroll to zoom (middle click: back to her whole figure)">
+             onContextMenu={(e) => e.preventDefault()}
+             onMouseLeave={() => (press.current = null)} title="Click for the chat, drag to move, scroll to zoom, right-drag to move her inside her window (middle click: back to her whole figure)">
 
         {paused ? (
-          // T7 (G3): while a game runs she is asleep, and her model isn't drawn (no GPU work at all).
+          // T7 (G3): while a game runs her model isn't drawn (no GPU work at all), and the shell hides her window;
+          // this shows only if he brings it back from the tray.
           <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
             <div className="text-6xl">💤</div>
             <div className="text-sm">Paused while {run?.game ?? "a game"} runs</div>

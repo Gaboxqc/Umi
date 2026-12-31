@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Callable, Protocol
 
-from umi.apps import App, AppIndex, find, words
+from umi.apps import App, AppIndex, find, guess, words
 
 log = logging.getLogger("umi.pc")
 
@@ -179,7 +179,8 @@ class PC:
         Launcher only once the user said yes (``confirmed``, T4)."""
         app = self._find(said)
         if isinstance(app, Result):
-            return app
+            meant = self._misheard(said) if app.status == NOT_FOUND and not confirmed else None
+            return Result(ASK_FIRST, meant.name) if meant else app
         if not confirmed and words(app.name) in [words(name) for name in ASK_BEFORE_CLOSING]:
             return Result(ASK_FIRST, app.name)
         try:
@@ -194,6 +195,17 @@ class PC:
         if not closed:
             return Result(FAILED, app.name, why="Windows refused every close")
         return Result(CLOSED, app.name, count=closed)
+
+    def _misheard(self, said: str) -> App | None:
+        """An app with a window open now whose name is close to what was heard ("Ezel" with Excel open): she asks
+        before closing it."""
+        try:
+            own = self.desktop.own_pids()
+            windows = [w for w in self.desktop.windows() if not is_hers(w, own)]
+            return guess(said, [app for app in self.index.apps() if windows_of(app, windows)])
+        except Exception:  # noqa: BLE001 - no guess: "not in the Start menu", as before
+            log.exception("pc: guessing %r failed", said)
+            return None
 
     def shutdown(self, seconds: int) -> bool:
         """T4: Windows' own countdown (``shutdown /s /t 30``); only after the user's yes."""

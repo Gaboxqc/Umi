@@ -40,6 +40,9 @@ MIN_AUDIO_MS = 100              # shorter than this is not worth a model call
 # (compression ratio over 2.4) or is unlikely. Without the retries, small once looped "No, no, no, ..."
 # for 447 characters on a clipped Spanish line (PC, B4).
 TEMPERATURES = (0.0, 0.2, 0.4, 0.6)
+# A hotter retry samples this many candidates. faster-whisper's 5, each free to ramble to 448 tokens, made some short
+# commands take ~3 s longer than others on the friend's PC (8 GB test, 2026-12-30: the likely cause, from the log).
+BEST_OF = 1
 LOOP_RATIO = 2.4                # gzip ratio above which text is a repetition loop (Whisper's own test)
 
 # Lines Whisper writes on silence or noise (its training data was full of video credits). Only whole
@@ -50,6 +53,12 @@ HALLUCINATIONS = {
     "gracias por ver", "gracias por ver el video", "gracias por ver el vídeo", "suscríbete",
     "subtítulos realizados por la comunidad de amara.org", "subtítulos por la comunidad de amara.org",
 }
+
+
+def max_tokens_for(seconds: float) -> int:
+    """Tokens one pass may write: well over what the fastest talker says in ``seconds`` (timestamps and hotwords
+    included), so a pass that loops ends soon."""
+    return min(220, 30 + math.ceil(12 * seconds))
 
 
 @dataclass(frozen=True)
@@ -177,5 +186,5 @@ class WhisperSTT:
         segments, info = self._model.transcribe(
             audio, language=language, beam_size=s.beam_size, temperature=list(TEMPERATURES),
             condition_on_previous_text=False, without_timestamps=False, vad_filter=False,
-            hotwords=s.hotwords or None)
+            hotwords=s.hotwords or None, best_of=BEST_OF, max_new_tokens=max_tokens_for(len(audio) / SAMPLE_RATE))
         return segments, info

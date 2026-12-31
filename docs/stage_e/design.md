@@ -39,7 +39,8 @@ holds her and keeps `/ws`, the mic and her voice; the chat window (`Chat.tsx`) s
 back what is pressed, as Tauri events (`lib/chatlink.ts`), so there is still one `/ws` session (D4). A click on her
 shows or hides it. The first time it opens beside her on the side with more room; after that it keeps its own
 place and size. The mouse wheel over her zooms her in and out toward the cursor (middle click: her whole figure
-again), kept across starts.
+again), kept across starts. Dragging with the right button moves her inside her window; no zoom or drag can
+take her out of it (2026-12-31, the friend's test).
 
 ### E2. Clicking through around her (D2)
 
@@ -48,7 +49,9 @@ again), kept across starts.
 | + | Built-in APIs only (`cursor_position`, `set_ignore_cursor_events`); simple | Polygon shapes |
 | − | A box, not her exact outline; a 50 ms delay | New, small, third-party dependency |
 
-**Pick A.** The frontend sends her figure's box (and the bubble's and chat panel's when shown) to Rust
+**Pick A.** (Since 2026-12-31 the figure is sent as thin rows that follow her outline, `lib/avatar/figure.ts`: the
+model's own box is its whole canvas, and on another PC it blocked the icons next to her. The hover buttons count
+only while they show.) The frontend sends her figure's box (and the bubble's and chat panel's when shown) to Rust
 whenever they change. Outside every box the window ignores the mouse; inside, it takes clicks and drags.
 Dragging her uses Tauri's `startDragging`. Her place and size go in `localStorage` and are restored on start
 (D3), clamped to a screen that still exists.

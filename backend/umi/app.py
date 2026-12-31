@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from contextlib import asynccontextmanager
 from typing import Awaitable, Callable
 
@@ -67,6 +68,9 @@ def _load_pc(engines: Engines) -> None:
         log.exception("pc: couldn't set up app control")
     if engines.pc is None:
         log.info("pc: app control is off (not on Windows)")
+    else:
+        # Read the Start menu now: the first command waited over a second for it while nothing else could run.
+        threading.Thread(target=engines.pc.known, args=("umi",), daemon=True).start()
     from umi.audio import load_audio
 
     try:

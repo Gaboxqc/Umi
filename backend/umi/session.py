@@ -130,6 +130,7 @@ class VoiceSession:
         self._audio_sent: dict[str, int] = {}   # turn_id → sentences with audio sent
         self._times: dict[str, dict[str, float]] = {}   # turn_id → stage times, for the timing log
         self._speech_end_at: float | None = None
+        self._hearing_s = 0.0               # how long the last speech-to-text took, for the timing log
         self._closed = False
         self._timers: dict[str, tuple[asyncio.Task, str, datetime]] = {}   # id → task, label, due
         self._pending: Pending | None = None    # T4 (D2): the one action waiting for the user's yes
@@ -383,7 +384,10 @@ class VoiceSession:
     async def _transcribe(self, audio: bytes):
         try:
             assert self.engines.stt is not None   # audio only reaches here when hearing loaded
-            return await asyncio.to_thread(self.engines.stt.transcribe, audio)
+            started = time.perf_counter()
+            heard = await asyncio.to_thread(self.engines.stt.transcribe, audio)
+            self._hearing_s = time.perf_counter() - started
+            return heard
         except Exception as err:  # noqa: BLE001 - a bad clip must not end the session
             log.exception("speech-to-text failed")
             await self._error("stt_error", str(err))
@@ -425,6 +429,7 @@ class VoiceSession:
         else:
             turn_id = str(uuid.uuid4())
         self._mark(turn_id, "final")
+        log.info("turn %s: hearing %.2f s for %.1f s of audio", turn_id[:8], self._hearing_s, len(audio) / 32000)
         self._active_at = self._clock()
         await self._send({"type": "transcript.final", "turn_id": turn_id, "text": text, "lang": lang})
         if alive and spec is not None and spec.protected and turn_id == spec.turn_id:

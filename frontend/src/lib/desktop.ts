@@ -83,6 +83,7 @@ export interface View {
 export const HOME_VIEW: View = { zoom: 1, dx: 0, dy: 0 };
 export const ZOOM_MIN = 0.5;
 export const ZOOM_MAX = 4;
+const SPARE = 0.08;                                     // a little room past the edge, as a part of the window
 
 export function loadView(storage: Pick<Storage, "getItem">): View {
   try {
@@ -103,7 +104,20 @@ export function zoomAt(view: View, wheelDeltaY: number, x: number, y: number, si
   const k = zoom / view.zoom;
   // a point at (x, y) sits at middle + d + k*(x - middle - d) after the zoom; move d so it stays at x
   const mx = size.width / 2, my = size.height / 2;
-  return { zoom, dx: (x - mx) - k * (x - mx - view.dx), dy: (y - my) - k * (y - my - view.dy) };
+  return keepInReach({ zoom, dx: (x - mx) - k * (x - mx - view.dx), dy: (y - my) - k * (y - my - view.dy) }, size);
+}
+
+/** She was dragged inside her window (right mouse button) by (moveX, moveY). */
+export function panBy(view: View, moveX: number, moveY: number, size: { width: number; height: number }): View {
+  return keepInReach({ ...view, dx: view.dx + moveX, dy: view.dy + moveY }, size);
+}
+
+/** Zoomed in, any part of her can be brought into the window, but she can't be moved out of it; zoomed out, all of her
+ *  stays inside. Without this, zooming in at one point and out at another left her face outside (friend's test). */
+function keepInReach(view: View, size: { width: number; height: number }): View {
+  const reach = (side: number) => (Math.abs(view.zoom - 1) / 2 + SPARE) * side;
+  const rx = reach(size.width), ry = reach(size.height);
+  return { zoom: view.zoom, dx: clamp(view.dx, -rx, rx), dy: clamp(view.dy, -ry, ry) };
 }
 
 function overlap(a: Place, s: Screen): number {

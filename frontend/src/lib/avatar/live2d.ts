@@ -8,6 +8,7 @@
 import type { Emotion } from "../protocol";
 import type { AvatarInfo } from "./banks";
 import type { PoseKind, Rig } from "./director";
+import { type Box, figureBoxes, type Part } from "./figure";
 import { LipSync, type Mouth } from "./lipsync";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -268,12 +269,26 @@ export class Live2DStage implements Rig {
     this.place();
   }
 
-  /** Stage E (S2): where her figure is drawn, in CSS pixels of the canvas (null before the model loads). Clicks
-   *  inside it reach her; around it they pass through to the desktop. */
-  figureBox(): { x: number; y: number; width: number; height: number } | null {
-    if (!this.model) return null;
-    const b = this.model.getBounds();
-    return { x: b.x, y: b.y, width: b.width, height: b.height };
+  /** Stage E (S2): where her figure is drawn, in CSS pixels of the canvas, as thin rows (null before the model
+   *  loads). Clicks inside them reach her; around them they pass through to the desktop. */
+  figureBoxes(): Box[] | null {
+    const im = this.model?.internalModel;
+    const core = im?.coreModel;
+    if (!core) return null;
+    // the same steps the renderer takes: model units → its canvas → its layout → the window
+    const m = this.model.worldTransform.clone().append(im.localTransform);
+    const parts: Part[] = [];
+    for (let i = 0; i < core.getDrawableCount(); i++) {
+      if (!core.getDrawableDynamicFlagIsVisible(i) || core.getDrawableOpacity(i) < 0.1) continue;
+      const v = im.getDrawableVertices(i) as Float32Array;       // a copy, in canvas pixels
+      for (let k = 0; k < v.length; k += 2) {
+        const x = v[k], y = v[k + 1];
+        v[k] = m.a * x + m.c * y + m.tx;
+        v[k + 1] = m.b * x + m.d * y + m.ty;
+      }
+      parts.push({ points: v, triangles: core.getDrawableVertexIndices(i) });
+    }
+    return figureBoxes(parts, { width: this.area.clientWidth, height: this.area.clientHeight });
   }
 
   destroy(): void {
