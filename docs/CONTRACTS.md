@@ -347,6 +347,9 @@ class Embedder(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 ```
 
+Since 2026-12-31 there are two `STT` engines: Parakeet on the CPU hears the user (`lang` comes from the words, `"?"` when
+they don't tell), and Whisper hears her name while she sleeps and whatever Parakeet can't (section 8).
+
 Stage A only needs `LLM`, as the OpenAI-compatible client to llama.cpp's server.
 
 `VadEvent` (since B4): `speech_start` when the user starts talking (rule 3), again with `resumed`
@@ -470,10 +473,10 @@ is used (C7, Stage D gate). A single bare hour counts too (`at 6` → `06:00`, `
 `19:00`: pm, afternoon or night words add 12; Stage E0).
 
 **Sleep and her name (v0.13, Stage E S0):** asleep, the app keeps sending the mic. The core runs VAD as usual, but no
-`listening` state, transcript or turn comes of it: a sound of at most `sleep.wake_max_s` (3 s) goes to speech-to-text,
+`listening` state, transcript or turn comes of it: a sound of at most `sleep.wake_max_s` (3 s) goes to Whisper,
 anything longer is dropped unheard. If the words hold her name (`backend/umi/wake.py`: "umi" and the ways Whisper writes
 it), she wakes (`mode.changed`, state `idle`); if more than her name and a greeting was said ("Umi, ¿qué hora es?"), it
-becomes a normal voice turn with its `transcript.final`. Nothing else heard asleep is shown, kept or logged beyond a count.
+becomes a normal voice turn with its `transcript.final`, its words heard again by Parakeet. Nothing else heard asleep is shown, kept or logged beyond a count.
 "Umi, a dormir" / "vete a dormir" / "duérmete" / "go to sleep" / "time to sleep" (at a clause start, with only her name,
 "ya", "please"... around it; "ya me voy a dormir" is not one) is the `sleep` command: the note `(Done: you're going to
 sleep now. Say good night in a few words.)`, and she sleeps once that reply has played.

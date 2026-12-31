@@ -90,10 +90,13 @@ class VADSettings:
 
 @dataclass
 class STTSettings:
-    """faster-whisper on the GPU (B0). ``small`` fits the VRAM budget with room to spare; turbo
-    (``large-v3-turbo``) is more robust but leaves ~0.4 GB free with everything loaded."""
+    """Parakeet on the CPU hears the user; faster-whisper on the GPU listens for her name while she sleeps, and hears
+    what Parakeet can't (docs/DECISIONS.md, 2026-12-31). ``engine: whisper`` is how it was before: Whisper for all."""
 
-    model: str = "small"
+    engine: str = "parakeet"           # "parakeet" | "whisper"
+    parakeet_dir: str = "models/parakeet"   # relative to the repo root; downloaded there when missing
+    parakeet_threads: int = 4          # 8 were no faster on the PC
+    model: str = "small"               # Whisper's; the settings below are also Whisper's (``warmup`` is for both)
     device: str = "cuda"
     compute_type: str = "int8_float16"
     beam_size: int = 1                 # greedy: fastest, and both models got every B0 word with it

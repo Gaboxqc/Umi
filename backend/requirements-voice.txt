@@ -5,6 +5,7 @@
 faster-qwen3-tts==0.5.4        # brings qwen-tts-hf; never install upstream qwen-tts next to it
 transformers==5.15.1           # 5.24 breaks the Qwen3-TTS 12 Hz tokenizer
 faster-whisper==1.2.1
+onnx-asr==0.13.0               # Parakeet on the CPU, with the onnxruntime faster-whisper brings
 av==15.1.0                     # PyAV 19 breaks faster-whisper's decode_audio
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*

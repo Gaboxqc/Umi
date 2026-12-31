@@ -17,7 +17,7 @@ Your PC needs:
 1. Download `Umi_0.1.1_x64-setup.exe` from the [download page](https://github.com/Gaboxqc/Umi/releases) and open it. Windows may warn you, because the installer isn’t signed: click More info, then Run anyway.
 2. Accept the terms and install.
 3. Open Umi. A setup window asks your name and whether you want Mao, her example face. If you say no, she shows an emoji face instead.
-4. Leave it downloading: 11 to 14 GB, from 20 minutes to a few hours. If it stops, open Umi again and it goes on from there.
+4. Leave it downloading: 12 to 15 GB, from 20 minutes to a few hours. If it stops, open Umi again and it goes on from there.
 5. Umi starts by herself at the end. She needs 1 to 4 minutes to wake up, every time you open her.
 
 ## Talk to her

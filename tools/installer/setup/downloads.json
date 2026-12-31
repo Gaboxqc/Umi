@@ -85,6 +85,18 @@
    ],
    "to": "models/whisper-small",
    "license": "MIT"
+  },
+  {
+   "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
+   "revision": "REVISION",
+   "files": [
+    "config.json",
+    "vocab.txt",
+    "encoder-model.int8.onnx",
+    "decoder_joint-model.int8.onnx"
+   ],
+   "to": "models/parakeet",
+   "license": "CC-BY-4.0, by NVIDIA"
   }
  ],
  "mao": {

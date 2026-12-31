@@ -72,6 +72,7 @@ class Engines:
     grammar: str | None = None
     tts: Any | None = None
     stt: Any | None = None
+    wake_stt: Any | None = None         # listens for her name while she sleeps; None: ``stt`` does
     make_vad: Callable[[], Any] | None = None
     problems: list[str] = field(default_factory=list)
     memory: Any | None = None           # MemoryStore, opened; None: she remembers nothing
@@ -320,7 +321,8 @@ class VoiceSession:
         self._queue_stt(self._wake_check(event.audio, self._version))
 
     async def _wake_check(self, audio: bytes, version: int) -> None:
-        heard = await self._transcribe(audio)
+        wake_stt = self.engines.wake_stt
+        heard = await self._transcribe(audio, wake_stt)
         if self.mode != "sleep" or version != self._version:
             return
         name = heard_name(heard.text) if heard is not None else None
@@ -329,6 +331,9 @@ class VoiceSession:
             return
         await self._wake(f"name, heard {name!r}")
         if said_more(heard.text):             # "Umi, ¿qué hora es?": answered as a normal turn
+            if wake_stt is not None and wake_stt is not self.engines.stt:     # the ear for her name isn't the best one
+                better = await self._transcribe(audio)
+                heard = better if better is not None and better.text else heard
             turn_id = str(uuid.uuid4())
             lang = heard.lang if heard.lang in ("es", "en") else (self.turns.languages.last or "?")
             await self._send({"type": "transcript.final", "turn_id": turn_id, "text": heard.text, "lang": lang})
@@ -381,11 +386,12 @@ class VoiceSession:
 
         self._stt_chain = self._spawn(job())
 
-    async def _transcribe(self, audio: bytes):
+    async def _transcribe(self, audio: bytes, stt: Any | None = None):
         try:
-            assert self.engines.stt is not None   # audio only reaches here when hearing loaded
+            stt = stt or self.engines.stt
+            assert stt is not None                # audio only reaches here when hearing loaded
             started = time.perf_counter()
-            heard = await asyncio.to_thread(self.engines.stt.transcribe, audio)
+            heard = await asyncio.to_thread(stt.transcribe, audio)
             self._hearing_s = time.perf_counter() - started
             return heard
         except Exception as err:  # noqa: BLE001 - a bad clip must not end the session
