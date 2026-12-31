@@ -6,25 +6,24 @@
 export const MUTE_KEY = "umi.muteKey";                  // in localStorage; "" = no key
 export const DEFAULT_KEY = "Control+Alt+KeyM";          // not Ctrl+Shift+M: Discord and Teams mute with it
 
-export type KeyPress = Pick<KeyboardEvent, "code" | "keyCode" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
+export type KeyPress = Pick<KeyboardEvent, "keyCode" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
 export type Choice = { key: string } | { refused: string } | null;   // null: only Ctrl, Alt or Shift so far
 
-const MODIFIERS = /^(Control|Alt|Shift)(Left|Right)$/;
-const WORKS_ALONE = /^(F([1-9]|1[0-9]|2[0-4])|Pause|ScrollLock)$/;
+export const ALLOW_MIC = "🎙️ Umi needs your microphone: click Allow";     // the first time, before Windows' answer
 const HELP = "Use Ctrl or Alt with a letter or number, or an F key";
 
 /** What he pressed, as the shell's name for it ("Control+Alt+KeyM"), or why it can't be the key. */
 export function keyFrom(e: KeyPress): Choice {
-  if (MODIFIERS.test(e.code)) return null;
-  // Letters and numbers by what the keyboard says they are, not by where they sit (keyCode is Windows' own key code)
-  const typed = (e.keyCode >= 65 && e.keyCode <= 90 && `Key${String.fromCharCode(e.keyCode)}`)
-    || (e.keyCode >= 48 && e.keyCode <= 57 && `Digit${e.keyCode - 48}`);
-  const key = typed || e.code;
-  if (e.metaKey || !(typed || WORKS_ALONE.test(key))) return { refused: HELP };
+  // keyCode is Windows' own key code, the one it registers: a letter by what it types, not by where it sits, and
+  // there also for keys sent by a program (a macro pad), which can come without a code.
+  const n = e.keyCode;
+  if (n >= 16 && n <= 18) return null;                  // Shift, Ctrl, Alt
+  const typed = (n >= 65 && n <= 90 && `Key${String.fromCharCode(n)}`) || (n >= 48 && n <= 57 && `Digit${n - 48}`);
+  const key = typed || (n >= 112 && n <= 135 && `F${n - 111}`) || (n === 19 && "Pause") || (n === 145 && "ScrollLock");
+  if (e.metaKey || !key) return { refused: HELP };
   if (typed && !e.ctrlKey && !e.altKey) return { refused: `${HELP}: alone, you couldn't type it anymore` };
   if (key === "F12") return { refused: "Windows keeps F12 for itself" };
   if (key === "F4" && e.altKey) return { refused: "Alt+F4 closes windows" };
-  if ((key === "Pause" || key === "ScrollLock") && e.ctrlKey) return { refused: "Windows reads Ctrl with that key as Break" };
   return { key: [e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift", key].filter(Boolean).join("+") };
 }
 

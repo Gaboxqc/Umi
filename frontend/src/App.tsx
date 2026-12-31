@@ -10,7 +10,7 @@ import { Chat } from "./Chat";
 import { ACTION_EVENT, type ChatAction, type ChatSnap, LEVEL_EVENT, type Line, LINES_KEPT, SNAP_EVENT } from "./lib/chatlink";
 import { CoreConnection, type ConnectionState } from "./lib/core";
 import { Mic } from "./lib/mic";
-import { keyLabel, loadMuteKey, micNote, MUTE_KEY } from "./lib/mutekey";
+import { ALLOW_MIC, keyLabel, loadMuteKey, micNote, MUTE_KEY } from "./lib/mutekey";
 import { VoicePlayer, WebAudioOut } from "./lib/player";
 import type { AvatarState, CoreMessage, Emotion, MemoryItem, RunStatus } from "./lib/protocol";
 import {
@@ -41,7 +41,8 @@ export default function App() {
   const bubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [note, setNote] = useState<string | null>(null);              // the mute key's answer, over her sentence
   const [muteKey, setMuteKey] = useState(() => loadMuteKey(localStorage));
-  const micWork = useRef<Promise<void>>(Promise.resolve());           // one mic change at a time, in the order asked
+  const micWanted = useRef(false);
+  const micWork = useRef<Promise<void> | null>(null);                 // the mic change under way
   const keyWork = useRef<Promise<void>>(Promise.resolve());
   const herPlace = useRef<Place | null>(null);       // her window, in logical pixels
   const herColumn = useRef<HTMLDivElement>(null);
@@ -149,7 +150,7 @@ export default function App() {
   trayActions.current = {
     chat: () => void toggleChat(),
     mic: () => void toggleMic(),
-    "mute-key": () => void toggleMic().then(() => setNote(micNote(mic.on, asleep, mutedUntil))),
+    "mute-key": () => void muteKeyPressed(),
     sleep: () => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" }),
   };
   useEffect(() => {
@@ -389,7 +390,7 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    if (!note) return;
+    if (!note || note === ALLOW_MIC) return;            // that one stays until he answers
     const t = setTimeout(() => setNote(null), 2500);
     return () => clearTimeout(t);
   }, [note]);
@@ -416,8 +417,28 @@ export default function App() {
     });
   }
 
+  async function muteKeyPressed() {
+    // The first time ever, Windows asks for the microphone in her window: he may be looking elsewhere, or have her hidden.
+    const allowed = await navigator.permissions.query({ name: "microphone" });
+    if (!mic.on && allowed.state === "prompt") {
+      setNote(ALLOW_MIC);
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().show();
+    }
+    await toggleMic();
+    setNote(micNote(mic.on, asleep, mutedUntil));
+  }
+
+  /** On or off. Asked again while the mic is still starting, it ends the way he asked last. */
   function toggleMic(): Promise<void> {
-    micWork.current = micWork.current.then(switchMic);
+    micWanted.current = micWork.current ? !micWanted.current : !mic.on;
+    micWork.current ??= (async () => {
+      while (mic.on !== micWanted.current) {
+        const was = mic.on;
+        await switchMic();
+        if (mic.on === was) break;                       // it failed, and the notice says why
+      }
+    })().finally(() => (micWork.current = null));
     return micWork.current;
   }
 

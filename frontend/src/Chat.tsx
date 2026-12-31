@@ -187,8 +187,8 @@ function MuteKey(props: { muteKey: string; act: (a: ChatAction) => void }) {
   function pressed(e: React.KeyboardEvent) {
     if (!choosing) return;
     e.preventDefault();
-    if (e.code === "Escape") return done(muteKey);
-    if (e.code === "Delete" || e.code === "Backspace") return done("");
+    if (e.key === "Escape") return done(muteKey);
+    if (e.key === "Delete" || e.key === "Backspace") return done("");
     const choice = keyFrom(e.nativeEvent);
     if (!choice) return;
     if ("refused" in choice) setRefused(choice.refused);
