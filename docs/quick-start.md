@@ -29,9 +29,9 @@ Point at her and three buttons appear: mic, sleep and chat.
 1. Click the mic button. The first time, Windows asks for the microphone: click Allow. Green means she can hear you.
 2. Say hello in English or Spanish. She answers in the same language, about 2 seconds after you stop.
 3. Want to interrupt her? Just start talking, and she stops and listens.
-4. Prefer to type? Click her to open the chat, and write in the box at the bottom.
+4. Prefer to type? Click her to open the chat window, and write in the box at the bottom. Click her again to close it.
 
-She remembers what you tell her about yourself. To see it all, open the chat and click Memories. Forget deletes one.
+She remembers what you tell her about yourself. To see it all, open the chat and click Memories. Forget deletes one. Drag her to move her, and turn the mouse wheel over her to zoom. A click with the wheel shows all of her again.
 
 ## Things to ask her
 
