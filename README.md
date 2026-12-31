@@ -27,8 +27,8 @@ desktop. Every model runs on your own GPU: no cloud APIs, no API keys, no teleme
 - **Run your PC.** Open, close and switch apps, minimize or close all windows, change the volume, mute your mic for
   a while, turn off the PC. Only your own words can trigger an action, and she asks first before turning off the PC or
   closing Steam or Epic Games Launcher.
-- **Live on your desktop.** A see-through window you can drag anywhere, a speech bubble, a chat that opens beside
-  her, and a tray icon. Clicks around her reach the desktop.
+- **Live on your desktop.** A see-through window you can drag anywhere and zoom with the mouse wheel, a speech
+  bubble, a chat in its own window, and a tray icon. Clicks around her reach the desktop.
 - **Sleep and wake.** Asleep, she listens only for her name. She can start with Windows, asleep.
 - **Get out of the way of games.** While a Steam, Epic, Riot or Xbox game runs, her models are unloaded.
 - **Keep time.** Timers ("remind me at 18:30"), only when you ask for them.
