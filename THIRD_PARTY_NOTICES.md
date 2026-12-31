@@ -62,6 +62,14 @@ CC-BY-4.0, which requires attribution).
 | pixi-live2d-display 0.4.0 (Cubism 4 build) | github.com/guansss/pixi-live2d-display; same way | MIT, (c) 2020 guansss |
 | Live2D Cubism Core for Web | live2d.com; same way, never committed | Live2D Proprietary Software License Agreement ("Redistributable Code"), (c) Live2D Inc. Not MIT |
 | Placeholder Live2D model (OpenAmika's) | huggingface.co/MekaHime/MekaHime_Amika, `live2d/Amika/`, into `avatar/placeholder/` (gitignored) by the same script | (c) MekaHime Inc., personal use only, not redistributable. Never committed (hard rule 6) |
+| Example face Mao (installer only) | github.com/Live2D/CubismWebSamples, `Samples/Resources/Mao` at b1de66b, downloaded by the setup on the user's PC | Live2D Free Material License. This content uses sample data owned and copyrighted by Live2D Inc. Never committed or bundled |
+| Python 3.12.10 (installer only) | nuget.org/packages/python, downloaded by the setup | PSF License |
+| NVIDIA CUDA, cuBLAS and cuDNN libraries | pypi.org and llama.cpp's `cudart` zip | NVIDIA's CUDA Toolkit and cuDNN license agreements |
+| paraphrase-multilingual-MiniLM-L12-v2 | huggingface.co/sentence-transformers | Apache 2.0 |
+| Microsoft Visual C++ runtime (installer only, when missing) | aka.ms/vs/17/release/vc_redist.x64.exe | Microsoft Software License Terms |
+
+The installer (`tools/installer`) contains Umi's code, PixiJS, pixi-live2d-display, Live2D Cubism Core and her voice
+clips (made with Qwen3-TTS). Everything else in the table is downloaded from its own page on the first start.
 
 ## faster-qwen3-tts
 

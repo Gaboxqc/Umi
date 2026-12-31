@@ -1,4 +1,4 @@
-# Umi contracts (v0.13)
+# Umi contracts (v0.14)
 
 These are the fixed formats every part of Umi agrees on. Change this file first, then the code,
 in the same commit, and bump the version at the top when you do.
@@ -57,7 +57,7 @@ eyes. A state change while her voice plays waits until she is quiet.
 and state (the OpenAmika format, so its Setup page and models work as they are):
 
 ```jsonc
-{ "config": { "display_name": "…", "scale": 0.85, "mouth_open_param": "ParamMouthOpenY",
+{ "config": { "display_name": "…", "scale": 0.85, "mouth_open_param": "ParamMouthOpenY", "credit": "…",
               "mouth_form_param": "ParamMouthForm" },
   "banks":  { "happy": { "emotes":    [{ "name": "smile", "likelihood": 80 }],
                          "movements": [{ "name": "casual_happy", "likelihood": 100 }] },
@@ -67,6 +67,7 @@ and state (the OpenAmika format, so its Setup page and models work as they are):
 - The card's `avatar.banks` file (section 5), when it is not the model's own `banks.json`, goes on top of
   it key by key and field by field: an entry that gives only `emotes` keeps the model's motions. That is
   how Umi's choices for a model live outside the model's folder.
+- `config.credit` (optional, since v0.14): the line the model's license asks for. The app shows it under the chat.
 - Keys: the ten emotions, and the states `__idle__`, `__listening__`, `__thinking__`, `__sleeping__`.
   `emotes` are expressions (`*.exp3.json`), `movements` motions (`*.motion3.json`), by file name without
   the extension. `likelihood` is an independent 0-100 roll per entry.
@@ -267,6 +268,8 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    The note is left out when the question names something the user said earlier in this conversation
    (a word of 3+ letters, not a function or recall word, found in an earlier user message: `said_earlier`
    in `turns.py`): then the answer is there, and with the note she said "no me lo has dicho" (T1 run).
+   Since v0.14 it is also left out when the user asks for their own name ("What's my name?", "¿Cómo me llamo?";
+   `asks_own_name` in `turns.py`): the system prompt says it, and with the note she said she didn't know it.
 9. **Time note (since v0.5):** the user message sent to the LLM also gets
    `\n\n(It is Sunday 29 November 2026, 14:03.)`, the local time when the request is built, just before
    the rule-7 hint, so the order is: memory block, interruption prefix, the user's words, time note,

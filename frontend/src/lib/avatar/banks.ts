@@ -19,7 +19,10 @@ export type Banks = Record<Emotion | StateKey, Bank>;
 export type AvatarInfo =
   | {
       ok: true; name: string; model3_url: string; banks: Banks; motions: string[]; expressions: string[];
-      config: { display_name?: string; scale?: number; mouth_open_param?: string; mouth_form_param?: string };
+      config: {
+        display_name?: string; scale?: number; mouth_open_param?: string; mouth_form_param?: string;
+        credit?: string;                // the line the model's license asks for, shown under the chat (v0.14)
+      };
     }
   | { ok: false; reason: string };
 
