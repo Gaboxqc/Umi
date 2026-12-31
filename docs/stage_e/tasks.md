@@ -49,8 +49,10 @@ Built (de1843a). PC 2026-12-30: a click beside her reached the Notepad window be
 
 ## S3. The chat beside her
 
-- [ ] A click on her opens the chat panel on the side with more room (the window widens); a click again or ×
-      closes it. The panel is today's chat (subtitles, typing, memories, timers, mic, unmute).
+- [ ] A click on her shows the chat's own window (first beside her on the side with more room, then where he left
+      it, his size); a click again or its × hides it. Today's chat (subtitles, typing, memories, timers, mic,
+      unmute). Changed 2026-12-31 from one widening window (Gabox's bugs; design E1).
+- [ ] The wheel over her zooms her toward the cursor; middle click shows her whole figure; kept across starts.
 - [ ] The `/ws` session stays the same (D4).
 
 **Done when (PC check):** open and close it 5 times while she talks: no reconnect in the core log.
