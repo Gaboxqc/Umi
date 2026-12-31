@@ -14,6 +14,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 /// A box in CSS pixels, from the window's top-left corner.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -39,6 +40,24 @@ fn set_hit_boxes(boxes: Vec<HitBox>, state: tauri::State<'_, HitBoxes>) {
   if let Ok(mut held) = state.0.lock() {
     *held = boxes;
   }
+}
+
+/// The key that turns her mic on or off from any window, such as "Control+Alt+KeyM" (frontend/src/lib/mutekey.ts); ""
+/// for none. It replaces the one before. Windows gives a key to one app only: an error when another app has it.
+#[tauri::command]
+fn set_mute_key(app: AppHandle, key: String) -> Result<(), String> {
+  let keys = app.global_shortcut();
+  keys.unregister_all().map_err(|err| err.to_string())?;
+  if key.is_empty() {
+    return Ok(());
+  }
+  keys
+    .on_shortcut(key.as_str(), |app, _, event| {
+      if event.state == ShortcutState::Pressed {
+        let _ = app.emit_to("main", "tray", "mute-key"); // the page holds the mic; her window stays as it is
+      }
+    })
+    .map_err(|err| err.to_string())
 }
 
 /// Is the point (CSS pixels from the window's corner) inside one of the boxes? No boxes: everywhere is inside.
@@ -327,7 +346,8 @@ pub fn run() {
     .manage(HitBoxes::default())
     .manage(UmiRun::default())
     .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--asleep"])))
-    .invoke_handler(tauri::generate_handler![set_hit_boxes, started_asleep])
+    .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+    .invoke_handler(tauri::generate_handler![set_hit_boxes, set_mute_key, started_asleep])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -384,6 +404,14 @@ mod tests {
     assert_eq!(state_in(reply).as_deref(), Some("paused"));
     assert_eq!(state_in("HTTP/1.1 500 Internal Server Error\r\n\r\noops"), None);
     assert_eq!(state_in(""), None);
+  }
+
+  #[test]
+  fn the_shell_knows_the_names_the_page_gives_the_mute_key() {
+    use tauri_plugin_global_shortcut::Shortcut;
+    for key in ["Control+Alt+KeyM", "Alt+Shift+Digit3", "Control+F24", "Pause", "ScrollLock"] {
+      assert!(key.parse::<Shortcut>().is_ok(), "{key}");
+    }
   }
 
   #[test]

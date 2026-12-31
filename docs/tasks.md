@@ -109,3 +109,17 @@ llama-server so its VRAM is freed (G2).
 - [ ] Log the result in `docs/DECISIONS.md`; update "Current stage" in CLAUDE.md.
 
 **Done when:** Gabox approves the gate.
+
+---
+
+# New features (Gabox, 2026-12-31)
+
+## N1. A mute key
+
+- [x] A key that turns her mic on or off while any window is in front; other apps keep the microphone.
+- [x] He chooses it in the chat window (Esc keeps it, Delete leaves none); kept across starts. A key another app
+      already has gives a notice and the old one stays.
+- [x] Her bubble says whether she hears him.
+
+**Done when (PC check):** with another window in front the key turns her mic off and on, the bubble says so, and a
+key chosen in the chat still works after a restart.

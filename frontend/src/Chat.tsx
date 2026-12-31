@@ -2,6 +2,7 @@
 // (ChatWindow below), or beside her in a plain browser. It only shows what her window sends and asks it to act.
 import { useEffect, useRef, useState } from "react";
 import { ACTION_EVENT, type ChatAction, type ChatSnap, LEVEL_EVENT, SNAP_EVENT } from "./lib/chatlink";
+import { keyFrom, keyLabel } from "./lib/mutekey";
 import type { AvatarState, Emotion } from "./lib/protocol";
 
 const FACES: Record<Emotion, string> = {
@@ -161,8 +162,48 @@ export function Chat(props: { snap: ChatSnap; level: number; act: (a: ChatAction
           />
         </form>
         <button onClick={() => act({ kind: "stop" })} className="rounded-full bg-rose-600 px-4 py-2 font-medium">Stop</button>
+        {snap.muteKey !== null ? <MuteKey muteKey={snap.muteKey} act={act} /> : null}
         {snap.credit ? <div className="w-full text-[10px] leading-tight text-slate-500">{snap.credit}</div> : null}
       </footer>
+    </div>
+  );
+}
+
+/** The key that turns her mic on or off from any window: click it, then press the new one. */
+function MuteKey(props: { muteKey: string; act: (a: ChatAction) => void }) {
+  const { muteKey, act } = props;
+  const [choosing, setChoosing] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+
+  function choose() {
+    setChoosing(true);
+    setRefused(null);
+    act({ kind: "muteKey", key: null });            // or pressing the same key again would only switch her mic
+  }
+  function done(key: string) {
+    setChoosing(false);
+    act({ kind: "muteKey", key });
+  }
+  function pressed(e: React.KeyboardEvent) {
+    if (!choosing) return;
+    e.preventDefault();
+    if (e.code === "Escape") return done(muteKey);
+    if (e.code === "Delete" || e.code === "Backspace") return done("");
+    const choice = keyFrom(e.nativeEvent);
+    if (!choice) return;
+    if ("refused" in choice) setRefused(choice.refused);
+    else done(choice.key);
+  }
+
+  return (
+    <div className="w-full text-xs text-slate-400">
+      Mute key:{" "}
+      <button onClick={choose} onKeyDown={pressed} onBlur={() => choosing && done(muteKey)}
+              className={`rounded px-2 py-0.5 text-slate-200 ${choosing ? "bg-sky-700" : "bg-slate-800 hover:bg-slate-700"}`}
+              title="Turns Umi's mic on or off from any window. Other apps still hear you. Click to change it.">
+        {choosing ? "Press the new key…" : muteKey ? keyLabel(muteKey) : "none"}
+      </button>
+      {choosing ? <span className="ml-2">{refused ?? "Esc: keep it. Delete: no key."}</span> : null}
     </div>
   );
 }
