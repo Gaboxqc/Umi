@@ -27,8 +27,8 @@ desktop. Every model runs on your own GPU: no cloud APIs, no API keys, no teleme
 - **Run your PC.** Open, close and switch apps, minimize or close all windows, change the volume, mute your mic for
   a while, turn off the PC. Only your own words can trigger an action, and she asks first before turning off the PC or
   closing Steam or Epic Games Launcher.
-- **Live on your desktop.** A see-through window you can drag anywhere, a speech bubble, a chat that opens beside
-  her, and a tray icon. Clicks around her reach the desktop.
+- **Live on your desktop.** A see-through window you can drag anywhere and zoom with the mouse wheel, a speech
+  bubble, a chat in its own window, and a tray icon. Clicks around her reach the desktop.
 - **Sleep and wake.** Asleep, she listens only for her name. She can start with Windows, asleep.
 - **Get out of the way of games.** While a Steam, Epic, Riot or Xbox game runs, her models are unloaded.
 - **Keep time.** Timers ("remind me at 18:30"), only when you ask for them.
@@ -83,8 +83,9 @@ how each stage went.
 ## Installing her
 
 Get the installer from [releases](https://github.com/Gaboxqc/Umi/releases) and follow the
-[quick start guide](docs/quick-start.md). It needs Windows 11, an NVIDIA card with 12 GB (with 8 GB you can only type to
-her) and 30 GB free, and downloads about 14 GB on the first start.
+[quick start guide](docs/quick-start.md). It needs Windows 11, an NVIDIA card with 8 GB or more and
+30 GB free, and downloads 11 to 14 GB on the first start. The setup picks the version for the card: with 8 GB she keeps
+her voice but gets a smaller brain (Qwen3.5-4B, [`backend/presets/8gb.yaml`](backend/presets/8gb.yaml)).
 
 ## Running from source
 

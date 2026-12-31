@@ -28,8 +28,18 @@
     "Qwen3.5-9B-Q4_K_M.gguf"
    ],
    "to": "models",
-   "needs_voice": false,
-   "license": "Apache 2.0"
+   "license": "Apache 2.0",
+   "card": "12"
+  },
+  {
+   "repo": "unsloth/Qwen3.5-4B-GGUF",
+   "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+   "files": [
+    "Qwen3.5-4B-Q4_K_M.gguf"
+   ],
+   "to": "models",
+   "license": "Apache 2.0",
+   "card": "8"
   },
   {
    "repo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
@@ -43,7 +53,6 @@
     "model.safetensors"
    ],
    "to": "models/embed/minilm",
-   "needs_voice": false,
    "license": "Apache 2.0"
   },
   {
@@ -63,7 +72,6 @@
     "speech_tokenizer/preprocessor_config.json"
    ],
    "to": "models/tts",
-   "needs_voice": true,
    "license": "Apache 2.0"
   },
   {
@@ -76,7 +84,6 @@
     "vocabulary.txt"
    ],
    "to": "models/whisper-small",
-   "needs_voice": true,
    "license": "MIT"
   }
  ],
