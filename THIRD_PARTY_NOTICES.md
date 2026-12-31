@@ -50,7 +50,7 @@ CC-BY-4.0, which requires attribution).
 
 | Name | Source | License |
 | --- | --- | --- |
-| Qwen3.5-9B (Unsloth Q4_K_M GGUF) | huggingface.co/unsloth | Apache 2.0 |
+| Qwen3.5-9B and Qwen3.5-4B (Unsloth Q4_K_M GGUF) | huggingface.co/unsloth | Apache 2.0 |
 | llama.cpp | github.com/ggml-org/llama.cpp | MIT |
 | Qwen3-TTS-12Hz-0.6B-Base, Qwen3-TTS-12Hz-1.7B-VoiceDesign | huggingface.co/Qwen | Apache 2.0 |
 | faster-qwen3-tts, qwen-tts-hf | pypi.org/project/faster-qwen3-tts | MIT (qwen-tts-hf: Apache 2.0, from Qwen3-TTS) |

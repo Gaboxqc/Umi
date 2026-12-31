@@ -18,8 +18,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "build" / "installer" / "payload"
-TRACKED = ("backend/umi", "backend/prompts", "backend/requirements-lock.txt", "LICENSE", "THIRD_PARTY_NOTICES.md")
-ALLOWED = re.compile(r"backend/umi/([a-z0-9_]+/)*[a-z0-9_]+\.py|backend/prompts/[\w.]+|backend/requirements-lock\.txt|LICENSE"
+TRACKED = ("backend/umi", "backend/prompts", "backend/presets", "backend/requirements-lock.txt", "LICENSE", "THIRD_PARTY_NOTICES.md")
+ALLOWED = re.compile(r"backend/umi/([a-z0-9_]+/)*[a-z0-9_]+\.py|backend/prompts/[\w.]+|backend/presets/\w+\.yaml"
+                     r"|backend/requirements-lock\.txt|LICENSE"
                      r"|THIRD_PARTY_NOTICES\.md|setup/[\w.]+\.(ps1|py|json|txt)|voice/refs/(refs\.json|(es|en)_[a-z]+\.wav)")
 PRIVATE = re.compile(rb"C:\\+Users\\+[A-Za-z]|gh[pousr]_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|[\w.]+@gmail\.com")
 

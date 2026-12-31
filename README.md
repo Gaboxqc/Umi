@@ -83,8 +83,9 @@ how each stage went.
 ## Installing her
 
 Get the installer from [releases](https://github.com/Gaboxqc/Umi/releases) and follow the
-[quick start guide](docs/quick-start.md). It needs Windows 11, an NVIDIA card with 12 GB (with 8 GB you can only type to
-her) and 30 GB free, and downloads about 14 GB on the first start.
+[quick start guide](docs/quick-start.md). It needs Windows 11, an NVIDIA card with 8 GB or more and
+30 GB free, and downloads 11 to 14 GB on the first start. The setup picks the version for the card: with 8 GB she keeps
+her voice but gets a smaller brain (Qwen3.5-4B, [`backend/presets/8gb.yaml`](backend/presets/8gb.yaml)).
 
 ## Running from source
 

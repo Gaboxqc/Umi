@@ -78,7 +78,7 @@ tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the ru
                          and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
 tools/installer/         The installer for other PCs: build.ps1 (stage.py collects the core, setup scripts and voice clips, then
                          Tauri builds the NSIS .exe), hooks.nsh, setup/ (runs on the first start there: setup.ps1 and
-                         get_models.py download Python, libraries, llama.cpp, models and Mao, pinned in downloads.json)
+                         get_models.py download Python, libraries, llama.cpp, models and Mao, pinned in downloads.json; a card under 12 GB gets presets/8gb.yaml)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -202,7 +202,7 @@ cd src-tauri; cargo test --lib; cd ..   # the shell's tests (click-through boxes
 npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # her window only, for this PC (it runs the core from this repo)
 cd ..
-# The installer for another PC (its first start downloads ~14 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+# The installer for another PC (its first start downloads 11-14 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
 powershell -ExecutionPolicy Bypass -File tools\installer\build.ps1
 # When the libraries or downloads change: bump tools\installer\setup\version.txt, so installed copies run the setup again.
 ```

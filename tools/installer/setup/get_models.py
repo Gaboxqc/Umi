@@ -4,7 +4,7 @@ Run by setup.ps1 with the new venv's Python, from the install folder. What to ge
 downloads.json. A file that is already there and complete isn't downloaded again, so running it twice is safe.
 Nothing is sent anywhere: these are plain downloads from Hugging Face and GitHub.
 
-    backend\\.venv\\Scripts\\python.exe setup\\get_models.py --name Ana [--no-voice] [--no-face]
+    backend\\.venv\\Scripts\\python.exe setup\\get_models.py --name Ana --card 12|8 [--no-face]
 """
 from __future__ import annotations
 
@@ -79,19 +79,34 @@ def face(entry: dict) -> None:
     shutil.copyfile(SETUP / "mao_banks.json", dest / "umi_banks.json")
 
 
-def write_settings(name: str, voice: bool) -> None:
-    """backend/settings.yaml, unless there is one: the tester's own changes stay."""
+def first_settings(name: str, voice: bool) -> str:
+    """What the first test installer wrote (0.1.0), so an update can tell it from a file the user changed."""
+    return "\n".join(["# Written by the setup. Every setting and its default: backend\\umi\\settings.py",
+                      f"user_name: {json.dumps(clean_name(name), ensure_ascii=False)}",
+                      f"voice: {'true' if voice else 'false'}",
+                      "tts:", "  model: models/tts",
+                      "stt:", "  model: models/whisper-small",
+                      "run:", "  start_timeout_s: 900      # a slow disk needs minutes to load her"]) + "\n"
+
+
+def write_settings(name: str, card: str) -> None:
+    """backend/settings.yaml, unless there is one: the user's own changes stay. An 8 GB card gets backend/presets/8gb.yaml
+    with the installed paths added, also when 0.1.0 had made her text only there."""
+    import yaml
+
     path = HOME / "backend" / "settings.yaml"
-    if path.exists():
+    if path.exists() and not (card == "8" and path.read_text(encoding="utf-8") == first_settings(name, voice=False)):
         print("  backend\\settings.yaml is already there: left as it is")
         return
-    lines = ["# Written by the setup. Every setting and its default: backend\\umi\\settings.py",
-             f"user_name: {json.dumps(clean_name(name), ensure_ascii=False)}",
-             f"voice: {'true' if voice else 'false'}",
-             "tts:", "  model: models/tts",
-             "stt:", "  model: models/whisper-small",
-             "run:", "  start_timeout_s: 900      # a slow disk needs minutes to load her"]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    preset = HOME / "backend" / "presets" / "8gb.yaml"
+    settings = yaml.safe_load(preset.read_text(encoding="utf-8")) if card == "8" else {}
+    ours = {"tts": {"model": "models/tts"}, "stt": {"model": "models/whisper-small"},
+            "run": {"start_timeout_s": 900}}            # a slow disk needs minutes to load her
+    settings = {"user_name": clean_name(name), "voice": True, **settings}
+    for section, values in ours.items():
+        settings[section] = {**settings.get(section, {}), **values}
+    head = f"# Written by the setup for a card with {card} GB. Every setting and its default: backend\\umi\\settings.py\n"
+    path.write_text(head + yaml.safe_dump(settings, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
 def clean_name(name: str) -> str:
@@ -102,16 +117,16 @@ def clean_name(name: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", default=os.environ.get("UMI_USER_NAME", ""), help="what she calls the user")
-    ap.add_argument("--no-voice", action="store_true", help="text only: no voice and hearing models")
+    ap.add_argument("--card", choices=("12", "8"), default="12", help="GB of the graphics card: 8 gets the smaller brain")
     ap.add_argument("--no-face", action="store_true", help="don't download the example face")
     args = ap.parse_args()
     todo = json.loads((SETUP / "downloads.json").read_text(encoding="utf-8"))
     for entry in todo["huggingface"]:
-        if not (args.no_voice and entry["needs_voice"]):
+        if entry.get("card", args.card) == args.card:
             hugging_face(entry)
     if not args.no_face:
         face(todo["mao"])
-    write_settings(args.name, voice=not args.no_voice)
+    write_settings(args.name, args.card)
     return 0
 
 

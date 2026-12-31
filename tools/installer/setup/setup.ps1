@@ -3,10 +3,11 @@
 # carry: Python, the libraries, llama.cpp, her models and an example face. Everything goes inside the install folder.
 # Closing it is safe: open Umi again and it goes on where it stopped.
 #
-#   powershell -ExecutionPolicy Bypass -File setup\setup.ps1 [-Name Ana] [-Face yes|no] [-Unattended] [-NoStart]
+#   powershell -ExecutionPolicy Bypass -File setup\setup.ps1 [-Name Ana] [-Face yes|no] [-Size 12|8] [-Unattended] [-NoStart]
 #
 # ASCII only: Windows PowerShell 5.1 reads a file with no BOM in the PC's own code page.
-param([string]$Name = "", [ValidateSet("", "yes", "no")][string]$Face = "", [switch]$Unattended, [switch]$NoStart)
+param([string]$Name = "", [ValidateSet("", "yes", "no")][string]$Face = "", [ValidateSet("", "12", "8")][string]$Size = "",
+      [switch]$Unattended, [switch]$NoStart)
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -17,7 +18,7 @@ $Venv = Join-Path $UmiHome "backend\.venv"
 $Python = Join-Path $Venv "Scripts\python.exe"
 $NeedDiskGB = 30
 $FullVramMB = 11500      # her models use about 10.6 GB with Windows and a few apps (docs/DECISIONS.md, S8)
-$TextVramMB = 7900       # text only: the language model and her memory
+$SmallVramMB = 7900      # the 8 GB version: a smaller brain, same voice (backend\presets\8gb.yaml)
 $MinCuda = 13            # the llama.cpp build is a CUDA 13 one
 
 try { $Host.UI.RawUI.WindowTitle = "Umi setup" } catch { }
@@ -70,7 +71,7 @@ try {
   $pins = Get-Content -LiteralPath (Join-Path $SetupDir "downloads.json") -Raw | ConvertFrom-Json
 
   Say "Hi! This gets Umi ready on this PC. It happens once." "White"
-  Say "It downloads about 14 GB, so it can take from 20 minutes to a few hours, depending on your internet."
+  Say "It downloads 11 to 14 GB, so it can take from 20 minutes to a few hours, depending on your internet."
   Say "You can close this window and open Umi later: it goes on from where it stopped."
 
   Step "1 of 6: checking this PC"
@@ -84,7 +85,7 @@ try {
   }
   if ($UmiHome.Length -gt 70) { Stop-Setup "The folder name is too long for Windows: $UmiHome. Uninstall Umi and install her somewhere shorter, for example D:\Umi." }
   $smi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
-  if (-not $smi) { Stop-Setup "No NVIDIA graphics card (or driver) found. Umi runs on an NVIDIA card with 12 GB of memory or more. If you have one, install its driver from https://www.nvidia.com/drivers and open Umi again." }
+  if (-not $smi) { Stop-Setup "No NVIDIA graphics card (or driver) found. Umi runs on an NVIDIA card with 8 GB of memory or more. If you have one, install its driver from https://www.nvidia.com/drivers and open Umi again." }
   $card = (& nvidia-smi.exe --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits | Select-Object -First 1) -split "\s*,\s*"
   $vram = [int]$card[1]
   $header = (& nvidia-smi.exe) -join "`n"
@@ -92,11 +93,11 @@ try {
   if ($header -match "CUDA[^:|]*:\s*(\d+)\.(\d+)" -and [int]$Matches[1] -lt $MinCuda) {
     Stop-Setup "Your NVIDIA driver is too old for her. Update it from https://www.nvidia.com/drivers, restart the PC and open Umi again."
   }
-  if ($vram -lt $TextVramMB) { Stop-Setup "This card has $vram MB of memory. Umi needs 12 GB to talk (8 GB for text only), so she can't run here. Please tell whoever sent her to you." }
-  $voice = $vram -ge $FullVramMB
-  if (-not $voice) {
-    Say "This card has less than 12 GB, so she can't have her voice and hearing: you could only type to her." "Yellow"
-    if (-not (Ask-Yes "Install the text-only Umi?")) { Stop-Setup "Nothing was installed." }
+  if ($vram -lt $SmallVramMB) { Stop-Setup "This card has $vram MB of memory. Umi needs at least 8 GB, so she can't run here. Please tell whoever sent her to you." }
+  $version = if ($Size) { $Size } elseif ($vram -ge $FullVramMB) { "12" } else { "8" }     # -Size 8: try the small one here
+  if ($version -eq "8") {
+    Say "  This card gets the 8 GB Umi: the same voice, with a smaller brain." "Yellow"
+    Say "  She needs almost the whole card, so close your browser and other apps while you talk to her." "Yellow"
   }
   $drive = New-Object System.IO.DriveInfo ([IO.Path]::GetPathRoot($UmiHome))
   $free = [math]::Round($drive.AvailableFreeSpace / 1GB, 1)
@@ -168,7 +169,7 @@ try {
   }
   Say "  ready"
 
-  Step "5 of 6: her brain, voice, hearing and memory (about 10 GB)"
+  Step "5 of 6: her brain, voice, hearing and memory (6 to 10 GB)"
   $llama = Join-Path $UmiHome "tools\llama.cpp"
   $llamaDone = Join-Path $llama "umi-build.txt"
   if (-not ((Test-Path -LiteralPath $llamaDone) -and ((Get-Content -LiteralPath $llamaDone -Raw).Trim() -eq $pins.llama_cpp.build))) {
@@ -178,14 +179,13 @@ try {
     Set-Content -LiteralPath $llamaDone -Value $pins.llama_cpp.build -Encoding ASCII
   }
   $env:UMI_USER_NAME = $Name          # through the environment: a name with quotes can't break the command line
-  $getModels = @((Join-Path $SetupDir "get_models.py"))
-  if (-not $voice) { $getModels += "--no-voice" }
+  $getModels = @((Join-Path $SetupDir "get_models.py"), "--card", $version)
   if ($Face -ne "yes") { $getModels += "--no-face" }
   Run "Downloading her models" $Python $getModels
 
   Step "6 of 6: checking that it all works"
   Run "The graphics card check" $Python @("-c", "import torch; assert torch.cuda.is_available(), 'the card is not usable'; print('  graphics card:', torch.cuda.get_device_name(0), '-', float((torch.ones(8, device='cuda') * 2).sum()))")
-  if ($voice) { Run "The voice check" $Python @("-c", "import faster_whisper, faster_qwen3_tts; print('  voice and hearing: ok')") }
+  Run "The voice check" $Python @("-c", "import faster_whisper, faster_qwen3_tts; print('  voice and hearing: ok')")
   $out = cmd.exe /c "`"$llama\llama-server.exe`" --version 2>&1"
   if ($LASTEXITCODE -ne 0) { throw "llama-server doesn't start (code $LASTEXITCODE): $out" }
   Say "  brain: ok"
