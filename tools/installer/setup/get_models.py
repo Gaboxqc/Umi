@@ -18,6 +18,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import window
+
 SETUP = Path(__file__).resolve().parent
 HOME = SETUP.parent
 os.environ.setdefault("HF_HOME", str(HOME / "models" / "hf"))
@@ -41,25 +43,81 @@ def retry(what: str, job) -> None:
         except Exception as err:  # noqa: BLE001 - a dropped connection: the next try goes on where it stopped
             print(f"    {what}: {type(err).__name__}: {err}")
             if attempt == TRIES:
-                raise SystemExit(f"Couldn't download {what}. Check the internet and start Umi again: "
-                                 "it goes on from here.") from err
+                raise window.fail(f"Couldn't download {what}. Check the internet and try again: "
+                                  "it goes on from here.") from err
             time.sleep(5 * attempt)
 
 
-def hugging_face(entry: dict) -> None:
+def hugging_face(entry: dict, bars: type | None = None) -> None:
     from huggingface_hub import snapshot_download
 
     print(f"  {entry['repo']} ({entry['license']})")
     dest = HOME / entry["to"]
     retry(entry["repo"], lambda: snapshot_download(entry["repo"], revision=entry["revision"], local_dir=str(dest),
-                                                   allow_patterns=entry["files"], max_workers=4))
+                                                   allow_patterns=entry["files"], max_workers=4, tqdm_class=bars))
     for name in entry["files"] or []:
         if not (dest / name).is_file():
-            raise SystemExit(f"{entry['repo']}: {name} is missing after the download")
+            raise window.fail(f"{entry['repo']}: {name} is missing after the download")
+
+
+def sizes(entry: dict) -> dict[str, int]:
+    """Bytes of each file of an entry, asked from Hugging Face."""
+    from huggingface_hub import snapshot_download
+
+    found: dict[str, int] = {}
+
+    def ask() -> None:
+        for f in snapshot_download(entry["repo"], revision=entry["revision"], local_dir=str(HOME / entry["to"]),
+                                   allow_patterns=entry["files"], dry_run=True):
+            found[f.filename] = f.file_size or 0
+
+    retry(entry["repo"], ask)
+    return found
+
+
+def bars_for(meter: window.Meter, before: int, dest: Path, files: dict[str, int]) -> type:
+    """A stand-in for Hugging Face's progress bars that tells the setup window. ``before``: the bytes of the entries
+    already done. Its byte bars count only the files that still have to come, so the ones on disk are added."""
+    from huggingface_hub.utils import tqdm
+
+    class Bars(tqdm):
+        def __init__(self, *args, **kwargs) -> None:
+            self.counts = kwargs.get("unit") == "B"
+            self.got = kwargs.get("initial") or 0
+            self.start = before + sum(size for name, size in files.items()
+                                      if (dest / name).is_file() and (dest / name).stat().st_size == size)
+            super().__init__(*args, **kwargs)
+
+        def update(self, n=1):
+            self.got += n or 0
+            if self.counts:
+                meter.show(self.start + self.got)
+            return super().update(n)
+
+        def display(self, *args, **kwargs) -> None:      # drawn by the window, not here
+            pass
+
+    return Bars
+
+
+def models(entries: list[dict]) -> None:
+    if not window.ON:
+        for entry in entries:
+            hugging_face(entry)
+        return
+    window.tell("busy", text="Asking for the list of files")
+    files = [sizes(entry) for entry in entries]
+    meter, before = window.Meter(sum(sum(f.values()) for f in files)), 0
+    for entry, its_files in zip(entries, files, strict=True):
+        meter.show(before, entry.get("what", entry["repo"]))
+        hugging_face(entry, bars_for(meter, before, HOME / entry["to"], its_files))
+        before += sum(its_files.values())
+        meter.show(before)
 
 
 def face(entry: dict) -> None:
     print("  Mao, her example face (Live2D Inc.'s sample data)")
+    window.tell("busy", text="Mao, her example face")
     dest = HOME / entry["to"]
     for rel, (size, digest) in entry["files"].items():
         path = dest / rel
@@ -121,9 +179,7 @@ def main() -> int:
     ap.add_argument("--no-face", action="store_true", help="don't download the example face")
     args = ap.parse_args()
     todo = json.loads((SETUP / "downloads.json").read_text(encoding="utf-8"))
-    for entry in todo["huggingface"]:
-        if entry.get("card", args.card) == args.card:
-            hugging_face(entry)
+    models([entry for entry in todo["huggingface"] if entry.get("card", args.card) == args.card])
     if not args.no_face:
         face(todo["mao"])
     write_settings(args.name, args.card)

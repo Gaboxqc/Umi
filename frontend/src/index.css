@@ -6,3 +6,19 @@ body,
 #root {
   background: transparent;
 }
+
+/* The setup's bar while nothing tells how much is left (Setup.tsx). */
+.setup-busy {
+  animation: setup-busy 1.6s ease-in-out infinite alternate;
+}
+@keyframes setup-busy {
+  to {
+    transform: translateX(200%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-busy {
+    animation: none;
+    opacity: 0.5;
+  }
+}
