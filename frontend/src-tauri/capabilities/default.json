@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Her window (Stage E): hide/show, her place and size, the chat beside her, dragging (S2)",
+  "description": "Her window and the chat's own window (Stage E): hide/show, place and size, dragging her (S2), events between the two (S3)",
   "windows": [
-    "main"
+    "main",
+    "chat"
   ],
   "permissions": [
     "core:default",

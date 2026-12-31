@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_WIDTH, loadPlace, onScreen, PLACE_KEY, savePlace, withChat } from "./desktop";
+import { CHAT_KEY, CHAT_SIZE, chatBeside, HOME_VIEW, loadPlace, loadView, onScreen, PLACE_KEY, savePlace, VIEW_KEY, zoomAt, ZOOM_MAX } from "./desktop";
 
 const screen = { x: 0, y: 0, width: 1920, height: 1040 };
 const right = { x: 1920, y: 0, width: 2560, height: 1400 };
@@ -37,11 +37,56 @@ describe("her place on the desktop (S1, D3)", () => {
   });
 });
 
-describe("the chat beside her (S3)", () => {
-  it("opens on the side with more room", () => {
-    expect(withChat({ x: 100, y: 0, width: 320, height: 480 }, screen)).toEqual(
-      { place: { x: 100, y: 0, width: 320 + CHAT_WIDTH, height: 480 }, chatLeft: false });
-    expect(withChat({ x: 1500, y: 0, width: 320, height: 480 }, screen)).toEqual(
-      { place: { x: 1500 - CHAT_WIDTH, y: 0, width: 320 + CHAT_WIDTH, height: 480 }, chatLeft: true });
+describe("the chat's own window (S3)", () => {
+  it("first opens beside her, on the side with more room, bottoms level", () => {
+    expect(chatBeside({ x: 100, y: 500, width: 320, height: 480 }, screen)).toEqual(
+      { x: 428, y: 460, ...CHAT_SIZE });
+    expect(chatBeside({ x: 1500, y: 500, width: 320, height: 480 }, screen)).toEqual(
+      { x: 1500 - CHAT_SIZE.width - 8, y: 460, ...CHAT_SIZE });
+  });
+
+  it("stays on her screen", () => {
+    expect(chatBeside({ x: 0, y: 0, width: 1700, height: 300 }, screen)).toMatchObject({ x: 1540, y: 0 });
+    expect(chatBeside({ x: 2000, y: 1000, width: 320, height: 400 }, right).x).toBe(2000 + 320 + 8);
+  });
+
+  it("keeps its own place, apart from hers", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    savePlace(storage, { x: 1, y: 2, width: 400, height: 600 }, CHAT_KEY);
+    expect(loadPlace(storage)).toBeNull();
+    expect(loadPlace(storage, CHAT_KEY)).toEqual({ x: 1, y: 2, width: 400, height: 600 });
+  });
+});
+
+describe("zooming her like a streamer's model", () => {
+  const size = { width: 320, height: 480 };
+
+  it("keeps the point under the cursor in place", () => {
+    const v = zoomAt(HOME_VIEW, -100, 160, 100, size);       // zoom in on her face
+    expect(v.zoom).toBeCloseTo(1.1);
+    // the face was 140 px above the middle; after the zoom it is still at y=100
+    expect(240 + v.dy + v.zoom * (100 - 240)).toBeCloseTo(100);
+    expect(v.dx).toBeCloseTo(0);
+  });
+
+  it("goes back out and stays within its limits", () => {
+    const back = zoomAt(zoomAt(HOME_VIEW, -100, 50, 60, size), 100, 50, 60, size);
+    expect(back.zoom).toBeCloseTo(1);
+    expect(back.dx).toBeCloseTo(0);
+    expect(back.dy).toBeCloseTo(0);
+    let v = HOME_VIEW;
+    for (let i = 0; i < 40; i++) v = zoomAt(v, -100, 160, 240, size);
+    expect(v.zoom).toBe(ZOOM_MAX);
+  });
+
+  it("is loaded back, or her whole figure", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null };
+    expect(loadView(storage)).toEqual(HOME_VIEW);
+    store.set(VIEW_KEY, JSON.stringify({ zoom: 99, dx: 5, dy: -3 }));
+    expect(loadView(storage)).toEqual({ zoom: ZOOM_MAX, dx: 5, dy: -3 });
+    store.set(VIEW_KEY, "{");
+    expect(loadView(storage)).toEqual(HOME_VIEW);
   });
 });

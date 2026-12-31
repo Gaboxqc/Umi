@@ -21,13 +21,19 @@ export function Avatar(props: {
   emotion: Emotion;                    // the fallback face shows the core's latest emotion
   handle: React.MutableRefObject<AvatarHandle>;
   onCredit?: (credit: string | null) => void;   // the credit line of the model that loaded
+  view?: { zoom: number; dx: number; dy: number };   // her zoom and framing (Stage E)
 }) {
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [fps, setFps] = useState<{ now: number; speaking: number | null } | null>(null);
-  const { httpBase, analyser, handle, onCredit } = props;
+  const { httpBase, analyser, handle, onCredit, view } = props;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    if (view) handle.current.stage?.setView(view);
+  }, [view, handle]);
 
   // D5: frames per second, now and the lowest second while she spoke (shown in `npm run tauri dev` only).
   useEffect(() => {
@@ -68,6 +74,7 @@ export function Avatar(props: {
         stage = await Live2DStage.create(canvas.current, area.current, info, httpBase);
         if (cancelled) return stage.destroy();
         stage.listenTo(analyser);
+        if (viewRef.current) stage.setView(viewRef.current);
         director = new AvatarDirector(stage, info.banks);
         handle.current = { director, stage };
         onCredit?.(info.config.credit ?? null);

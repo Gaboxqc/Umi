@@ -17,13 +17,16 @@ export interface Screen {
 }
 
 export const PLACE_KEY = "umi.place";
-export const HER_SIZE = { width: 320, height: 480 };   // the window with the chat closed
-export const CHAT_WIDTH = 380;                          // what the chat panel adds beside her (S3)
+export const CHAT_KEY = "umi.chatPlace";                // the chat's own window, once he moved or resized it
+export const VIEW_KEY = "umi.view";                     // her zoom and framing inside her window
+export const HER_SIZE = { width: 320, height: 480 };   // her window
+export const CHAT_SIZE = { width: 380, height: 520 };  // the chat's window the first time it opens (S3)
 const MIN = { width: 200, height: 300 };
+const GAP = 8;                                          // between her and the chat
 
-export function loadPlace(storage: Pick<Storage, "getItem">): Place | null {
+export function loadPlace(storage: Pick<Storage, "getItem">, key = PLACE_KEY): Place | null {
   try {
-    const p = JSON.parse(storage.getItem(PLACE_KEY) ?? "null") as Place | null;
+    const p = JSON.parse(storage.getItem(key) ?? "null") as Place | null;
     if (p && [p.x, p.y, p.width, p.height].every((n) => typeof n === "number" && Number.isFinite(n))) return p;
   } catch {
     /* a broken value: start where Windows puts her */
@@ -31,8 +34,8 @@ export function loadPlace(storage: Pick<Storage, "getItem">): Place | null {
   return null;
 }
 
-export function savePlace(storage: Pick<Storage, "setItem">, place: Place): void {
-  storage.setItem(PLACE_KEY, JSON.stringify(place));
+export function savePlace(storage: Pick<Storage, "setItem">, place: Place, key = PLACE_KEY): void {
+  storage.setItem(key, JSON.stringify(place));
 }
 
 /** The saved place, kept on a screen that exists: at least half of her on it, else the first screen's
@@ -54,15 +57,53 @@ export function onScreen(place: Place, screens: Screen[]): Place {
   };
 }
 
-/** The window with the chat open (S3): wider by CHAT_WIDTH, on the side with more room. ``chatLeft`` says the
- *  chat sits to her left, so the window also moves left by CHAT_WIDTH. */
-export function withChat(place: Place, screen: Screen | null): { place: Place; chatLeft: boolean } {
-  const room = (s: Screen) => ({ left: place.x - s.x, right: s.x + s.width - (place.x + place.width) });
-  const chatLeft = screen !== null && room(screen).left > room(screen).right;
+/** The chat's own window the first time it opens (S3): beside her on the side with more room, its bottom level
+ *  with hers, kept on her screen. After that it stays where he puts it. */
+export function chatBeside(her: Place, screen: Screen | null, size = CHAT_SIZE): Place {
+  if (!screen) return { x: her.x + her.width + GAP, y: her.y, ...size };
+  const left = her.x - screen.x;
+  const right = screen.x + screen.width - (her.x + her.width);
+  const x = left > right ? her.x - size.width - GAP : her.x + her.width + GAP;
+  const y = her.y + her.height - size.height;
   return {
-    place: { ...place, x: chatLeft ? place.x - CHAT_WIDTH : place.x, width: place.width + CHAT_WIDTH },
-    chatLeft,
+    x: clamp(x, screen.x, screen.x + screen.width - size.width),
+    y: clamp(y, screen.y, screen.y + screen.height - size.height),
+    ...size,
   };
+}
+
+/** Her zoom and framing inside her window, like a streamer's model: 1 = her whole figure fits the window;
+ *  (dx, dy) moves her from the middle, in window pixels. */
+export interface View {
+  zoom: number;
+  dx: number;
+  dy: number;
+}
+
+export const HOME_VIEW: View = { zoom: 1, dx: 0, dy: 0 };
+export const ZOOM_MIN = 0.5;
+export const ZOOM_MAX = 4;
+
+export function loadView(storage: Pick<Storage, "getItem">): View {
+  try {
+    const v = JSON.parse(storage.getItem(VIEW_KEY) ?? "null") as View | null;
+    if (v && [v.zoom, v.dx, v.dy].every((n) => typeof n === "number" && Number.isFinite(n))) {
+      return { ...v, zoom: clamp(v.zoom, ZOOM_MIN, ZOOM_MAX) };
+    }
+  } catch {
+    /* a broken value: her whole figure */
+  }
+  return HOME_VIEW;
+}
+
+/** One wheel step at (x, y) in a window of ``size``: zoom in (up) or out (down) by 10%, keeping the point under the
+ *  cursor where it is, the way a streamer zooms into the face. */
+export function zoomAt(view: View, wheelDeltaY: number, x: number, y: number, size: { width: number; height: number }): View {
+  const zoom = clamp(view.zoom * (wheelDeltaY < 0 ? 1.1 : 1 / 1.1), ZOOM_MIN, ZOOM_MAX);
+  const k = zoom / view.zoom;
+  // a point at (x, y) sits at middle + d + k*(x - middle - d) after the zoom; move d so it stays at x
+  const mx = size.width / 2, my = size.height / 2;
+  return { zoom, dx: (x - mx) - k * (x - mx - view.dx), dy: (y - my) - k * (y - my - view.dy) };
 }
 
 function overlap(a: Place, s: Screen): number {

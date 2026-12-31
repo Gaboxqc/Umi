@@ -49,8 +49,10 @@ Built (de1843a). PC 2026-12-30: a click beside her reached the Notepad window be
 
 ## S3. The chat beside her
 
-- [ ] A click on her opens the chat panel on the side with more room (the window widens); a click again or ×
-      closes it. The panel is today's chat (subtitles, typing, memories, timers, mic, unmute).
+- [ ] A click on her shows the chat's own window (first beside her on the side with more room, then where he left
+      it, his size); a click again or its × hides it. Today's chat (subtitles, typing, memories, timers, mic,
+      unmute). Changed 2026-12-31 from one widening window (Gabox's bugs; design E1).
+- [ ] The wheel over her zooms her toward the cursor; middle click shows her whole figure; kept across starts.
 - [ ] The `/ws` session stays the same (D4).
 
 **Done when (PC check):** open and close it 5 times while she talks: no reconnect in the core log.
@@ -97,14 +99,15 @@ in 1.5 s or less (S4). Mishearings found go into the wake list.
 
 ## S8. Cost and speed
 
-- [ ] VRAM, app RAM, idle CPU, frame rate while she speaks, voice-to-voice, all on the desktop (R1-R3):
+- [x] VRAM, app RAM, idle CPU, frame rate while she speaks, voice-to-voice, all on the desktop (R1-R3):
       `tools/stage_e/cost_check.py`.
 
-**Done when:** the numbers are in `docs/DECISIONS.md` and within budget.
+**Done when:** the numbers are in `docs/DECISIONS.md` and within budget. Passed on the PC 2026-12-30: VRAM 10.6 GB
+whole GPU, voice-to-voice median 1.97 s, 59 fps while she speaks.
 
 ## S9. Gate review
 
-- [ ] A gate page for Stage E (as `docs/gate_review.md`), with the earlier checks still passing (R4) and his
+- [ ] A gate page for Stage E (`docs/stage_e/gate_review.md`, drafted; as `docs/gate_review.md`), with the earlier checks still passing (R4) and his
       rating (R6).
 - [ ] If it passes: log it in `docs/DECISIONS.md`, update "Current stage" in `CLAUDE.md`, and move the
       app-control version's docs next to the earlier stages'.

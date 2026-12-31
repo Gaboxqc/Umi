@@ -10,7 +10,7 @@ Message changes land in `docs/CONTRACTS.md` (v0.13) with the code that uses them
 ```
  Tauri app: ONE transparent, frameless, always-on-top window
    ├─ her figure (Live2D, as today) + the speech bubble
-   ├─ the chat panel: opens beside her (the window widens), closes again (Q1)
+   ├─ the chat: its own window, opens beside her the first time, then where he left it (Q1, changed 2026-12-31)
    ├─ /ws to the core (one session, as today), mic capture, audio player
    ├─ Rust: tray icon, click-through timer, start/stop umi-run, autostart
    └─ polls umi-run /status (as today: starting / running / paused / failed)
@@ -33,8 +33,13 @@ plugin, Rust crate + npm package, MIT/Apache-2.0), see E5. Tauri's built-in `tra
 | + | One `/ws`, one mic, one player, as today (D4 for free); the chat sits right next to her | The chat can be moved on its own |
 | − | The window grows and shrinks; the chat moves when she moves | Only one window can own `/ws` and the mic; the other needs every message relayed through Tauri events |
 
-**Pick A.** Closed: the window is her size (about 320×480, saved). Open: it widens by the chat's width
-(about 380) on the side with more screen room. It looks like a panel next to her.
+**Picked A, changed to B on 2026-12-31** (Gabox's bugs with A: the chat opened on the far side, she jumped on
+quick clicks, resizing the chat resized her; and he asked to move the chat on its own). Now her window only ever
+holds her and keeps `/ws`, the mic and her voice; the chat window (`Chat.tsx`) shows what hers sends and sends
+back what is pressed, as Tauri events (`lib/chatlink.ts`), so there is still one `/ws` session (D4). A click on her
+shows or hides it. The first time it opens beside her on the side with more room; after that it keeps its own
+place and size. The mouse wheel over her zooms her in and out toward the cursor (middle click: her whole figure
+again), kept across starts.
 
 ### E2. Clicking through around her (D2)
 

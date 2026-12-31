@@ -96,6 +96,7 @@ export class Live2DStage implements Rig {
   private clock = 0;                                   // seconds since the model loaded
   private lastMs = 0;
   private resize = new ResizeObserver(() => this.place());
+  private view = { zoom: 1, dx: 0, dy: 0 };
   frames = 0;                                          // drawn frames, for the fps check (D5)
 
   private constructor(private app: any, private area: HTMLElement, private info: Ready) {}
@@ -256,9 +257,15 @@ export class Live2DStage implements Rig {
     if (!this.model || w < 1 || h < 1) return;
     this.app.renderer.resize(w, h);
     const scale = (h * (this.info.config.scale ?? 0.85)) / (this.model.height / this.model.scale.y);
-    this.model.scale.set(scale, scale);
-    this.model.x = w / 2;
-    this.model.y = h / 2;
+    this.model.scale.set(scale * this.view.zoom, scale * this.view.zoom);
+    this.model.x = w / 2 + this.view.dx;
+    this.model.y = h / 2 + this.view.dy;
+  }
+
+  /** Her zoom and framing (desktop.ts View): 1 = her whole figure fits; (dx, dy) moves her from the middle. */
+  setView(view: { zoom: number; dx: number; dy: number }): void {
+    this.view = view;
+    this.place();
   }
 
   /** Stage E (S2): where her figure is drawn, in CSS pixels of the canvas (null before the model loads). Clicks
