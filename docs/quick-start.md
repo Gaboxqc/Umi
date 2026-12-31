@@ -36,6 +36,7 @@ She remembers what you tell her about yourself. To see it all, open the chat and
 ## Things to ask her
 
 Say or type any of these. She can open any app in your Start menu.
+In Spanish, "vos" works too: abrí Steam, cerrá Brave, poné el volumen a 30.
 
 | To | In English | In Spanish |
 | --- | --- | --- |

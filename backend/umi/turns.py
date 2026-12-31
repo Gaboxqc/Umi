@@ -117,7 +117,7 @@ _TIME_WORDS = re.compile(
     r"time|hour|hours|clock|o'clock|date|calendar|timer|alarm|remind|minutes?|seconds?"
     r"|what\s+day|which\s+day|day\s+is\s+it"
     r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
-    r"|hora|horas|reloj|fecha|calendario|temporizador|alarma|recu[eé]rdame|av[ií]same|minutos?|segundos?"
+    r"|hora|horas|reloj|fecha|calendario|temporizador|alarma|recu[eé]rdame|record[aá]me|av[ií]same|minutos?|segundos?"
     r"|qu[eé]\s+d[ií]a|cu[aá]l\s+d[ií]a"
     r"|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo"
     r")\b", re.IGNORECASE)
@@ -134,7 +134,7 @@ def wants_time(content: str) -> bool:
 _RECALL = re.compile(
     r"\b(?:remember|recall|forgot|forget)\b.*\?|\bdo you know (?:my|what|where|when|who|how)\b"
     r"|\bwhat did i (?:tell|say)|\bwhat(?:'s| is) my\b|\bdid i (?:tell|mention)|\bi told you\b"
-    r"|\b(?:te acuerdas|recuerdas|acuerdas|record[aá]s|te dije|sabes (?:c[oó]mo|cu[aá]l|qu[eé]|d[oó]nde|cu[aá]ndo|qui[eé]n)"
+    r"|\b(?:te acuerdas|recuerdas|acuerdas|acord[aá]s|record[aá]s|te dije|sabes (?:c[oó]mo|cu[aá]l|qu[eé]|d[oó]nde|cu[aá]ndo|qui[eé]n)"
     r"|c[oó]mo se llama mi|cu[aá]l es mi)\b", re.IGNORECASE)
 
 

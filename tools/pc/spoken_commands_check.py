@@ -4,6 +4,7 @@ no window closes, the volume and mic stay as they are, the PC stays on.
 
     python tools\\pc\\spoken_commands_check.py            # her voice; needs the GPU (voice + Whisper)
     python tools\\pc\\spoken_commands_check.py --list     # the 32 phrasings, to read aloud
+    python tools\\pc\\spoken_commands_check.py --voseo    # 20 more with voseo ("abrí", "cerrame"); goes with the other two
     python tools\\pc\\spoken_commands_check.py --recording "$HOME\\Documents\\Sound recordings\\umi.m4a"
 
 --recording (T8, A1 in Gabox's own voice): one recording of the 32 phrasings read in order, with a pause of about
@@ -65,6 +66,29 @@ PHRASES = [
     ("en", "Shut down the computer, please.", "shutdown", ""),
 ]
 
+VOSEO = [
+    ("es", "Umi, abrí Steam.", "open", "steam"),
+    ("es", "Abrime Brave, porfa.", "open", "brave"),
+    ("es", "¿Podés abrir Brave?", "open", "brave"),
+    ("es", "¿Me abrís Steam, vos?", "open", "steam"),
+    ("es", "Poné Steam.", "open", "steam"),
+    ("es", "Umi, cerrá Brave.", "close", "brave"),
+    ("es", "Cerrame el Notepad.", "close", "notepad"),
+    ("es", "Cerrá todas las ventanas.", "close_all", ""),
+    ("es", "Umi, cerrá todo.", "close_all", ""),
+    ("es", "Cambiá a Steam.", "switch", "steam"),
+    ("es", "Umi, cambiame a Brave.", "switch", "brave"),
+    ("es", "Minimizá todo, porfa.", "minimize_all", ""),
+    ("es", "Umi, subí el volumen.", "volume", "up"),
+    ("es", "Bajale al volumen.", "volume", "down"),
+    ("es", "Poné el volumen a treinta.", "volume", "30"),
+    ("es", "Silenciá mi micrófono por quince minutos.", "mute_mic", "900"),
+    ("es", "Encendé el micrófono.", "unmute_mic", ""),
+    ("es", "Umi, apagá la compu.", "shutdown", ""),
+    ("es", "Apagame la computadora, porfa.", "shutdown", ""),
+    ("es", "Umi, dormite.", "sleep", ""),
+]
+
 
 def detail(command) -> str:
     if command.action == "volume":
@@ -93,10 +117,12 @@ def utterances(path: Path, settings) -> list[bytes]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--list", action="store_true", help="print the phrasings to read aloud, then stop")
+    parser.add_argument("--voseo", action="store_true", help="the voseo phrasings instead")
     parser.add_argument("--recording", type=Path, help="his own recording of the phrasings, in order")
     args = parser.parse_args()
+    phrases = VOSEO if args.voseo else PHRASES
     if args.list:
-        for i, (lang, words, _, _) in enumerate(PHRASES, 1):
+        for i, (lang, words, _, _) in enumerate(phrases, 1):
             print(f"{i:2}. [{lang}] {words}")
         return 0
     if sys.platform != "win32":
@@ -120,10 +146,10 @@ def main() -> int:
         clips = utterances(args.recording, settings)
         print(f"Whisper loaded and the recording cut into {len(clips)} utterances in "
               f"{time.perf_counter() - t0:.1f} s\n")
-        if len(clips) != len(PHRASES):
+        if len(clips) != len(phrases):
             for i, clip in enumerate(clips, 1):
                 print(f"{i:2}. heard {stt.transcribe(clip, SAMPLE_RATE).text!r}")
-            print(f"\n{len(clips)} utterances, not {len(PHRASES)}: no verdict. Record again with a longer pause "
+            print(f"\n{len(clips)} utterances, not {len(phrases)}: no verdict. Record again with a longer pause "
                   "(about 2 s) after each phrasing and none inside one.")
             return 2
         said = "you said"
@@ -132,7 +158,7 @@ def main() -> int:
         tts = QwenTTS(settings.tts)
         tts.load()
         clips = []
-        for lang, words, _, _ in PHRASES:
+        for lang, words, _, _ in phrases:
             clip = tts.synthesize(words, "neutral", lang)
             audio = pcm16_to_float(clip.pcm16, clip.sample_rate)
             clips.append((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
@@ -141,7 +167,7 @@ def main() -> int:
 
     passed = 0
     per_lang: dict[str, int] = {}
-    for (lang, words, action, want), pcm in zip(PHRASES, clips, strict=True):
+    for (lang, words, action, want), pcm in zip(phrases, clips, strict=True):
         heard = stt.transcribe(pcm, SAMPLE_RATE)
         command = read(heard.text, pc.known)
         ok = command is not None and command.action == action and (not want or detail(command) == want)
@@ -149,7 +175,7 @@ def main() -> int:
         per_lang[f"{lang} {action}"] = per_lang.get(f"{lang} {action}", 0) + ok
         got = f"{command.action} {detail(command)}".strip() if command else "no command"
         print(f"{'PASS' if ok else 'FAIL'}  [{lang}] {said} {words!r}\n      heard {heard.text!r} → {got}")
-    print(f"\n{passed}/{len(PHRASES)} phrasings read right.")
+    print(f"\n{passed}/{len(phrases)} phrasings read right.")
     short = [k for k, n in per_lang.items() if n < 2]
     print("A1 (2 phrasings per language per command): " + ("PASS" if not short else f"FAIL: {', '.join(short)}"))
     return 0 if not short else 1
