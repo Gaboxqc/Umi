@@ -894,3 +894,44 @@ def test_the_honesty_note_reaches_the_request_with_the_topic_and_language():
     h = run(go())
     sent = h.llm.requests[0][-1]["content"]
     assert 'what you remember about "gato"' in sent and "Reply in Spanish.)\n" in sent
+
+
+# --------------------------------------------------------------------------- long conversations
+
+
+def exchanges(n, size=100):
+    out = []
+    for i in range(n):
+        out += [{"role": "user", "content": f"{i:03}".ljust(size, "u")}, {"role": "assistant", "content": "a" * size}]
+    return out
+
+
+def test_a_long_history_drops_its_oldest_half_and_then_holds_still():
+    tm = Harness(max_history_chars=1000).tm
+    history = exchanges(5)
+    assert tm._fit(history) == history                    # exactly at the limit
+    history = exchanges(6)
+    kept = tm._fit(history)
+    assert kept == history[-4:] and kept[0]["role"] == "user"
+    longer = exchanges(8)
+    assert tm._fit(longer)[0] == kept[0]                  # same start: llama-server keeps what it already read
+    assert sum(len(m["content"]) for m in tm._fit(exchanges(40))) <= 1000
+
+
+def test_no_history_limit_by_default_in_the_turn_manager():
+    history = exchanges(500)
+    assert Harness().tm._fit(history) == history
+
+
+def test_a_request_carries_only_the_history_that_fits():
+    h = Harness(R_EN, past=exchanges(20), max_history_chars=1000)
+
+    async def go():
+        await h.tm.user_text("hello")
+        await h.tm.wait_idle()
+
+    run(go())
+    sent = h.llm.requests[0]
+    assert sent[0]["content"] == SYSTEM and sent[-1]["content"].startswith("hello")
+    assert len(sent) == 2 + 4
+    assert len(h.tm.history()) > 40                       # nothing is lost from the conversation itself

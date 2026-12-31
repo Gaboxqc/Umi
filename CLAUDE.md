@@ -22,6 +22,7 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   requirements-lock.txt  Every library at the PC's versions, for the installer (tools/installer)
   prompts/               Character card, system prompt template, reply grammar
+  presets/8gb.yaml       Settings for an 8 GB card: the 4B brain, a shorter window, memory's embedder on the CPU
   umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
   umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
   umi/reply_parser.py Streaming parser for the reply format
@@ -105,6 +106,9 @@ pip install -r backend\requirements.txt
 # Stop it from Task Manager (pythonw.exe): both children stop with it. The command line is run.llama_command
 # in backend\settings.yaml. The two commands below still work by hand, for debugging.
 cd backend; .venv\Scripts\pythonw.exe -m umi.run; cd ..
+
+# The 8 GB version on this PC (Qwen3.5-4B-Q4_K_M.gguf in models\): same command, other settings
+$env:UMI_SETTINGS = "$PWD\backend\presets\8gb.yaml"
 
 # Local LLM server (llama.cpp, CUDA build)
 # --load-mode none = no mmap (this build has no --no-mmap): saves ~3.5 GB of system RAM

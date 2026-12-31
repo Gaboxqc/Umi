@@ -280,6 +280,10 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    list is `_TIME_WORDS` in `backend/umi/turns.py`), which includes her timer note. Sent with every
    message, the model brought the day up in about one reply in three and noted it as a fact; with words
    like "now", "hoy" or "buenas noches" in the list it still did (Stage D gate).
+10. **Long conversations:** when the history passes `turns.max_history_chars` (36,000 for the usual 16K window,
+   14,000 in `backend/presets/8gb.yaml`), its oldest messages stop being sent, down to half the limit, always
+   starting on a user message. Before this nothing cut it, so a long enough talk would have filled the window.
+   No message changes, so the version stays v0.14.
 
 ---
 

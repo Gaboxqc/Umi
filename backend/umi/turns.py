@@ -344,7 +344,7 @@ class TurnManager:
                  on_metadata: OnMetadata | None = None, lang_hint: bool = True, lang_retry: bool = True,
                  split_sentences: bool = False, pause_for_voice_ms: int = 0,
                  recall: Recall | None = None, user_name: str = "Gabox",
-                 past: list[dict] | None = None,
+                 past: list[dict] | None = None, max_history_chars: int = 0,
                  clock: Callable[[], dt.datetime] | None = None):
         self.llm = llm
         # B7: after the first segment, stop the LLM until the voice has its first audio (or this
@@ -360,6 +360,8 @@ class TurnManager:
         self._recall = recall               # user's words → facts for the memory block (rule 8)
         self.user_name = user_name
         self.past = [dict(m) for m in past or []]   # history from before this session (C5)
+        self.max_history_chars = max_history_chars  # see _fit; 0 = no limit
+        self._dropped = 0                   # messages at the start of the history no longer sent
         self.clock = clock                  # rule 9; None = no time note
         self.lang_hint = lang_hint
         self.lang_retry = lang_retry and lang_hint   # rule 7: one fresh try when she starts in the wrong language
@@ -381,6 +383,25 @@ class TurnManager:
             append_history(messages, "user", turn.content)
             append_history(messages, "assistant", turn.assistant_text())
         return messages
+
+    def _fit(self, history: list[dict]) -> list[dict]:
+        """The part of the history that goes into a request. Past ``max_history_chars`` the oldest messages stop being
+        sent, down to half the limit: dropping one per turn would change the start of the prompt every time, and
+        llama-server would read all of it again before each reply."""
+        def size(messages: list[dict]) -> int:
+            return sum(len(m["content"]) for m in messages)
+
+        if self.max_history_chars <= 0:
+            return history
+        if self._dropped > len(history):
+            self._dropped = 0
+        kept = history[self._dropped:]
+        if size(kept) > self.max_history_chars:
+            while kept and (size(kept) > self.max_history_chars // 2 or kept[0]["role"] != "user"):
+                kept = kept[1:]
+            self._dropped = len(history) - len(kept)
+            log.info("history: the oldest %d messages are no longer sent", self._dropped)
+        return kept
 
     def find(self, turn_id: str) -> Turn | None:
         return next((t for t in reversed(self.turns) if t.turn_id == turn_id), None)
@@ -558,7 +579,7 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             memory = memory_block(turn.memory, self.user_name)
-        history = self.history(before=turn)
+        history = self._fit(self.history(before=turn))
         if asks_to_recall(turn.text) and not asks_own_name(turn.text) and not said_earlier(turn.text, history):
             note = recall_note(self.user_name, bool(memory), recall_topic(turn.text), turn.lang)
             memory = f"{memory}\n{note}".strip()

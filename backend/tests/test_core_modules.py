@@ -8,7 +8,7 @@ import pytest
 from umi.language import LanguageTracker, detect_lang
 from umi.prompt import card_path, load_card, load_grammar, render_prompt, system_prompt
 from umi.reply_parser import EMOTIONS
-from umi.settings import Settings
+from umi.settings import BACKEND_DIR, Settings
 
 # --------------------------------------------------------------------------- settings
 
@@ -101,3 +101,13 @@ def test_tracker_reuses_the_last_language():
     assert t.resolve("whatever", None, voice=True) == "en"
     assert t.resolve("x", "pt", voice=True) == "en"   # only es / en count
     assert t.resolve("x", "es-ES", voice=True) == "es"
+
+
+def test_the_8gb_preset_loads_and_only_shrinks_the_brain():
+    preset = Settings.load(BACKEND_DIR / "presets" / "8gb.yaml")
+    command = preset.run.llama_command
+    usual = Settings().run.llama_command
+    assert command[command.index("-c") + 1] == "8192" and "Qwen3.5-4B" in command[2]
+    assert [f for f in usual if f.startswith("--")] == [f for f in command if f.startswith("--")]
+    assert preset.voice and preset.memory.device == "cpu" and preset.stt.device == "cuda"
+    assert preset.turns.max_history_chars < Settings().turns.max_history_chars
