@@ -50,6 +50,9 @@ class TurnSettings:
     pause_until: str = "sentence"      # ...until the voice has made: "first_chunk" or the whole "sentence"
     time_note: bool = True             # rule 9: the local time in every request
     max_timers: int = 10               # contract section 8
+    comfort_note: bool = False         # rule 11: when the user feels bad, remind her to comfort (the 4B brain needs it)
+    max_history_chars: int = 36000     # conversation sent with each request; longer drops the oldest half, so it
+    #                                    always fits run.llama_command's -c 16384 (0 = no limit)
 
 
 @dataclass

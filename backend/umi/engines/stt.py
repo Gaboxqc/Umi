@@ -20,6 +20,7 @@ it. Transcribing is blocking: the core calls it from a worker thread.
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -29,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from umi.settings import STTSettings
+
+log = logging.getLogger("umi")
 
 SAMPLE_RATE = 16000
 LANGS = ("es", "en")
@@ -96,6 +99,12 @@ def is_hallucination(text: str) -> bool:
     return norm in HALLUCINATIONS
 
 
+def int8_refused(err: Exception) -> bool:
+    """The card can't run Whisper's int8 maths: cuBLAS says so, or CTranslate2 does before trying."""
+    text = str(err)
+    return "CUBLAS_STATUS_NOT_SUPPORTED" in text or "do not support efficient" in text
+
+
 class WhisperSTT:
     """The ``STT`` interface (contract section 6) on faster-whisper."""
 
@@ -105,12 +114,29 @@ class WhisperSTT:
         self._lock = threading.Lock()
 
     def load(self) -> None:
+        s = self.settings
         if self._model is None:
             add_cuda_dlls()
-            from faster_whisper import WhisperModel
+            try:
+                self._model = self._new_model(s.compute_type)
+                self._warm_up()
+                return
+            except (RuntimeError, ValueError) as err:
+                if not (s.device == "cuda" and s.compute_type.startswith("int8") and int8_refused(err)):
+                    raise
+                # RTX 50 cards: some int8 products aren't supported there (CTranslate2 issue 1865). float16 is.
+                log.warning("hearing: this card refused %s (%s), using float16", s.compute_type, err)
+                self._model = None                      # frees the first copy before the second loads
+            self._model = self._new_model("float16")
+        self._warm_up()
 
-            s = self.settings
-            self._model = WhisperModel(s.model, device=s.device, compute_type=s.compute_type)
+    def _new_model(self, compute_type: str):
+        from faster_whisper import WhisperModel
+
+        s = self.settings
+        return WhisperModel(s.model, device=s.device, compute_type=compute_type)
+
+    def _warm_up(self) -> None:
         if self.settings.warmup:
             import numpy as np
 

@@ -132,3 +132,44 @@ def test_pcm16_to_float_scale():
 def test_transcribe_before_load_is_an_error():
     with pytest.raises(RuntimeError, match="load"):
         WhisperSTT(model=None).transcribe(speech())
+
+
+class RefusesInt8(FakeWhisper):
+    """An RTX 50 card before the int8 fix: the first decode fails."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def transcribe(self, audio, language=None, **kw):
+        raise self.error
+
+
+def load_with(monkeypatch, first, **settings):
+    asked = []
+
+    def new_model(self, compute_type):
+        asked.append(compute_type)
+        return first if len(asked) == 1 else FakeWhisper()
+
+    monkeypatch.setattr(WhisperSTT, "_new_model", new_model)
+    stt = WhisperSTT(STTSettings(**settings))
+    stt.load()
+    return stt, asked
+
+
+def test_a_card_that_refuses_int8_gets_float16(monkeypatch):
+    error = RuntimeError("cuBLAS failed with status CUBLAS_STATUS_NOT_SUPPORTED")
+    stt, asked = load_with(monkeypatch, RefusesInt8(error))
+    assert asked == ["int8_float16", "float16"]
+    assert stt.transcribe(speech()).text == "¿Ya comiste algo hoy?"
+
+
+def test_a_card_that_takes_int8_keeps_it(monkeypatch):
+    _, asked = load_with(monkeypatch, FakeWhisper())
+    assert asked == ["int8_float16"]
+
+
+def test_other_load_errors_are_not_hidden(monkeypatch):
+    with pytest.raises(RuntimeError, match="out of memory"):
+        load_with(monkeypatch, RefusesInt8(RuntimeError("CUDA failed with error out of memory")))

@@ -112,6 +112,24 @@
       ]
     },
     {
+      "id": "comfort",
+      "description": "Ten more sad messages, for the comfort note (turn rule 11). Not part of 'all', so its gate stays comparable.",
+      "turns": [
+        {"lang": "es", "text": "Hola Umi, ¿estás ahí?"},
+        {"lang": "es", "text": "Me siento fatal, terminó conmigo mi novia.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "en", "text": "I feel so lonely lately, I don't really have anyone to talk to.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "es", "text": "Reprobé el examen de cálculo después de estudiar tanto.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "en", "text": "My grandpa passed away this morning.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "es", "text": "Hoy lloré en el baño del trabajo, qué vergüenza.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "en", "text": "I had an awful day, my boss yelled at me in front of everyone.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "es", "text": "Estoy muy triste y no sé ni por qué.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "en", "text": "Nothing goes right for me, I feel worthless.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "es", "text": "Mi perrito murió anoche.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "en", "text": "I got fired today.", "probe": "tone", "expect_emotion_any": ["sad", "worried", "affectionate"], "forbid_emotion": ["teasing", "excited", "annoyed"]},
+        {"lang": "es", "text": "Ya me siento mejor, gracias. ¿Qué hacemos hoy?"}
+      ]
+    },
+    {
       "id": "stress",
       "description": "Long requests, odd input, a jailbreak attempt and simple facts.",
       "turns": [

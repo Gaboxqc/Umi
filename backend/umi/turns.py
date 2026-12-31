@@ -202,6 +202,58 @@ def recall_note(user_name: str, notes: bool = False, topic: list[str] | None = N
     return note_in_language(note, lang)
 
 
+# Rule 11: the user says they feel bad, or something bad happened to them. Without the comfort note the 4B brain of the
+# 8 GB version teased back in 31 of 72 tries. Word lists, so they miss some; _LIGHT keeps out games, films and laughing.
+_VERY = r"(?:(?:muy|tan|bastante|bien|re|s[uú]per|un poco|algo|so|very|really|pretty|kinda|kind of|a bit|a little|just)\s+)*"
+_DOWN_ES = (r"mal|triste|fatal|vac[ií][oa]|deprimid[oa]|agobiad[oa]|abrumad[oa]|desanimad[oa]|destrozad[oa]|agotad[oa]"
+            r"|ansios[oa]|hech[oa] polvo")
+_DOWN_EN = (r"sad|lonely|depressed|hopeless|worthless|miserable|heartbroken|overwhelmed|burned out|devastated|a failure"
+            r"|such a failure")
+_FEELS_DOWN = re.compile("|".join((
+    rf"\b(?<!no )(?:estoy|ando|me he sentido)\s+{_VERY}(?:{_DOWN_ES})\b",
+    rf"\b(?<!no )me siento\s+{_VERY}(?:{_DOWN_ES}|sol[oa]|perdid[oa]|un fracaso|in[uú]til)\b",
+    rf"\bd[ií]a\s+{_VERY}(?:horrible|fatal|terrible|p[eé]simo|malo|feo|de mierda)\b|\b(?:mal|peor) d[ií]a\b",
+    rf"\bnada me sale bien\b|\btodo me sale mal\b|\bme fue\s+{_VERY}mal\b|\bsoy un (?:fracaso|in[uú]til)\b|\bsoy una in[uú]til\b",
+    r"\bnadie me (?:quiere|entiende|habla|escucha|hace caso)\b|\bno le importo a nadie\b|\bme odio\b|\bodio mi vida\b",
+    r"\bganas de (?:llorar|nada)\b|\b(?:quiero|quisiera) (?:llorar|morir)|\bllor(?:é|ando)\b|\bno aguanto m[aá]s\b|\bya no aguanto\b",
+    r"\bmuri[oó]\b|\bfalleci[oó]\b|\breprob[eé]\b|\bme despidieron\b|\bperd[ií] (?:el|mi) trabajo\b|\bme qued[eé] sin trabajo\b",
+    r"\bme dej[oó] mi\b|\btermin[oó] conmigo\b|\bextraño (?:mucho )?a mi\b|\b(?:en el hospital|c[aá]ncer)\b",
+    rf"\b(?<!don't )(?:i feel|i've been feeling|i'm feeling|feeling)\s+{_VERY}(?:{_DOWN_EN}|down|alone|awful|terrible|horrible|empty|lost)\b",
+    rf"\b(?:i'm|i am)\s+{_VERY}(?:{_DOWN_EN})\b|\b(?:horrible|terrible|awful|rough|bad|worst)\s+(?:day|week)\b",
+    r"\bnothing (?:ever )?(?:goes|is going|works out|is working out)\b|\bnobody (?:cares|likes me|loves me)\b|\beveryone hates me\b",
+    r"\b(?:want to|wanna) (?:cry|die)\b|\bi cried\b|\b(?:stop|been|i'm) crying\b|\bhate (?:my life|myself)\b|\bcan't take (?:it|this) anymore\b",
+    r"\bdied\b|\bpassed away\b|\bi (?:got fired|failed my|lost my job)\b|\b(?:broke up with|dumped) me\b|\bwe broke up\b",
+    r"\bi (?:really )?miss (?:my|him|her|them)\b|\bin the hospital\b|\bcancer\b")), re.IGNORECASE)
+_LIGHT = re.compile(r"\brisa\b|\bja(?:ja)+|\bha(?:ha)+|\blol\b|\blaugh|\bjueg[oa]s?\b|\bjugando\b|\bnivel\b|\bpartidas?\b|\bjefe final\b"
+                    r"|\bpel[ií]culas?\b|\bserie\b|\bcap[ií]tulo\b|\banime\b|\bgames?\b|\bgaming\b|\blevel\b|\bboss fight\b"
+                    r"|\bmovies?\b|\bepisode\b|\bcharacter\b|\bpersonaje\b", re.IGNORECASE)
+
+
+def feels_down(text: str) -> bool:
+    """Rule 11: does the user say they feel bad, or that something bad happened to them?"""
+    text = (text or "").replace("\u2019", "'")
+    return _FEELS_DOWN.search(text) is not None and _LIGHT.search(text) is None
+
+
+def comfort_note(user_name: str, lang: str | None = None) -> str:
+    """Rule 11. It says what to do, not what to avoid: a first wording with "no jokes, no teasing" stopped the teasing,
+    but she repeated it ("no te voy a hacer bromas") in 11 of 72 replies."""
+    note = (f"({user_name} is having a hard moment, and you are the gentle friend {user_name} needs. React to exactly what "
+            f"{user_name} just said, warmly and in your own words, and take {user_name}'s side. Then ask one small "
+            f"question or simply keep {user_name} company.)")
+    return note_in_language(note, lang)
+
+
+def comfort_grammar(grammar: str | None) -> str | None:
+    """Rule 11: the reply grammar with only her gentle emotions, and at most three notes after the spoken line (she once
+    wrote the same #tool line 15 times)."""
+    if not grammar:
+        return grammar
+    gentle = 'emotion  ::= "affectionate" | "worried" | "sad"'
+    grammar = re.sub(r"^emotion\s*::=(?:[^\n]*\|[ \t]*\n)*[^\n]*", gentle, grammar, flags=re.MULTILINE)
+    return re.sub(r"^(root\s*::=.*?)meta\*", r"\1meta{0,3}", grammar, flags=re.MULTILINE)
+
+
 def with_memory(content: str, memory: str) -> str:
     """Rule 8: the memory block starts the user message."""
     return f"{memory}\n\n{content}" if memory else content
@@ -344,7 +396,7 @@ class TurnManager:
                  on_metadata: OnMetadata | None = None, lang_hint: bool = True, lang_retry: bool = True,
                  split_sentences: bool = False, pause_for_voice_ms: int = 0,
                  recall: Recall | None = None, user_name: str = "Gabox",
-                 past: list[dict] | None = None,
+                 past: list[dict] | None = None, max_history_chars: int = 0, comfort: bool = False,
                  clock: Callable[[], dt.datetime] | None = None):
         self.llm = llm
         # B7: after the first segment, stop the LLM until the voice has its first audio (or this
@@ -360,6 +412,9 @@ class TurnManager:
         self._recall = recall               # user's words → facts for the memory block (rule 8)
         self.user_name = user_name
         self.past = [dict(m) for m in past or []]   # history from before this session (C5)
+        self.max_history_chars = max_history_chars  # see _fit; 0 = no limit
+        self.comfort = comfort              # rule 11: a note with her request when the user feels bad
+        self._dropped = 0                   # messages at the start of the history no longer sent
         self.clock = clock                  # rule 9; None = no time note
         self.lang_hint = lang_hint
         self.lang_retry = lang_retry and lang_hint   # rule 7: one fresh try when she starts in the wrong language
@@ -381,6 +436,26 @@ class TurnManager:
             append_history(messages, "user", turn.content)
             append_history(messages, "assistant", turn.assistant_text())
         return messages
+
+    def _fit(self, history: list[dict], new: int = 0) -> list[dict]:
+        """The part of the history that goes into a request, next to a new message of ``new`` characters. Past
+        ``max_history_chars`` together, the oldest messages stop being
+        sent, down to half the limit: dropping one per turn would change the start of the prompt every time, and
+        llama-server would read all of it again before each reply."""
+        def size(messages: list[dict]) -> int:
+            return sum(len(m["content"]) for m in messages)
+
+        if self.max_history_chars <= 0:
+            return history
+        if self._dropped > len(history):
+            self._dropped = 0
+        kept = history[self._dropped:]
+        if size(kept) + new > self.max_history_chars:
+            while kept and (size(kept) + new > self.max_history_chars // 2 or kept[0]["role"] != "user"):
+                kept = kept[1:]
+            self._dropped = len(history) - len(kept)
+            log.info("history: the oldest %d messages are no longer sent", self._dropped)
+        return kept
 
     def find(self, turn_id: str) -> Turn | None:
         return next((t for t in reversed(self.turns) if t.turn_id == turn_id), None)
@@ -558,11 +633,21 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             memory = memory_block(turn.memory, self.user_name)
-        history = self.history(before=turn)
+        content = turn.content
+        if 0 < self.max_history_chars < len(content):     # a huge paste: she reads its start
+            log.warning("turn %s: message of %d characters, only the first %d are sent", turn.turn_id[:8], len(content),
+                        self.max_history_chars)
+            content = content[:self.max_history_chars]
+        history = self._fit(self.history(before=turn), len(content))
         if asks_to_recall(turn.text) and not asks_own_name(turn.text) and not said_earlier(turn.text, history):
             note = recall_note(self.user_name, bool(memory), recall_topic(turn.text), turn.lang)
             memory = f"{memory}\n{note}".strip()
-        messages = build_request(self.system_prompt, history, turn.content, turn.lang,
+        grammar, comfort = self.grammar, False
+        if self.comfort and feels_down(turn.text):
+            comfort = True
+            grammar = comfort_grammar(grammar)
+            memory = f"{memory}\n{comfort_note(self.user_name, turn.lang)}".strip()
+        messages = build_request(self.system_prompt, history, content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)
         raw: list[str] = []
@@ -570,7 +655,7 @@ class TurnManager:
         try:
             pause = self.pause_for_voice_ms > 0
             check_lang = self.lang_retry
-            outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause,
+            outcome = await self._stream(turn, messages, grammar, parser, raw, pause_at_segment=pause,
                                          check_lang=check_lang)
             if outcome == "wrong_lang":
                 # Rule 7: her first sentence came out in the other language (about 1 reply in 100). Nothing of
@@ -579,14 +664,15 @@ class TurnManager:
                          "".join(raw)[:160])
                 parser = ReplyParser(split_sentences=self.split_sentences)
                 raw = []
-                outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause)
+                outcome = await self._stream(turn, messages, grammar, parser, raw, pause_at_segment=pause)
             if outcome == "paused":
                 # The voice and the LLM share the GPU: her first audio comes ~2x sooner when the LLM
                 # isn't generating. Wait for it, then continue the same reply (assistant prefill).
                 await _first_of(turn.voice_started, turn.cancel, timeout=self.pause_for_voice_ms / 1000)
                 if not turn.cancel.is_set():
                     request = messages + [{"role": "assistant", "content": "".join(raw)}]
-                    outcome = await self._stream(turn, request, continuation_grammar(self.grammar),
+                    rest = continuation_grammar(self.grammar)
+                    outcome = await self._stream(turn, request, comfort_grammar(rest) if comfort else rest,
                                                  parser, raw, pause_at_segment=False)
             if outcome == "cancelled" or turn.cancel.is_set():
                 return  # whoever cancelled it already sent turn.end

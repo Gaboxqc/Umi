@@ -1,0 +1,12 @@
+# Umi for an NVIDIA card with 8 GB (first target: RTX 5060, i5-14400F, 16 GB RAM). docs/DECISIONS.md, 2026-12-30.
+# Measured on Gabox's PC: about 6,800 MiB for her models at the peak, plus 200 MiB for her window. Windows and other apps
+# have to fit in what is left, so close the browser while talking to her.
+# Try it by hand: $env:UMI_SETTINGS = "backend\presets\8gb.yaml" before starting umi-run.
+turns:
+  comfort_note: true               # the 4B teases sad users without it (persona test, 2026-12-30)
+  max_history_chars: 14000         # the brain's window below is half the usual one
+memory:
+  device: cpu                      # approved for this version only (AGENTS.md: a model on the CPU needs asking)
+run:
+  llama_command: [tools/llama.cpp/llama-server.exe, -m, models/Qwen3.5-4B-Q4_K_M.gguf, -c, "8192", -ub, "256",
+                  -ngl, "99", --jinja, --port, "8080", --load-mode, none, --cache-ram, "0"]

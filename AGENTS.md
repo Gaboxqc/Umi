@@ -34,6 +34,8 @@ voice, hearing, memory, face, game pause) run only on the PC: write the script, 
 
 - Call a cloud model API, add an API key or send telemetry. Internet only to download models.
 - Exceed ~11 GB of VRAM for all her models together, or move a model to the CPU without asking.
+  The 8 GB version (`backend/presets/8gb.yaml`) has its own limit, ~7 GB with her window, and runs her memory's
+  embedder on the CPU (Gabox's OK, 2026-12-30).
 - Pass user words to a shell. PC actions go through APIs or fixed arguments only.
 - Let a tool run from her own words or a proactive turn: only the user's words in that turn.
 - Import from `reference/OpenAmika/`, or put Amika's or Hana's names, art or voice in Umi.

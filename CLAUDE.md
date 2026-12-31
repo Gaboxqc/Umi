@@ -22,10 +22,11 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   requirements-voice.txt GPU voice/hearing libraries with their pins (torch cu128 first)
   requirements-lock.txt  Every library at the PC's versions, for the installer (tools/installer)
   prompts/               Character card, system prompt template, reply grammar
+  presets/8gb.yaml       Settings for an 8 GB card: the 4B brain, a shorter window, memory's embedder on the CPU
   umi/app.py          FastAPI app: loads the engines, GET /health, the /ws socket (one session each)
   umi/session.py      One connection's voice flow: mic → VAD → STT → turns → TTS → client (contract section 3)
   umi/reply_parser.py Streaming parser for the reply format
-  umi/turns.py        Turn manager (turn rules 1-8) and LLM request building
+  umi/turns.py        Turn manager (turn rules 1-11) and LLM request building
   umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice; qwen_stream.py
                          streams it with a short first chunk),
                          vad.py (Silero, CPU), stt.py (faster-whisper), embed.py (MiniLM-L12 for memory)
@@ -107,6 +108,9 @@ pip install -r backend\requirements.txt
 # in backend\settings.yaml. The two commands below still work by hand, for debugging.
 cd backend; .venv\Scripts\pythonw.exe -m umi.run; cd ..
 
+# The 8 GB version on this PC (Qwen3.5-4B-Q4_K_M.gguf in models\): same command, other settings
+$env:UMI_SETTINGS = "$PWD\backend\presets\8gb.yaml"
+
 # Local LLM server (llama.cpp, CUDA build)
 # --load-mode none = no mmap (this build has no --no-mmap): saves ~3.5 GB of system RAM
 # --cache-ram 0 = no host-RAM prompt cache (default 8 GB: it grew llama-server by ~4 GB in C7)
@@ -114,6 +118,9 @@ tools\llama.cpp\llama-server.exe -m models\Qwen3.5-9B-Q4_K_M.gguf -c 16384 -ngl 
 
 # Stage A persona test
 python tools\stage_a\persona_test.py --scenarios all
+# The 8 GB version's 4B brain (its llama-server flags are in backend\presets\8gb.yaml), then ten more sad messages
+python tools\stage_a\persona_test.py --scenarios all --runs 6 --comfort-note
+python tools\stage_a\persona_test.py --scenarios comfort --runs 3 --comfort-note
 
 # Harness self-check without a model
 python tools\stage_a\mock_llama_server.py --port 8099
