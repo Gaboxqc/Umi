@@ -88,7 +88,7 @@
   },
   {
    "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
-   "revision": "REVISION",
+   "revision": "14bad591109f9512ad41f964d38c55b3c5d4a67e",
    "files": [
     "config.json",
     "vocab.txt",

@@ -29,10 +29,10 @@ from umi.settings import REPO_DIR, STTSettings
 log = logging.getLogger("umi")
 
 MODEL = "nemo-parakeet-tdt-0.6b-v3"             # onnx-asr's name for istupakov/parakeet-tdt-0.6b-v3-onnx on Hugging Face
-REVISION = "main"
+REVISION = "14bad591109f9512ad41f964d38c55b3c5d4a67e"
 
-# How Parakeet writes her name. Only where a name is called (first or last), so "omi" inside a sentence stays.
-_NAME = r"(?:omi|oomi|ome|umy|umie|umee|ummi|umii|uumi|humi|homi|уми|оми|юми|умі|омі|умми)"
+# How Parakeet writes her name (PC, 2026-12-31: 48 clips of "Umi"). Only where a name is called (first or last), so "omi" inside a sentence stays.
+_NAME = r"(?:omi|oomi|oomy|oomie|boomy|boomie|loomy|gumi|umy|umie|umee|ummi|umii|uumi|humi|homi|уми|оми|юми|умі|омі|умми)"
 _GREETING = r"(?:hola|hey|hi|hello|oye|ey|ok|okay|bueno|buenas|gracias|thanks)"
 _NAME_FIRST = re.compile(rf"^(\W*(?:{_GREETING}\W+)?){_NAME}\b", re.I)
 _NAME_LAST = re.compile(rf"(,\s*){_NAME}(\W*)$", re.I)

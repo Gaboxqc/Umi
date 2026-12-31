@@ -49,7 +49,8 @@ def test_transcribe_returns_text_language_and_confidence():
     assert model.heard == [16000] and whisper.calls == 0
 
 
-@pytest.mark.parametrize("text, lang", [("Can you open the door?", "en"), ("Cambia a Steam", "es"), ("Steam", "?")])
+@pytest.mark.parametrize("text, lang", [("Can you open the door?", "en"), ("Cambia a Steam", "es"), ("Umi, inicia Discord.", "es"),
+                                        ("Umi, sierra Spotify.", "es"), ("Steam", "?")])
 def test_the_language_comes_from_the_words(text, lang):
     stt, _, _ = make(text)
     assert stt.transcribe(ONE_SECOND).lang == lang
@@ -57,6 +58,7 @@ def test_the_language_comes_from_the_words(text, lang):
 
 @pytest.mark.parametrize("heard, fixed", [
     ("Omi, abre Steam.", "Umi, abre Steam."), ("Hey Umy, open Brave.", "Hey Umi, open Brave."),
+    ("Boomy switch to brave.", "Umi switch to brave."), ("Hey! Oomie!", "Hey! Umi!"), ("Gumi cierra todo.", "Umi cierra todo."),
     ("Уми.", "Umi."), ("Buenas noches, omi.", "Buenas noches, Umi."), ("Umi, hola", "Umi, hola"),
     ("Mi amigo Omi vino ayer.", "Mi amigo Omi vino ayer."), ("Homie, what's up?", "Homie, what's up?"),
 ])
