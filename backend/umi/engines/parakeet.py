@@ -12,6 +12,7 @@ What it can't do, and what happens instead:
   tell, and then the turn keeps the last language used (turn rule 7).
 - It writes "Umi" as "Omi", or in Russian letters. At the start or the end of what was said, that is put right.
 - It knows 25 languages and can't be told to stay with two. Text in another alphabet, or no text at all, goes to Whisper.
+- Noise: it writes nothing, and then a lone "Umi" from Whisper doesn't count either.
 """
 from __future__ import annotations
 
@@ -41,6 +42,10 @@ _NAME_LAST = re.compile(rf"(,\s*){_NAME}(\W*)$", re.I)
 def fix_her_name(text: str) -> str:
     """"Omi, abre Steam" -> "Umi, abre Steam"."""
     return _NAME_LAST.sub(r"\1Umi\2", _NAME_FIRST.sub(r"\1Umi", text, count=1))
+
+
+def only_her_name(text: str) -> bool:
+    return bool(re.fullmatch(r"\W*(?:umi\W*)+", text, re.I))
 
 
 def other_alphabet(text: str) -> bool:
@@ -85,7 +90,9 @@ class ParakeetSTT:
         text = fix_her_name(heard.text.strip())
         if not text or other_alphabet(text):
             log.info("hearing: Parakeet heard %s, asking Whisper", "another alphabet" if text else "nothing")
-            return self.backup.transcribe(pcm16, sample_rate, language)
+            backup = self.backup.transcribe(pcm16, sample_rate, language)
+            # Whisper's hotword is her name, and it writes just that on silence, hiss and hum (PC, 2026-12-31).
+            return Transcript("", "?", 0.0, 0.0, duration_ms) if not text and only_her_name(backup.text) else backup
         if is_hallucination(text) or is_loop(text):
             return Transcript("", "?", 0.0, 0.0, duration_ms)
         lang = detect_lang(text)

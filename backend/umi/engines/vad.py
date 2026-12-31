@@ -41,6 +41,7 @@ WINDOW = 512                    # Silero at 16 kHz scores fixed 512-sample windo
 WINDOW_BYTES = WINDOW * 2
 WINDOW_MS = WINDOW * 1000 / SAMPLE_RATE   # 32 ms
 CONTEXT = 64                    # samples of the previous window Silero v5+ wants in front
+QUIET = 0.15                    # a window under this is no part of a word
 ONSET_LOOKBACK = 16             # windows (~0.5 s) a soft onset can be dated back over
 
 SPEECH_START, SPEECH_PAUSE, SPEECH_END = "speech_start", "speech_pause", "speech_end"
@@ -124,12 +125,17 @@ class SileroVAD:
         self._idle: deque[tuple[bytes, float]] = deque(
             maxlen=self._pre_windows + self._min_windows + ONSET_LOOKBACK)
         self._run = 0                              # consecutive speech windows while idle
+        self._quiet = 0                            # consecutive quiet windows while idle, since the model was last reset
         self._utterance: list[bytes] | None = None
         self._start_ms = 0
         self._last_speech = 0                      # index in _utterance of the last speech window
         self._silence = 0                          # silent windows since the last speech
         self._paused = False
         self._pending: deque[VadEvent] = deque()
+        self._forget()
+
+    def _forget(self) -> None:
+        """The model starts afresh: after a long quiet it misses short words such as "Umi"."""
         if self._model is not None and hasattr(self._model, "reset"):
             self._model.reset()
 
@@ -173,7 +179,12 @@ class SileroVAD:
             self._idle.append((raw, prob))
             if prob < s.threshold:
                 self._run = 0
+                self._quiet = self._quiet + 1 if prob < QUIET else 0
+                if s.fresh_after_ms and self._ms(self._quiet) >= s.fresh_after_ms:
+                    self._quiet = 0
+                    self._forget()
                 return None
+            self._quiet = 0
             self._run += 1
             if self._run < self._min_windows:
                 return None

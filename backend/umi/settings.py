@@ -86,6 +86,8 @@ class VADSettings:
     pre_speech_ms: int = 200           # audio kept from just before speech_start (word onsets)
     tail_ms: int = 200                 # silence kept after the last speech in the utterance audio
     max_utterance_s: float = 30.0      # forced speech_end after this long
+    fresh_after_ms: int = 500          # quiet for this long: the model forgets it (0 = never). PC, 2026-12-31: of 24
+    #                                    clips of "Umi" it caught 18 when fresh, 4 to 8 after 20 s of quiet
 
 
 @dataclass

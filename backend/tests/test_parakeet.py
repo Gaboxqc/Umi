@@ -72,6 +72,17 @@ def test_what_it_cannot_hear_goes_to_whisper(text):
     assert stt.transcribe(ONE_SECOND).text == "Umi, abre Steam." and whisper.calls == 1
 
 
+def test_a_lone_umi_from_whisper_is_noise_when_parakeet_heard_nothing():
+    stt, _, whisper = make("")                          # PC, 2026-12-31: hiss and hum came out as "Umi"
+    whisper.text = "Umi."
+    assert stt.transcribe(ONE_SECOND).text == ""
+    whisper.text = "Umi, para."
+    assert stt.transcribe(ONE_SECOND).text == "Umi, para."
+    stt, _, whisper = make("Умный")                     # it heard words, so Whisper's answer counts
+    whisper.text = "Umi."
+    assert stt.transcribe(ONE_SECOND).text == "Umi."
+
+
 def test_spanish_and_accents_are_the_latin_alphabet():
     assert not other_alphabet("¿Qué año, ñandú, 1ª vez? Über!") and other_alphabet("Уми")
 
