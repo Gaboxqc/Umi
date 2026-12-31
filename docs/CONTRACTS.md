@@ -286,8 +286,8 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    No message changes, so the version stays v0.14.
 11. **Comfort note** (`turns.comfort_note`, off by default, on in `backend/presets/8gb.yaml`): when the user says they
    feel bad or that something bad happened (`feels_down` in `backend/umi/turns.py`, both languages), the memory block ends
-   with a note asking her to comfort them first, with no jokes or teasing, speaking only with `affectionate`,
-   `worried` or `sad`. Like rule 8's notes, it is never stored in history.
+   with a note asking her to be the gentle friend they need, and the reply grammar allows only `affectionate`, `worried`
+   and `sad`, and at most three `#` lines. Words about games, films or laughing turn it off. Like rule 8's notes, it is never stored in history.
 
 ---
 

@@ -6,8 +6,11 @@ import asyncio
 import pytest
 
 from umi.engines.llm import LLMError
+from umi.prompt import load_grammar
+from umi.reply_parser import EMOTIONS
 from umi.turns import (
-    CANCELLED, DONE, INTERRUPTED, TurnManager, append_history, build_request, cut_after, feels_down,
+    CANCELLED, DONE, INTERRUPTED, TurnManager, append_history, build_request, comfort_grammar,
+    continuation_grammar, cut_after, feels_down,
     interruption_prefix, said_earlier, user_content, with_lang_hint, wrong_language,
 )
 
@@ -958,7 +961,9 @@ def test_a_long_new_message_counts_and_a_huge_one_is_cut():
 @pytest.mark.parametrize("text", [
     "Hoy fue un día horrible. Me fue mal en el trabajo y me siento muy solo.",
     "No sé, siento que nada me sale bien últimamente.", "Estoy muy triste", "Mi perrito murió anoche.",
-    "I feel so lonely lately", "I\u2019m really sad", "I had an awful day", "Nothing goes right for me", "I got fired today."])
+    "I feel so lonely lately", "I\u2019m really sad", "I had an awful day", "Nothing goes right for me", "I got fired today.",
+    "My dog died", "I can't stop crying", "Nadie me quiere", "Me siento un fracaso", "Mi abuela está en el hospital",
+    "I miss my mom", "I hate my life", "Extraño mucho a mi papá", "We broke up last night"])
 def test_feels_down(text):
     assert feels_down(text)
 
@@ -966,7 +971,9 @@ def test_feels_down(text):
 @pytest.mark.parametrize("text", [
     "Steam está fatal hoy", "No estoy triste, tranquila", "I'm not sad", "nada mal, ¿y tú?", "JAJAJA NO PUEDO MÁS CON ESTO",
     "Me muero de hambre", "I'm dying of laughter", "Estoy muy bien", "My mic keeps crackling today, so annoying.",
-    "Yo bien, un poco cansado.", "Ya me siento mejor, gracias."])
+    "Yo bien, un poco cansado.", "Ya me siento mejor, gracias.",
+    "I'm down for a game tonight", "Lloré de risa", "I'm alone at home, finally some peace", "Estoy solo en casa",
+    "Ando perdido en este nivel del juego", "En la película el perro murió"])
 def test_does_not_feel_down(text):
     assert not feels_down(text)
 
@@ -980,5 +987,15 @@ def test_the_comfort_note_goes_with_the_request_only(comfort):
         await h.tm.wait_idle()
 
     run(go())
-    assert ("Comfort Gabox first" in h.llm.requests[0][-1]["content"]) is comfort
+    assert ("the gentle friend Gabox needs" in h.llm.requests[0][-1]["content"]) is comfort
     assert h.tm.history()[0]["content"] == "I feel so sad today"
+
+
+def test_the_comfort_grammar_leaves_only_gentle_emotions():
+    grammar = load_grammar()
+    gentle = comfort_grammar(grammar)
+    assert [e for e in EMOTIONS if f'"{e}"' in gentle] == ["affectionate", "sad", "worried"]
+    assert "speech meta{0,3}" in gentle and "speech meta*" in grammar
+    assert gentle.count("::=") == grammar.count("::=")            # every rule is still there
+    assert "meta{0,3}" in comfort_grammar(continuation_grammar(grammar))
+    assert comfort_grammar(None) is None

@@ -55,7 +55,7 @@ from umi.confirm import ask_note  # noqa: E402
 from umi.pc import ASK_BEFORE_CLOSING  # noqa: E402
 from umi.tools import did_note, keep_said_clock, pc_note, sound_note, spoken_time  # noqa: E402
 from umi.turns import (  # noqa: E402
-    LANG_HINTS, append_history, comfort_note, feels_down, note_in_language, asks_own_name, asks_to_recall, build_request, recall_note,
+    LANG_HINTS, append_history, comfort_grammar, comfort_note, feels_down, note_in_language, asks_own_name, asks_to_recall, build_request, recall_note,
     recall_topic, said_earlier, wrong_language,
 )
 
@@ -337,7 +337,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
                 and not said_earlier(turn["text"], history):   # rule 8: as the core does
             note = recall_note(args.user_name, bool(block), recall_topic(turn["text"]), lang)
             block = f"{block}\n{note}".strip()
-        if args.comfort_note and feels_down(turn["text"]):                    # rule 11, the 8 GB preset
+        comfort = args.comfort_note and feels_down(turn["text"])               # rule 11, the 8 GB preset
+        if comfort:
             block = f"{block}\n{comfort_note(args.user_name, lang)}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         if turn.get("at"):                           # T4 run: "remind me at 18:30" asked at 21:50 is "already past"
@@ -356,7 +357,7 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
             "chat_template_kwargs": {"enable_thinking": False},
         }
         if grammar:
-            payload["grammar"] = grammar
+            payload["grammar"] = comfort_grammar(grammar) if comfort else grammar
         reply = server.stream_chat(payload)
         check = check_reply(reply["text"], turn, now=now, command=command)
         retried = False

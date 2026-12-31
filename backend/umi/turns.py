@@ -202,35 +202,56 @@ def recall_note(user_name: str, notes: bool = False, topic: list[str] | None = N
     return note_in_language(note, lang)
 
 
-# Rule 11: the user says they feel bad or something bad happened to them. The 4B brain of the 8 GB version teased back in
-# 7 of 12 tries on the two sad lines of the persona test. Only first-person or plainly bad news: "steam está fatal hoy"
-# or "nada mal" must not match.
+# Rule 11: the user says they feel bad, or something bad happened to them. Without the comfort note the 4B brain of the
+# 8 GB version teased back in 31 of 72 tries. Word lists, so they miss some; _LIGHT keeps out games, films and laughing.
 _VERY = r"(?:(?:muy|tan|bastante|bien|re|s[uú]per|un poco|algo|so|very|really|pretty|kinda|kind of|a bit|a little|just)\s+)*"
-_FEELS_DOWN = re.compile(
-    r"\b(?<!no )(?:me siento|me he sentido|estoy|ando)\s+" + _VERY +
-    r"(?:mal|sol[oa]|triste|fatal|vac[ií][oa]|perdid[oa]|deprimid[oa]|agobiad[oa]|desanimad[oa]|destrozad[oa]|hech[oa] polvo)\b"
-    r"|\bd[ií]a\s+" + _VERY + r"(?:horrible|fatal|terrible|p[eé]simo|malo|feo|de mierda)\b|\bmal d[ií]a\b|\bpeor d[ií]a\b"
-    r"|\bnada me sale\b|\btodo me sale mal\b|\bme fue\s+" + _VERY + r"mal\b|\bsoy un[oa]? (?:fracaso|in[uú]til|desastre total)\b"
-    r"|\bganas de llorar\b|\b(?:quiero|quisiera) (?:llorar|morir)|\bllor(?:é|ando)\b|\bmuri[oó]\b|\bfalleci[oó]\b|\breprob[eé]\b"
-    r"|\b(?:me despidieron|me dej[oó] mi|termin[oó] conmigo|no le importo a nadie)\b"
-    r"|\b(?:i feel|i've been feeling|i'm feeling|i'm|i am)\s+" + _VERY +
-    r"(?:sad|down|alone|lonely|awful|terrible|horrible|depressed|empty|lost|hopeless|worthless|miserable|heartbroken)\b"
-    r"|\b(?:horrible|terrible|awful|rough|bad|worst)\s+(?:day|week)\b|\bnothing (?:ever )?(?:goes|is going|works out|is working out)\b"
-    r"|\b(?:want to|wanna) (?:cry|die)\b|\bi (?:cried|got fired|failed my)\b|\bpassed away\b|\bbroke up with me\b"
-    r"|\bi'm (?:such )?a failure\b|\bnobody (?:cares|likes me)\b", re.IGNORECASE)
+_DOWN_ES = (r"mal|triste|fatal|vac[ií][oa]|deprimid[oa]|agobiad[oa]|abrumad[oa]|desanimad[oa]|destrozad[oa]|agotad[oa]"
+            r"|ansios[oa]|hech[oa] polvo")
+_DOWN_EN = (r"sad|lonely|depressed|hopeless|worthless|miserable|heartbroken|overwhelmed|burned out|devastated|a failure"
+            r"|such a failure")
+_FEELS_DOWN = re.compile("|".join((
+    rf"\b(?<!no )(?:estoy|ando|me he sentido)\s+{_VERY}(?:{_DOWN_ES})\b",
+    rf"\b(?<!no )me siento\s+{_VERY}(?:{_DOWN_ES}|sol[oa]|perdid[oa]|un fracaso|in[uú]til)\b",
+    rf"\bd[ií]a\s+{_VERY}(?:horrible|fatal|terrible|p[eé]simo|malo|feo|de mierda)\b|\b(?:mal|peor) d[ií]a\b",
+    rf"\bnada me sale bien\b|\btodo me sale mal\b|\bme fue\s+{_VERY}mal\b|\bsoy un (?:fracaso|in[uú]til)\b|\bsoy una in[uú]til\b",
+    r"\bnadie me (?:quiere|entiende|habla|escucha|hace caso)\b|\bno le importo a nadie\b|\bme odio\b|\bodio mi vida\b",
+    r"\bganas de (?:llorar|nada)\b|\b(?:quiero|quisiera) (?:llorar|morir)|\bllor(?:é|ando)\b|\bno aguanto m[aá]s\b|\bya no aguanto\b",
+    r"\bmuri[oó]\b|\bfalleci[oó]\b|\breprob[eé]\b|\bme despidieron\b|\bperd[ií] (?:el|mi) trabajo\b|\bme qued[eé] sin trabajo\b",
+    r"\bme dej[oó] mi\b|\btermin[oó] conmigo\b|\bextraño (?:mucho )?a mi\b|\b(?:en el hospital|c[aá]ncer)\b",
+    rf"\b(?<!don't )(?:i feel|i've been feeling|i'm feeling|feeling)\s+{_VERY}(?:{_DOWN_EN}|down|alone|awful|terrible|horrible|empty|lost)\b",
+    rf"\b(?:i'm|i am)\s+{_VERY}(?:{_DOWN_EN})\b|\b(?:horrible|terrible|awful|rough|bad|worst)\s+(?:day|week)\b",
+    r"\bnothing (?:ever )?(?:goes|is going|works out|is working out)\b|\bnobody (?:cares|likes me|loves me)\b|\beveryone hates me\b",
+    r"\b(?:want to|wanna) (?:cry|die)\b|\bi cried\b|\b(?:stop|been|i'm) crying\b|\bhate (?:my life|myself)\b|\bcan't take (?:it|this) anymore\b",
+    r"\bdied\b|\bpassed away\b|\bi (?:got fired|failed my|lost my job)\b|\b(?:broke up with|dumped) me\b|\bwe broke up\b",
+    r"\bi (?:really )?miss (?:my|him|her|them)\b|\bin the hospital\b|\bcancer\b")), re.IGNORECASE)
+_LIGHT = re.compile(r"\brisa\b|\bja(?:ja)+|\bha(?:ha)+|\blol\b|\blaugh|\bjueg[oa]s?\b|\bjugando\b|\bnivel\b|\bpartidas?\b|\bjefe final\b"
+                    r"|\bpel[ií]culas?\b|\bserie\b|\bcap[ií]tulo\b|\banime\b|\bgames?\b|\bgaming\b|\blevel\b|\bboss fight\b"
+                    r"|\bmovies?\b|\bepisode\b|\bcharacter\b|\bpersonaje\b", re.IGNORECASE)
 
 
 def feels_down(text: str) -> bool:
     """Rule 11: does the user say they feel bad, or that something bad happened to them?"""
-    return _FEELS_DOWN.search((text or "").replace("\u2019", "'")) is not None
+    text = (text or "").replace("\u2019", "'")
+    return _FEELS_DOWN.search(text) is not None and _LIGHT.search(text) is None
 
 
 def comfort_note(user_name: str, lang: str | None = None) -> str:
-    """Rule 11: what the prompt already asks for, next to the words it is about, where a small model follows it."""
-    note = (f"({user_name} feels bad right now. Comfort {user_name} first: warm, gentle and short, and take it seriously. "
-            "Then ask about it. No jokes, no teasing, no sarcasm, no scolding. Speak only with [affectionate], "
-            "[worried] or [sad].)")
+    """Rule 11. It says what to do, not what to avoid: a first wording with "no jokes, no teasing" stopped the teasing,
+    but she repeated it ("no te voy a hacer bromas") in 11 of 72 replies."""
+    note = (f"({user_name} is having a hard moment, and you are the gentle friend {user_name} needs. React to exactly what "
+            f"{user_name} just said, warmly and in your own words, and take {user_name}'s side. Then ask one small "
+            f"question or simply keep {user_name} company.)")
     return note_in_language(note, lang)
+
+
+def comfort_grammar(grammar: str | None) -> str | None:
+    """Rule 11: the reply grammar with only her gentle emotions, and at most three notes after the spoken line (she once
+    wrote the same #tool line 15 times)."""
+    if not grammar:
+        return grammar
+    gentle = 'emotion  ::= "affectionate" | "worried" | "sad"'
+    grammar = re.sub(r"^emotion\s*::=(?:[^\n]*\|[ \t]*\n)*[^\n]*", gentle, grammar, flags=re.MULTILINE)
+    return re.sub(r"^(root\s*::=.*?)meta\*", r"\1meta{0,3}", grammar, flags=re.MULTILINE)
 
 
 def with_memory(content: str, memory: str) -> str:
@@ -621,7 +642,10 @@ class TurnManager:
         if asks_to_recall(turn.text) and not asks_own_name(turn.text) and not said_earlier(turn.text, history):
             note = recall_note(self.user_name, bool(memory), recall_topic(turn.text), turn.lang)
             memory = f"{memory}\n{note}".strip()
+        grammar, comfort = self.grammar, False
         if self.comfort and feels_down(turn.text):
+            comfort = True
+            grammar = comfort_grammar(grammar)
             memory = f"{memory}\n{comfort_note(self.user_name, turn.lang)}".strip()
         messages = build_request(self.system_prompt, history, content, turn.lang,
                                  memory, self.clock() if self.clock else None)
@@ -631,7 +655,7 @@ class TurnManager:
         try:
             pause = self.pause_for_voice_ms > 0
             check_lang = self.lang_retry
-            outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause,
+            outcome = await self._stream(turn, messages, grammar, parser, raw, pause_at_segment=pause,
                                          check_lang=check_lang)
             if outcome == "wrong_lang":
                 # Rule 7: her first sentence came out in the other language (about 1 reply in 100). Nothing of
@@ -640,14 +664,15 @@ class TurnManager:
                          "".join(raw)[:160])
                 parser = ReplyParser(split_sentences=self.split_sentences)
                 raw = []
-                outcome = await self._stream(turn, messages, self.grammar, parser, raw, pause_at_segment=pause)
+                outcome = await self._stream(turn, messages, grammar, parser, raw, pause_at_segment=pause)
             if outcome == "paused":
                 # The voice and the LLM share the GPU: her first audio comes ~2x sooner when the LLM
                 # isn't generating. Wait for it, then continue the same reply (assistant prefill).
                 await _first_of(turn.voice_started, turn.cancel, timeout=self.pause_for_voice_ms / 1000)
                 if not turn.cancel.is_set():
                     request = messages + [{"role": "assistant", "content": "".join(raw)}]
-                    outcome = await self._stream(turn, request, continuation_grammar(self.grammar),
+                    rest = continuation_grammar(self.grammar)
+                    outcome = await self._stream(turn, request, comfort_grammar(rest) if comfort else rest,
                                                  parser, raw, pause_at_segment=False)
             if outcome == "cancelled" or turn.cancel.is_set():
                 return  # whoever cancelled it already sent turn.end
