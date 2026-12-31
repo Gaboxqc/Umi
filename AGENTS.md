@@ -32,7 +32,8 @@ voice, hearing, memory, face, game pause) run only on the PC: write the script, 
 
 ## Never
 
-- Call a cloud model API, add an API key or send telemetry. Internet only to download models.
+- Call a cloud model API, add an API key or send telemetry. Internet only to download models,
+  and for the installed app to look for its own updates on GitHub (`frontend/src-tauri/src/update.rs`).
 - Exceed ~11 GB of VRAM for all her models together, or move a model to the CPU without asking.
   The 8 GB version (`backend/presets/8gb.yaml`) has its own limit, ~7 GB with her window, and runs her memory's
   embedder on the CPU (Gabox's OK, 2026-12-30).
