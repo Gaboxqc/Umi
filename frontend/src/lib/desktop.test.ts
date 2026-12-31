@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_KEY, CHAT_SIZE, chatBeside, HOME_VIEW, loadPlace, loadView, onScreen, PLACE_KEY, savePlace, VIEW_KEY, zoomAt, ZOOM_MAX } from "./desktop";
+import { CHAT_KEY, CHAT_SIZE, chatBeside, HOME_VIEW, loadPlace, loadView, onScreen, panBy, PLACE_KEY, savePlace, VIEW_KEY, zoomAt, ZOOM_MAX } from "./desktop";
 
 const screen = { x: 0, y: 0, width: 1920, height: 1040 };
 const right = { x: 1920, y: 0, width: 2560, height: 1400 };
@@ -78,6 +78,25 @@ describe("zooming her like a streamer's model", () => {
     let v = HOME_VIEW;
     for (let i = 0; i < 40; i++) v = zoomAt(v, -100, 160, 240, size);
     expect(v.zoom).toBe(ZOOM_MAX);
+  });
+
+  it("never leaves her face out of the window when zooming out somewhere else", () => {
+    let v = HOME_VIEW;
+    for (let i = 0; i < 12; i++) v = zoomAt(v, -100, 160, 470, size);     // in, at her feet
+    for (let i = 0; i < 20; i++) v = zoomAt(v, 100, 160, 10, size);       // out, at the top
+    expect(v.zoom).toBe(0.5);
+    // her figure is at most 0.85 of the window's height at zoom 1 (live2d.ts place)
+    expect(240 + v.dy - 0.425 * 480 * v.zoom).toBeGreaterThanOrEqual(0);
+    expect(240 + v.dy + 0.425 * 480 * v.zoom).toBeLessThanOrEqual(480);
+  });
+
+  it("is moved up and down by dragging, as far as her head and her feet", () => {
+    const zoomed = { zoom: 3, dx: 0, dy: 0 };
+    expect(panBy(zoomed, 5, 40, size)).toEqual({ zoom: 3, dx: 5, dy: 40 });
+    const down = panBy(zoomed, 0, 9999, size);
+    expect(240 + down.dy - 0.425 * 480 * 3).toBeGreaterThanOrEqual(0);    // the top of her head is in the window
+    expect(240 + down.dy - 0.425 * 480 * 3).toBeLessThan(240);
+    expect(panBy(zoomed, 0, -9999, size).dy).toBeCloseTo(-down.dy);
   });
 
   it("is loaded back, or her whole figure", () => {

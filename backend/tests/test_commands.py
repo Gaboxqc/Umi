@@ -29,6 +29,7 @@ def known(name: str) -> bool:
     ("Umi, minimize everything", Command("minimize_all")),
     ("Close all windows, please.", Command("close_all")),
     ("cierra todas las ventanas", Command("close_all")),
+    ("Umi Cierratora Ventanas", Command("close_all")),               # how Whisper heard it on the friend's PC
     ("Umi, apaga la compu.", Command("shutdown")),
     ("turn off my pc", Command("shutdown")),
     ("oye Umi, puedes abrir el Xbox", Command("open", "xbox")),

@@ -44,6 +44,8 @@ _OFF = r"(?:apaga|apagame|apagala|apagalo|apagar|apagas|turn\s+off|shut\s*down|p
 _MIN = r"(?:minimiza|minimizame|minimizar|minimizas|minimize|minimise)"
 _VERB = re.compile(rf"\b(?P<verb>{_SWITCH}|{_OPEN}|{_CLOSE}|{_OFF}|{_MIN})\b(?P<rest>.*)")
 _PC = re.compile(r"^.{0,30}\b(?:pc|compu\w*|computadora|ordenador|equipo|maquina|computer|laptop)\b")
+# How Whisper wrote "cierra todas las ventanas" on the friend's PC: "Cierratora Ventanas" (2026-12-30).
+_CLOSE_ALL_SLURRED = re.compile(r"\bcierra\s?to[drl]\w*\s+(?:las\s+)?ventanas\b")
 _ALL = re.compile(r"^.{0,40}\b(?:todo|todas|todos|all|everything|every)\b")
 # What may come before the verb in its clause: her name, a greeting, "can you", "quiero", "please"...
 # "I start work at 9" or "no abras Steam" or "¿cómo abro Steam?" are not commands.
@@ -178,6 +180,9 @@ def duration(text: str, bare_minutes: bool = False) -> int:
 
 
 def _apps(plain: str, text: str, known: Callable[[str], bool]) -> Command | None:
+    slurred = _CLOSE_ALL_SLURRED.search(plain)
+    if slurred and _at_clause_start(plain, slurred.start()):
+        return Command("close_all")
     for match in _VERB.finditer(plain):
         if not _at_clause_start(plain, match.start()):
             continue

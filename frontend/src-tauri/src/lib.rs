@@ -1,7 +1,8 @@
 // Umi's desktop shell (Tauri 2).
 // Stage E (S2, design E2): clicks around her pass through to the desktop. The window ignores the mouse except
-// over the boxes the page sends (her figure, the bubble, the hover buttons, the chat). A 50 ms timer compares the
+// over the boxes the page sends (her figure in thin rows, the bubble, the hover buttons). A 50 ms timer compares the
 // cursor with them, so the window starts taking clicks again as soon as the cursor is over her.
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -142,6 +143,65 @@ fn umi_run_answers() -> bool {
   TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok()
 }
 
+/// umi-run's state ("running", "paused"...) from the body of GET /status, or None when it can't be read.
+fn state_in(reply: &str) -> Option<String> {
+  let body = reply.split_once("\r\n\r\n")?.1;
+  let status: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+  Some(status.get("state")?.as_str()?.to_string())
+}
+
+fn umi_run_state() -> Option<String> {
+  let addr = SocketAddr::from(([127, 0, 0, 1], STATUS_PORT));
+  let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
+  stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+  stream.write_all(b"GET /status HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").ok()?;
+  let mut reply = String::new();
+  stream.take(16 * 1024).read_to_string(&mut reply).ok()?;
+  state_in(&reply)
+}
+
+/// What to do with her window when umi-run's state is read.
+#[derive(Debug, PartialEq)]
+enum Turn {
+  Hide,
+  Show,
+  Leave,
+}
+
+/// Hide her when a game starts, and bring her back after it, but only if the game is what hid her. She is hidden once
+/// per game: if he shows her from the tray during it, she stays.
+fn on_state(paused: bool, was_paused: bool, visible: bool, hidden_by_game: bool) -> Turn {
+  match (paused, was_paused) {
+    (true, false) if visible => Turn::Hide,
+    (false, true) if hidden_by_game && !visible => Turn::Show,
+    _ => Turn::Leave,
+  }
+}
+
+/// T7 (G3): while a game runs her window is hidden, so nothing of hers is over the game or takes its clicks (friend's
+/// test, 2026-12-30). Done here and not in the page: a hidden page's timers can slow down to one a minute.
+fn watch_games(window: WebviewWindow) {
+  std::thread::spawn(move || {
+    let (mut was_paused, mut hidden_by_game) = (false, false);
+    loop {
+      std::thread::sleep(Duration::from_secs(2));
+      let Some(state) = umi_run_state() else { continue };
+      let paused = state == "paused";
+      match on_state(paused, was_paused, window.is_visible().unwrap_or(false), hidden_by_game) {
+        Turn::Hide => hidden_by_game = window.hide().is_ok(),
+        Turn::Show => {
+          let _ = window.show();
+        }
+        Turn::Leave => {}
+      }
+      if !paused {
+        hidden_by_game = false;
+      }
+      was_paused = paused;
+    }
+  });
+}
+
 fn start_umi_run(app: &AppHandle) {
   if umi_run_answers() {
     log::info!("umi-run is already running: the app leaves it alone on Quit");
@@ -278,6 +338,7 @@ pub fn run() {
       }
       if let Some(window) = app.get_webview_window("main") {
         let boxes = app.state::<HitBoxes>().0.clone();
+        watch_games(window.clone());
         watch_cursor(window, boxes);
       }
       tray(app.handle())?;
@@ -303,6 +364,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_game_hides_her_and_its_end_brings_her_back() {
+    assert_eq!(on_state(true, false, true, false), Turn::Hide);
+    assert_eq!(on_state(true, true, false, true), Turn::Leave);
+    assert_eq!(on_state(false, true, false, true), Turn::Show);
+    // he had hidden her himself: she stays hidden after the game
+    assert_eq!(on_state(true, false, false, false), Turn::Leave);
+    assert_eq!(on_state(false, true, false, false), Turn::Leave);
+    // he showed her from the tray during the game: she isn't hidden again
+    assert_eq!(on_state(true, true, true, true), Turn::Leave);
+    assert_eq!(on_state(false, false, true, false), Turn::Leave);
+  }
+
+  #[test]
+  fn reads_the_state_from_umi_run() {
+    let reply = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"state\":\"paused\",\"reason\":null,\"game\":\"a.exe\"}";
+    assert_eq!(state_in(reply).as_deref(), Some("paused"));
+    assert_eq!(state_in("HTTP/1.1 500 Internal Server Error\r\n\r\noops"), None);
+    assert_eq!(state_in(""), None);
+  }
 
   #[test]
   fn clicks_reach_her_only_inside_a_box() {

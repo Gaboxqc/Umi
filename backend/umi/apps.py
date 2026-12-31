@@ -21,6 +21,7 @@ log = logging.getLogger("umi.apps")
 
 MIN_SCORE = 0.75          # below this nothing fits
 LENGTH_RATIO = 0.8        # a fuzzy match needs names of about the same length (PC check: Photoshop opened Photos)
+GUESS_SCORE = 0.6         # a misheard name of an app that is open now ("Ezel", Excel): enough to ask about, never to act on
 MARGIN = 0.1              # the best must beat the second by this much, or she asks which one
 # Words that don't tell apps apart ("Epic Games Launcher" = "epic games"; "the Xbox app" = "xbox").
 _NOISE = {"launcher", "app", "aplicacion", "the", "el", "la", "los", "las", "de", "del", "mi", "my", "x64", "x86"}
@@ -81,6 +82,25 @@ def find(said: str, apps: list[App]) -> Found:
     if len(close) > 1 and len(names) > 1:
         return Found("several", close[:3])
     return Found("one", [close[0]])
+
+
+def guess(said: str, apps: list[App]) -> App | None:
+    """The one app whose name, or one word of it, sounds closest to a misheard ``said``, or None. Only to ask about."""
+    heard = " ".join(words(said))
+    if len(heard) < 4:
+        return None
+
+    def likeness(app: App) -> float:
+        parts = words(app.name)
+        return max((difflib.SequenceMatcher(None, heard, p).ratio() for p in [*parts, " ".join(parts)] if len(p) >= 4),
+                   default=0.0)
+
+    ranked = sorted(((likeness(app), app) for app in apps), key=lambda pair: -pair[0])
+    if not ranked or ranked[0][0] < GUESS_SCORE:
+        return None
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < MARGIN:
+        return None
+    return ranked[0][1]
 
 
 def parse_start_apps(text: str) -> list[App]:

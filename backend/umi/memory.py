@@ -357,6 +357,12 @@ _SMALL_TALK = re.compile(
     r"\b(?:said|says|greeted|greets)\b.*\b(?:hi|hello|hey|hola|good (?:morning|night|evening))\b"
     r"|\b(?:said|says)\s+(?:hi|hello|hey|hola|goodbye|bye)\b|\bgreeted\b", re.IGNORECASE)
 _PROMPT_STATE = re.compile(r"\b(?:mood|energy|warmth)\b", re.IGNORECASE)
+# What the user does with the PC right now, or a plan of a few seconds: "Memo decided to close Windows to rest", "User
+# plans to test it for 15 seconds" (friend's test, 2026-12-30).
+_PC_MOMENT = re.compile(
+    r"\b(?:open|clos|minimi[sz]|mut|unmut)\w*\b.*\b(?:windows?|apps?|mic|microphone|volume)\b"
+    r"|\b(?:turn(?:ed|s|ing)?\s+off|shut(?:s|ting)?\s*down)\b.*\b(?:pc|computer|laptop)\b"
+    r"|\bfor\s+\w+\s+seconds?\b", re.IGNORECASE)
 _WORD = re.compile(r"[\w']+", re.UNICODE)
 _STOP = {
     "a", "an", "the", "is", "are", "was", "were", "be", "of", "to", "in", "on", "at", "and", "or", "for",
@@ -412,6 +418,8 @@ def check_fact(text: str, *, user_name: str, assistant_name: str, system_prompt:
             return "a date from the time note"   # "User asked what to do this weekend on Friday 4 December 2026"
     if _SMALL_TALK.search(fact):
         return "small talk"
+    if _PC_MOMENT.search(fact):
+        return "a moment at the PC"
     if _PROMPT_STATE.search(fact):
         return "mood from the prompt"            # her mood line, and passing moods aren't facts
     if re.search(rf"\b(?:{re.escape(user)}'s|user's|my)\s+name\s+is\b", low):

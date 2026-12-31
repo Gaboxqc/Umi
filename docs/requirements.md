@@ -60,7 +60,8 @@ Every check runs on the PC with the real models unless it says "test" (a pytest 
 - G1. A game is a process started from a Steam, Epic Games, Riot Games or Xbox app install folder (the
   launchers themselves are not games). Detection checked on the PC with one game from each launcher.
 - G2. Within 10 s of a game starting, her models are unloaded: Umi's VRAM falls below 0.5 GB (measured).
-- G3. While paused, her window shows her asleep and she neither listens nor talks.
+- G3. While paused, her window is hidden and she neither listens nor talks (changed 2026-12-31: the 💤 stayed over
+  the game and took its clicks). Shown from the tray, it says she is paused.
 - G4. Within 60 s of the last game closing, she is back: `/health` is `ok`, she hears and answers.
 - G5. A game started by any means (her "open Steam", a desktop shortcut, the launcher) is detected.
 - G6. Umi starts and stops llama-server and her core herself, hidden; no terminal window is needed.

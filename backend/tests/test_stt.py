@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from umi.engines.stt import SAMPLE_RATE, Transcript, WhisperSTT, is_hallucination, is_loop, pcm16_to_float
+from umi.engines.stt import SAMPLE_RATE, Transcript, WhisperSTT, is_hallucination, is_loop, max_tokens_for, pcm16_to_float
 from umi.settings import STTSettings
 
 
@@ -173,3 +173,12 @@ def test_a_card_that_takes_int8_keeps_it(monkeypatch):
 def test_other_load_errors_are_not_hidden(monkeypatch):
     with pytest.raises(RuntimeError, match="out of memory"):
         load_with(monkeypatch, RefusesInt8(RuntimeError("CUDA failed with error out of memory")))
+
+
+def test_a_pass_that_loops_ends_soon():
+    # friend's PC, 2026-12-30: short commands with hotter retries took ~3 s longer than others
+    stt, model = make()
+    stt.transcribe(speech(1.5))
+    call = model.calls[-1]
+    assert call["best_of"] == 1 and call["max_new_tokens"] == max_tokens_for(1.5) == 48
+    assert max_tokens_for(30) == 220             # with the hotwords, still under Whisper's 448

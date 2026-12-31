@@ -202,3 +202,33 @@ def test_switch_runs_open_when_the_app_isnt_running():
 
 def test_start_menu_fixture_has_brave():
     assert App("Brave", "Brave") in START_MENU
+
+
+# --------------------------------------------------------------------------- a misheard name (friend's test, 2026-12-30)
+
+
+EXCEL = Window(71, "Book1 - Excel", "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE", 710)
+
+
+def with_excel(windows):
+    from umi.apps import AppIndex
+    from umi.pc import PC
+    d = desk(windows)
+    return PC(AppIndex(lambda: START_MENU + [App("Excel", "excel-id")]), d, wait_s=0.0, sleep=lambda _s: None), d
+
+
+def test_a_misheard_name_of_an_open_app_is_asked_about_first():
+    p, d = with_excel([EXCEL, STEAM])
+    assert p.close("Ezel") == Result(ASK_FIRST, "Excel")
+    assert "closed" not in d.__dict__
+
+
+def test_no_guess_when_it_isnt_open_or_not_close_enough():
+    assert with_excel([STEAM])[0].close("Ezel").status == NOT_FOUND
+    p, _ = with_excel([EXCEL, STEAM, *ALL])
+    for said in ("Photoshop", "Spotify", "la", "cosas"):
+        assert p.close(said).status == NOT_FOUND, said
+
+
+def test_a_yes_never_turns_into_a_guess():
+    assert with_excel([EXCEL])[0].close("Ezel", confirmed=True).status == NOT_FOUND
