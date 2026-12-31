@@ -73,10 +73,7 @@ export default function App() {
     void (async () => {
       const { getCurrentWindow, availableMonitors, LogicalPosition, LogicalSize } = await import("@tauri-apps/api/window");
       const win = getCurrentWindow();
-      const screens: Screen[] = (await availableMonitors()).map((m) => ({
-        x: m.position.x / m.scaleFactor, y: m.position.y / m.scaleFactor,
-        width: m.size.width / m.scaleFactor, height: m.size.height / m.scaleFactor,
-      }));
+      const screens: Screen[] = (await availableMonitors()).map(workArea);
       const saved = loadPlace(localStorage);
       const start = onScreen(saved ?? { x: Number.MAX_SAFE_INTEGER, y: 0, ...HER_SIZE }, screens);
       await win.setSize(new LogicalSize(start.width, start.height));
@@ -179,16 +176,18 @@ export default function App() {
       }
       if (!chatPlaced.current) {
         chatPlaced.current = true;
-        const logical = (m: { position: { x: number; y: number }; size: { width: number; height: number }; scaleFactor: number }) =>
-          ({ x: m.position.x / m.scaleFactor, y: m.position.y / m.scaleFactor,
-             width: m.size.width / m.scaleFactor, height: m.size.height / m.scaleFactor });
         const saved = loadPlace(localStorage, CHAT_KEY);
         const herScreen = await currentMonitor();
         const her = herPlace.current ?? { x: 0, y: 0, ...HER_SIZE };
-        const at = saved ? onScreen(saved, (await availableMonitors()).map(logical))
-                         : chatBeside(her, herScreen ? logical(herScreen) : null);
+        const at = saved ? onScreen(saved, (await availableMonitors()).map(workArea))
+                         : chatBeside(her, herScreen ? workArea(herScreen) : null);
         await chat.setSize(new LogicalSize(at.width, at.height));
-        await chat.setPosition(new LogicalPosition(at.x, at.y));
+        // its title bar and borders make it bigger than its inner size: keep all of it above the taskbar
+        const area = !saved && herScreen ? workArea(herScreen) : null;
+        const outer = (await chat.outerSize()).toLogical(await chat.scaleFactor());
+        const x = area ? Math.max(area.x, Math.min(at.x, area.x + area.width - outer.width)) : at.x;
+        const y = area ? Math.max(area.y, Math.min(at.y, area.y + area.height - outer.height)) : at.y;
+        await chat.setPosition(new LogicalPosition(x, y));
       }
       await chat.show();
       await chat.setFocus();
@@ -465,6 +464,13 @@ export default function App() {
       ) : null}
     </div>
   );
+}
+
+/** A screen's work area (without the taskbar), in logical pixels: where her window and the chat may go. */
+function workArea(m: { workArea: { position: { x: number; y: number }; size: { width: number; height: number } }; scaleFactor: number }): Screen {
+  const { position, size } = m.workArea;
+  return { x: position.x / m.scaleFactor, y: position.y / m.scaleFactor,
+           width: size.width / m.scaleFactor, height: size.height / m.scaleFactor };
 }
 
 function upsert(lines: Line[], line: Line, replaceAll = false): Line[] {
