@@ -508,7 +508,8 @@ session's one *pending action* (a new one replaces it; it lasts 20 s). If her re
 ask: `(Before you <turn off the PC | close "<app>">, ask <user> if they're sure. Nothing happens until they say yes.)`.
 The user's next words (typed, or the final transcript; no speculative turn is started while an answer is awaited) decide,
 in the core, never the LLM: a yes word (`sí`, `dale`, `claro`, `hazlo`, `adelante`, `ok`, `vale`, `yes`, `sure`, `do it`,
-`go ahead`, ...) with no no word runs it; anything else drops it. No words in 20 s: dropped. What happened is added to that
+`go ahead`, ...) with no no word runs it; anything else drops it. A lone `yeah` doesn't turn off the PC (hearing writes it
+for short noises): she asks for a clear yes. No words in 20 s: dropped. What happened is added to that
 user message as a note, kept in history: `(It worked: the PC is now turning off, in 30 seconds. Tell them, and that they
 can still stop it by saying "Umi, cancela".)`, `(It worked: you closed "<app>". Say it's done.)`, `(You won't <...>: they didn't say yes. Go on with what
 they said.)`, or the failure. During a shutdown's 30 s, a cancel word (`cancela`, `cancel`, `no`, `detente`, `stop`,
