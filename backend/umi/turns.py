@@ -202,6 +202,37 @@ def recall_note(user_name: str, notes: bool = False, topic: list[str] | None = N
     return note_in_language(note, lang)
 
 
+# Rule 11: the user says they feel bad or something bad happened to them. The 4B brain of the 8 GB version teased back in
+# 7 of 12 tries on the two sad lines of the persona test. Only first-person or plainly bad news: "steam está fatal hoy"
+# or "nada mal" must not match.
+_VERY = r"(?:(?:muy|tan|bastante|bien|re|s[uú]per|un poco|algo|so|very|really|pretty|kinda|kind of|a bit|a little|just)\s+)*"
+_FEELS_DOWN = re.compile(
+    r"\b(?<!no )(?:me siento|me he sentido|estoy|ando)\s+" + _VERY +
+    r"(?:mal|sol[oa]|triste|fatal|vac[ií][oa]|perdid[oa]|deprimid[oa]|agobiad[oa]|desanimad[oa]|destrozad[oa]|hech[oa] polvo)\b"
+    r"|\bd[ií]a\s+" + _VERY + r"(?:horrible|fatal|terrible|p[eé]simo|malo|feo|de mierda)\b|\bmal d[ií]a\b|\bpeor d[ií]a\b"
+    r"|\bnada me sale\b|\btodo me sale mal\b|\bme fue\s+" + _VERY + r"mal\b|\bsoy un[oa]? (?:fracaso|in[uú]til|desastre total)\b"
+    r"|\bganas de llorar\b|\b(?:quiero|quisiera) (?:llorar|morir)|\bllor(?:é|ando)\b|\bmuri[oó]\b|\bfalleci[oó]\b|\breprob[eé]\b"
+    r"|\b(?:me despidieron|me dej[oó] mi|termin[oó] conmigo|no le importo a nadie)\b"
+    r"|\b(?:i feel|i've been feeling|i'm feeling|i'm|i am)\s+" + _VERY +
+    r"(?:sad|down|alone|lonely|awful|terrible|horrible|depressed|empty|lost|hopeless|worthless|miserable|heartbroken)\b"
+    r"|\b(?:horrible|terrible|awful|rough|bad|worst)\s+(?:day|week)\b|\bnothing (?:ever )?(?:goes|is going|works out|is working out)\b"
+    r"|\b(?:want to|wanna) (?:cry|die)\b|\bi (?:cried|got fired|failed my)\b|\bpassed away\b|\bbroke up with me\b"
+    r"|\bi'm (?:such )?a failure\b|\bnobody (?:cares|likes me)\b", re.IGNORECASE)
+
+
+def feels_down(text: str) -> bool:
+    """Rule 11: does the user say they feel bad, or that something bad happened to them?"""
+    return _FEELS_DOWN.search((text or "").replace("\u2019", "'")) is not None
+
+
+def comfort_note(user_name: str, lang: str | None = None) -> str:
+    """Rule 11: what the prompt already asks for, next to the words it is about, where a small model follows it."""
+    note = (f"({user_name} feels bad right now. Comfort {user_name} first: warm, gentle and short, and take it seriously. "
+            "Then ask about it. No jokes, no teasing, no sarcasm, no scolding. Speak only with [affectionate], "
+            "[worried] or [sad].)")
+    return note_in_language(note, lang)
+
+
 def with_memory(content: str, memory: str) -> str:
     """Rule 8: the memory block starts the user message."""
     return f"{memory}\n\n{content}" if memory else content
@@ -344,7 +375,7 @@ class TurnManager:
                  on_metadata: OnMetadata | None = None, lang_hint: bool = True, lang_retry: bool = True,
                  split_sentences: bool = False, pause_for_voice_ms: int = 0,
                  recall: Recall | None = None, user_name: str = "Gabox",
-                 past: list[dict] | None = None, max_history_chars: int = 0,
+                 past: list[dict] | None = None, max_history_chars: int = 0, comfort: bool = False,
                  clock: Callable[[], dt.datetime] | None = None):
         self.llm = llm
         # B7: after the first segment, stop the LLM until the voice has its first audio (or this
@@ -361,6 +392,7 @@ class TurnManager:
         self.user_name = user_name
         self.past = [dict(m) for m in past or []]   # history from before this session (C5)
         self.max_history_chars = max_history_chars  # see _fit; 0 = no limit
+        self.comfort = comfort              # rule 11: a note with her request when the user feels bad
         self._dropped = 0                   # messages at the start of the history no longer sent
         self.clock = clock                  # rule 9; None = no time note
         self.lang_hint = lang_hint
@@ -384,8 +416,9 @@ class TurnManager:
             append_history(messages, "assistant", turn.assistant_text())
         return messages
 
-    def _fit(self, history: list[dict]) -> list[dict]:
-        """The part of the history that goes into a request. Past ``max_history_chars`` the oldest messages stop being
+    def _fit(self, history: list[dict], new: int = 0) -> list[dict]:
+        """The part of the history that goes into a request, next to a new message of ``new`` characters. Past
+        ``max_history_chars`` together, the oldest messages stop being
         sent, down to half the limit: dropping one per turn would change the start of the prompt every time, and
         llama-server would read all of it again before each reply."""
         def size(messages: list[dict]) -> int:
@@ -396,8 +429,8 @@ class TurnManager:
         if self._dropped > len(history):
             self._dropped = 0
         kept = history[self._dropped:]
-        if size(kept) > self.max_history_chars:
-            while kept and (size(kept) > self.max_history_chars // 2 or kept[0]["role"] != "user"):
+        if size(kept) + new > self.max_history_chars:
+            while kept and (size(kept) + new > self.max_history_chars // 2 or kept[0]["role"] != "user"):
                 kept = kept[1:]
             self._dropped = len(history) - len(kept)
             log.info("history: the oldest %d messages are no longer sent", self._dropped)
@@ -579,11 +612,18 @@ class TurnManager:
             if turn.cancel.is_set():
                 return
             memory = memory_block(turn.memory, self.user_name)
-        history = self._fit(self.history(before=turn))
+        content = turn.content
+        if 0 < self.max_history_chars < len(content):     # a huge paste: she reads its start
+            log.warning("turn %s: message of %d characters, only the first %d are sent", turn.turn_id[:8], len(content),
+                        self.max_history_chars)
+            content = content[:self.max_history_chars]
+        history = self._fit(self.history(before=turn), len(content))
         if asks_to_recall(turn.text) and not asks_own_name(turn.text) and not said_earlier(turn.text, history):
             note = recall_note(self.user_name, bool(memory), recall_topic(turn.text), turn.lang)
             memory = f"{memory}\n{note}".strip()
-        messages = build_request(self.system_prompt, history, turn.content, turn.lang,
+        if self.comfort and feels_down(turn.text):
+            memory = f"{memory}\n{comfort_note(self.user_name, turn.lang)}".strip()
+        messages = build_request(self.system_prompt, history, content, turn.lang,
                                  memory, self.clock() if self.clock else None)
         parser = ReplyParser(split_sentences=self.split_sentences)
         raw: list[str] = []

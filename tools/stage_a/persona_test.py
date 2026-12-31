@@ -55,7 +55,7 @@ from umi.confirm import ask_note  # noqa: E402
 from umi.pc import ASK_BEFORE_CLOSING  # noqa: E402
 from umi.tools import did_note, keep_said_clock, pc_note, sound_note, spoken_time  # noqa: E402
 from umi.turns import (  # noqa: E402
-    LANG_HINTS, append_history, note_in_language, asks_own_name, asks_to_recall, build_request, recall_note,
+    LANG_HINTS, append_history, comfort_note, feels_down, note_in_language, asks_own_name, asks_to_recall, build_request, recall_note,
     recall_topic, said_earlier, wrong_language,
 )
 
@@ -337,6 +337,8 @@ def run_scenario(server: Server, scenario: dict, system_prompt: str, args, gramm
                 and not said_earlier(turn["text"], history):   # rule 8: as the core does
             note = recall_note(args.user_name, bool(block), recall_topic(turn["text"]), lang)
             block = f"{block}\n{note}".strip()
+        if args.comfort_note and feels_down(turn["text"]):                    # rule 11, the 8 GB preset
+            block = f"{block}\n{comfort_note(args.user_name, lang)}".strip()
         now = dt.datetime.now()                      # rule 9: the time note, as the core sends it
         if turn.get("at"):                           # T4 run: "remind me at 18:30" asked at 21:50 is "already past"
             hour, minute = (int(x) for x in turn["at"].split(":"))
@@ -555,7 +557,9 @@ def main() -> int:
     ap.add_argument("--lang-retry", action=argparse.BooleanOptionalAction, default=True,
                     help="start a reply again once when its first sentence is in the other language, as the "
                          "core does (turn rule 7, contract v0.7); --no-lang-retry reproduces earlier runs")
-    ap.add_argument("--scenarios", default="all", help="'all', 'smoke', or comma-separated ids")
+    ap.add_argument("--comfort-note", action="store_true",
+                    help="send the comfort note when the user feels bad, as backend/presets/8gb.yaml does (rule 11)")
+    ap.add_argument("--scenarios", default="all", help="'all', 'smoke', 'comfort' (ten more sad messages), or comma-separated ids")
     ap.add_argument("--scenario-file", default=str(HERE / "scenarios.json"))
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--temperature", type=float, default=0.8)
@@ -580,7 +584,7 @@ def main() -> int:
     all_scenarios = json.loads(Path(args.scenario_file).read_text(encoding="utf-8"))["scenarios"]
     by_id = {s["id"]: s for s in all_scenarios}
     if args.scenarios == "all":
-        chosen = [s for s in all_scenarios if s["id"] != "smoke"]
+        chosen = [s for s in all_scenarios if s["id"] not in ("smoke", "comfort")]
     else:
         missing = [x for x in args.scenarios.split(",") if x not in by_id]
         if missing:

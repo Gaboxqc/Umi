@@ -111,7 +111,7 @@ class VoiceSession:
                                  lang_hint=settings.turns.lang_hint, lang_retry=settings.turns.lang_retry,
                                  split_sentences=settings.turns.split_sentences,
                                  recall=self._recall, user_name=settings.user_name, past=past,
-                                 max_history_chars=settings.turns.max_history_chars,
+                                 max_history_chars=settings.turns.max_history_chars, comfort=settings.turns.comfort_note,
                                  clock=datetime.now if settings.turns.time_note else None,
                                  pause_for_voice_ms=settings.turns.pause_for_voice_ms if engines.tts else 0)
         self.vad = engines.make_vad() if (engines.stt is not None and engines.make_vad) else None

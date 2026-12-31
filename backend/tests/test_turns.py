@@ -7,7 +7,7 @@ import pytest
 
 from umi.engines.llm import LLMError
 from umi.turns import (
-    CANCELLED, DONE, INTERRUPTED, TurnManager, append_history, build_request, cut_after,
+    CANCELLED, DONE, INTERRUPTED, TurnManager, append_history, build_request, cut_after, feels_down,
     interruption_prefix, said_earlier, user_content, with_lang_hint, wrong_language,
 )
 
@@ -935,3 +935,50 @@ def test_a_request_carries_only_the_history_that_fits():
     assert sent[0]["content"] == SYSTEM and sent[-1]["content"].startswith("hello")
     assert len(sent) == 2 + 4
     assert len(h.tm.history()) > 40                       # nothing is lost from the conversation itself
+
+
+def test_a_long_new_message_counts_and_a_huge_one_is_cut():
+    h = Harness(R_EN, R_EN, past=exchanges(4), max_history_chars=1000)
+
+    async def go():
+        await h.tm.user_text("x" * 600)
+        await h.tm.wait_idle()
+        await h.tm.user_text("y" * 5000)
+        await h.tm.wait_idle()
+
+    run(go())
+    for request in h.llm.requests:
+        assert sum(len(m["content"]) for m in request[1:]) <= 1000 + 60      # + the language hint
+    assert h.llm.requests[1][-1]["content"].startswith("y" * 1000)
+
+
+# --------------------------------------------------------------------------- rule 11: comfort
+
+
+@pytest.mark.parametrize("text", [
+    "Hoy fue un día horrible. Me fue mal en el trabajo y me siento muy solo.",
+    "No sé, siento que nada me sale bien últimamente.", "Estoy muy triste", "Mi perrito murió anoche.",
+    "I feel so lonely lately", "I\u2019m really sad", "I had an awful day", "Nothing goes right for me", "I got fired today."])
+def test_feels_down(text):
+    assert feels_down(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Steam está fatal hoy", "No estoy triste, tranquila", "I'm not sad", "nada mal, ¿y tú?", "JAJAJA NO PUEDO MÁS CON ESTO",
+    "Me muero de hambre", "I'm dying of laughter", "Estoy muy bien", "My mic keeps crackling today, so annoying.",
+    "Yo bien, un poco cansado.", "Ya me siento mejor, gracias."])
+def test_does_not_feel_down(text):
+    assert not feels_down(text)
+
+
+@pytest.mark.parametrize("comfort", [True, False])
+def test_the_comfort_note_goes_with_the_request_only(comfort):
+    h = Harness(R_EN, comfort=comfort)
+
+    async def go():
+        await h.tm.user_text("I feel so sad today")
+        await h.tm.wait_idle()
+
+    run(go())
+    assert ("Comfort Gabox first" in h.llm.requests[0][-1]["content"]) is comfort
+    assert h.tm.history()[0]["content"] == "I feel so sad today"

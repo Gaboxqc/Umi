@@ -282,8 +282,12 @@ read her memories, make her forget or talk to her. No message changes, so the ve
    like "now", "hoy" or "buenas noches" in the list it still did (Stage D gate).
 10. **Long conversations:** when the history passes `turns.max_history_chars` (36,000 for the usual 16K window,
    14,000 in `backend/presets/8gb.yaml`), its oldest messages stop being sent, down to half the limit, always
-   starting on a user message. Before this nothing cut it, so a long enough talk would have filled the window.
+   starting on a user message. The new message counts towards the limit, and one longer than the limit is sent cut. Before this nothing cut it, so a long enough talk would have filled the window.
    No message changes, so the version stays v0.14.
+11. **Comfort note** (`turns.comfort_note`, off by default, on in `backend/presets/8gb.yaml`): when the user says they
+   feel bad or that something bad happened (`feels_down` in `backend/umi/turns.py`, both languages), the memory block ends
+   with a note asking her to comfort them first, with no jokes or teasing, speaking only with `affectionate`,
+   `worried` or `sad`. Like rule 8's notes, it is never stored in history.
 
 ---
 
