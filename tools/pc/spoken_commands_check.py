@@ -176,6 +176,8 @@ def main() -> int:
         got = f"{command.action} {detail(command)}".strip() if command else "no command"
         print(f"{'PASS' if ok else 'FAIL'}  [{lang}] {said} {words!r}\n      heard {heard.text!r} → {got}")
     print(f"\n{passed}/{len(phrases)} phrasings read right.")
+    if args.voseo:                              # one phrasing for some commands, so A1's "2 each" doesn't apply
+        return 0 if passed == len(phrases) else 1
     short = [k for k, n in per_lang.items() if n < 2]
     print("A1 (2 phrasings per language per command): " + ("PASS" if not short else f"FAIL: {', '.join(short)}"))
     return 0 if not short else 1
