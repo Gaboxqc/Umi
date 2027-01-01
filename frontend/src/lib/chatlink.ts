@@ -39,7 +39,7 @@ export type ChatAction =
   | { kind: "memories" }
   | { kind: "forget"; id: number }
   | { kind: "unmute" }
-  | { kind: "update" }                      // install the waiting version now, not at the next start
+  | { kind: "update" }                      // install the waiting version now
   | { kind: "dismiss" };                    // the notice was clicked away
 
 export const SNAP_EVENT = "chat-snap";

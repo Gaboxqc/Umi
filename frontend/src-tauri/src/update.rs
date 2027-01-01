@@ -1,6 +1,6 @@
 // Umi updates herself (installed copies only: tools/installer). In the background she asks GitHub for the newest
-// release, downloads its installer into data\update and keeps it there. The next time the app opens, it installs that
-// before anything else starts and opens again. "Update now" in the chat or the tray does it at once.
+// release, downloads its installer into data\update and keeps it there. It is installed only when the user clicks
+// "Update now" in the chat or the tray item (Gabox's choice, 2026-12-31); then the app opens again by itself.
 //
 // Tauri's updater checks each file against the public key in tauri.conf.json, for exactly the version announced, after
 // the download and again just before it runs. The private key never leaves the PC that builds the releases.
@@ -15,7 +15,6 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 const INSTALLER: &str = "umi-setup.exe";
 const RELEASE: &str = "latest.json"; // what GitHub announced, with the installer's signature
-const TRIED: &str = "tried.txt"; // the last version the app tried to install by itself
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const FIRST_RETRY: Duration = Duration::from_secs(5 * 60); // Windows logs in before the network is up
@@ -34,21 +33,13 @@ fn folder() -> Option<PathBuf> {
   Some(crate::installed_home()?.join("data").join("update"))
 }
 
-/// Call once, when the app starts and before anything of hers runs. When an update is waiting this doesn't return:
-/// the installer takes over and opens the app again.
+/// Call once, when the app starts: offers the update that is already downloaded, and starts looking for newer ones.
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
   let Some(folder) = folder() else { return Ok(()) };
   app.plugin(tauri_plugin_updater::Builder::new().build())?;
-  if let Some((update, installer)) = waiting(app, &folder) {
-    if may_try(&folder, &update.version) {
-      log::info!("update: installing {} (this is {})", update.version, update.current_version);
-      if let Err(err) = install(app, &update, &installer) {
-        log::error!("update: {} didn't install: {err}", update.version);
-      }
-    } else {
-      log::warn!("update: {} was tried before and this is still {}", update.version, update.current_version);
-    }
-    ready(app, &update.version);
+  if let Some((update, _)) = waiting(app, &folder) {
+    log::info!("update: {} is waiting for a click (this is {})", update.version, update.current_version);
+    offer(app, Some(&update.version));
   }
   let app = app.clone();
   std::thread::spawn(move || {
@@ -83,7 +74,7 @@ async fn look(app: &AppHandle, folder: &Path) -> Result<(), Box<dyn std::error::
   let installer = update.download(|_, _| {}, || {}).await?;
   keep(folder, &installer, &serde_json::to_vec(&update.raw_json)?)?;
   log::info!("update: {} is downloaded (this is {})", update.version, update.current_version);
-  ready(app, &update.version);
+  offer(app, Some(&update.version));
   Ok(())
 }
 
@@ -100,10 +91,7 @@ fn waiting(app: &AppHandle, folder: &Path) -> Option<(Update, Vec<u8>)> {
   };
   match checked() {
     Ok(Some(update)) => return Some((update, installer)),
-    Ok(None) => {
-      log::info!("update: done, this is {}", app.package_info().version);
-      let _ = std::fs::remove_file(folder.join(TRIED));
-    }
+    Ok(None) => log::info!("update: done, this is {}", app.package_info().version),
     Err(err) => log::error!("update: the downloaded one can't be used: {err}"),
   }
   for name in [INSTALLER, RELEASE] {
@@ -120,29 +108,20 @@ fn keep(folder: &Path, installer: &[u8], release: &[u8]) -> std::io::Result<()> 
   std::fs::write(folder.join(RELEASE), release)
 }
 
-/// Each version gets one try by itself: an installer that fails must not keep her from opening. False too when the
-/// try can't be written down.
-fn may_try(folder: &Path, version: &str) -> bool {
-  let tried = folder.join(TRIED);
-  if std::fs::read_to_string(&tried).is_ok_and(|v| v.trim() == version) {
-    return false;
-  }
-  std::fs::write(&tried, version).is_ok()
-}
-
 /// Runs the installer and ends the app; it opens again when the installer is done. Returns only when it fails.
 fn install(app: &AppHandle, update: &Update, installer: &[u8]) -> tauri_plugin_updater::Result<()> {
   crate::stop_umi_run(app);
   update.install(installer)
 }
 
-fn ready(app: &AppHandle, version: &str) {
+/// Show the version that can be installed, or take the offer back (None).
+fn offer(app: &AppHandle, version: Option<&str>) {
   let state = app.state::<Ready>();
   if let Ok(mut held) = state.version.lock() {
-    *held = Some(version.to_string());
+    *held = version.map(str::to_string);
   }
-  show_item(&state);
-  let _ = app.emit_to("main", "update-ready", version);
+  show_item(app, &state);
+  let _ = app.emit("update-ready", version); // to every window: hers, and the setup's
 }
 
 /// The tray's item: her version, greyed out until there is something to install.
@@ -152,16 +131,19 @@ pub fn tray_item(app: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
   if let Ok(mut held) = state.item.lock() {
     *held = Some(item.clone());
   }
-  show_item(&state);
+  show_item(app, &state);
   Ok(item)
 }
 
-fn show_item(state: &Ready) {
+fn show_item(app: &AppHandle, state: &Ready) {
   let version = state.version.lock().ok().and_then(|v| v.clone());
-  if let (Some(version), Ok(held)) = (version, state.item.lock()) {
+  if let Ok(held) = state.item.lock() {
     if let Some(item) = held.as_ref() {
-      let _ = item.set_text(format!("Update to {version} now"));
-      let _ = item.set_enabled(true);
+      let _ = item.set_enabled(version.is_some());
+      let _ = item.set_text(match version {
+        Some(version) => format!("Update to {version} now"),
+        None => format!("Umi {}", app.package_info().version),
+      });
     }
   }
 }
@@ -191,11 +173,17 @@ pub fn now(app: &AppHandle) {
 }
 
 fn install_now(app: &AppHandle) {
-  let Some((update, installer)) = folder().and_then(|f| waiting(app, &f)) else { return };
+  let Some((update, installer)) = folder().and_then(|f| waiting(app, &f)) else {
+    offer(app, None); // missing or damaged: the next look downloads it again
+    return;
+  };
   log::info!("update: installing {} now (this is {})", update.version, update.current_version);
+  let was_running = app.state::<crate::UmiRun>().0.lock().is_ok_and(|child| child.is_some());
   if let Err(err) = install(app, &update, &installer) {
     log::error!("update: {} didn't install: {err}", update.version);
-    crate::start_umi_run(app);
+    if was_running {
+      crate::start_umi_run(app); // not when the setup hasn't finished: there is nothing to start yet
+    }
   }
 }
 
@@ -207,17 +195,6 @@ mod tests {
     let folder = std::env::temp_dir().join(format!("umi-update-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     folder
-  }
-
-  #[test]
-  fn each_version_is_tried_once() {
-    let folder = temp("tried");
-    assert!(!may_try(&folder, "0.2.0")); // no folder: the try can't be written down, so it isn't made
-    std::fs::create_dir_all(&folder).unwrap();
-    assert!(may_try(&folder, "0.2.0"));
-    assert!(!may_try(&folder, "0.2.0"));
-    assert!(may_try(&folder, "0.2.1")); // the next version gets its own try
-    std::fs::remove_dir_all(&folder).unwrap();
   }
 
   #[test]

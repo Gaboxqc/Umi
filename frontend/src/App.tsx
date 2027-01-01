@@ -169,7 +169,7 @@ export default function App() {
     let gone = false;
     void (async () => {
       const { listen } = await import("@tauri-apps/api/event");
-      const u = await listen<string>("update-ready", (e) => setUpdate(e.payload));
+      const u = await listen<string | null>("update-ready", (e) => setUpdate(e.payload));
       if (gone) return u();
       unlisten = u;
       const { invoke } = await import("@tauri-apps/api/core");

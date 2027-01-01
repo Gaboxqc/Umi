@@ -18,6 +18,7 @@ const TITLE: Record<SetupState["phase"], string> = {
 
 export function Setup() {
   const [state, send] = useReducer((s: SetupState, e: SetupEvent) => next(s, e, performance.now()), START);
+  const [newer, setNewer] = useState<string | null>(null);              // a newer Umi is downloaded (src-tauri/src/update.rs)
   const started = useRef(false);
   const title = state.phase === "working" && state.update ? "Getting Umi’s new parts" : TITLE[state.phase];
 
@@ -33,7 +34,10 @@ export function Setup() {
     started.current = true;
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
       await listen<SetupEvent>("setup", (e) => send(e.payload));
+      await listen<string | null>("update-ready", (e) => setNewer(e.payload));
       start();
+      const waiting = await call("update_ready");
+      if (typeof waiting === "string") setNewer(waiting);
     });
   }, []);
 
@@ -52,7 +56,7 @@ export function Setup() {
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
         {state.phase === "asking" ? <Questions state={state} onStart={start} /> : null}
         {state.phase === "checking" || state.phase === "working" ? <Working state={state} /> : null}
-        {state.phase === "stopped" ? <Stopped state={state} onRetry={() => start()} /> : null}
+        {state.phase === "stopped" ? <Stopped state={state} newer={newer} onRetry={() => start()} /> : null}
         {state.phase === "done" ? (
           <p className="text-slate-300">
             She is starting now, and appears on your desktop in a few seconds. She needs 1 to 4 minutes to wake up, every
@@ -194,7 +198,7 @@ function Working({ state }: { state: SetupState }) {
   );
 }
 
-function Stopped({ state, onRetry }: { state: SetupState; onRetry: () => void }) {
+function Stopped({ state, newer, onRetry }: { state: SetupState; newer: string | null; onRetry: () => void }) {
   return (
     <div className="space-y-6">
       <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-amber-100">{state.why}</p>
@@ -207,6 +211,12 @@ function Stopped({ state, onRetry }: { state: SetupState; onRetry: () => void })
         ) : null}
         <button onClick={() => open("log")} className="rounded-lg bg-slate-800 px-4 py-2.5 hover:bg-slate-700">Open the log</button>
       </div>
+      {newer ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-700 px-4 py-3">
+          <span className="min-w-0 flex-1 text-sm text-slate-300">Umi {newer} is out, and may fix this. She closes, installs it and opens again.</span>
+          <button onClick={() => void call("update_now")} className="rounded-lg bg-slate-800 px-4 py-2 hover:bg-slate-700">Update Umi</button>
+        </div>
+      ) : null}
       <p className="text-sm text-slate-400">
         What is already downloaded is kept. If it stops at the same place, send the log to whoever gave you Umi.
       </p>

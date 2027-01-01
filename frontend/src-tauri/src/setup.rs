@@ -164,10 +164,17 @@ pub fn run(home: PathBuf, mut context: Context) {
     .manage(Setup { home: home.clone(), running: Arc::default() })
     .manage(crate::UmiRun::default())
     .manage(crate::update::Ready::default())
-    .invoke_handler(tauri::generate_handler![setup_start, setup_open, setup_finish])
+    .invoke_handler(tauri::generate_handler![
+      setup_start,
+      setup_open,
+      setup_finish,
+      crate::update::update_ready,
+      crate::update::update_now
+    ])
     .setup(move |app| {
       crate::log_to_file(app.handle(), &home)?;
-      // A release whose setup is broken can still be replaced by the next one. Without updates the setup goes on.
+      // There is no chat or tray yet: when the setup stops, its page offers the newer version, so nobody stays stuck
+      // in a release whose setup is broken. Without updates the setup goes on.
       if let Err(err) = crate::update::start(app.handle()) {
         log::error!("update: {err}");
       }
