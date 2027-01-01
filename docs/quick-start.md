@@ -16,8 +16,8 @@ Your PC needs:
 
 1. Download `Umi_0.1.1_x64-setup.exe` from the [download page](https://github.com/Gaboxqc/Umi/releases) and open it. Windows may warn you, because the installer isn’t signed: click More info, then Run anyway.
 2. Accept the terms and install.
-3. Open Umi. A setup window asks your name and whether you want Mao, her example face. If you say no, she shows an emoji face instead.
-4. Leave it downloading: 12 to 15 GB, from 20 minutes to a few hours. If it stops, open Umi again and it goes on from there.
+3. Open Umi. A window checks your PC, then asks your name and which face she should have: Mao, an example character, or an emoji.
+4. Leave it downloading: 12 to 15 GB, from 20 minutes to a few hours. The window shows how much is left. You can close it: open Umi again and it goes on from there.
 5. Umi starts by herself at the end. She needs 1 to 4 minutes to wake up, every time you open her.
 
 ## Talk to her
@@ -62,7 +62,7 @@ Say or type any of these. She can open any app in your Start menu.
 
 | What you see | What to do |
 | --- | --- |
-| The setup stopped | Open Umi again. If it stops at the same place, take a photo of the window and report it |
+| The setup stopped | Click Try again. If it stops at the same place, click Open the log and report what it says |
 | The chat says “starting…” | Wait up to 4 minutes. She is loading |
 | The chat says “failed” | Choose Quit from her icon next to the clock, then open her again |
 | She doesn’t hear you | Check that the mic button is green, and that Windows uses the right microphone (Settings, System, Sound) |
