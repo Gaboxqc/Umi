@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, type AvatarHandle } from "./Avatar";
 import { Chat } from "./Chat";
+import { Icon } from "./ui";
 import { ACTION_EVENT, type ChatAction, type ChatSnap, LEVEL_EVENT, type Line, LINES_KEPT, SNAP_EVENT } from "./lib/chatlink";
 import { CoreConnection, type ConnectionState } from "./lib/core";
 import { Mic } from "./lib/mic";
@@ -366,7 +367,7 @@ export default function App() {
           break;
         case "timer.fired":
           setTimers((ts) => ts.filter((t) => t.id !== m.id));
-          setToast(`⏰ ${m.label}`);
+          setToast(`Time’s up: ${m.label}`);
           break;
         case "mic.muted":
           setMutedUntil(new Date(m.until));
@@ -395,14 +396,18 @@ export default function App() {
     });
     core.current = c;
     c.connect();
-    const meter = setInterval(() => setLevel(mic.on ? mic.level : 0), 100);
+    const meter = setInterval(() => {
+      // the chat's voice line: hers while she talks, else his
+      const loud = player.current() ? audio.loudness() : mic.on ? mic.level : 0;
+      setLevel(Math.min(1, Math.round(loud * 50) / 10));
+    }, 100);
     return () => {
       clearInterval(meter);
       c.close();
       void mic.stop();
       player.stopAll();
     };
-  }, [mic, player]);
+  }, [mic, player, audio]);
 
   useEffect(() => {
     if (!toast) return;
@@ -551,7 +556,7 @@ export default function App() {
   pausedRef.current = paused;
 
   return (
-    <div className="flex h-screen text-slate-100">
+    <div className="flex h-screen font-sans text-ink">
       <div ref={herColumn} className="group relative h-full min-w-0 flex-1 select-none">
         <div className="h-full w-full cursor-grab" onMouseDown={herDown} onMouseMove={herMove} onMouseUp={herUp}
              onWheel={herWheel} onAuxClick={(e) => e.button === 1 && resetView()}
@@ -561,9 +566,9 @@ export default function App() {
         {paused ? (
           // T7 (G3): while a game runs her model isn't drawn (no GPU work at all), and the shell hides her window;
           // this shows only if he brings it back from the tray.
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
-            <div className="text-6xl">💤</div>
-            <div className="text-sm">Paused while {run?.game ?? "a game"} runs</div>
+          <div className="flex h-full flex-col items-center justify-center gap-3">
+            <div className="rounded-full bg-night p-4 text-violet"><Icon name="moon" className="size-10" /></div>
+            <div className="max-w-full rounded-full bg-night px-4 py-1.5 text-center text-sm">Paused while {run?.game ?? "a game"} runs</div>
           </div>
         ) : (
           <Avatar httpBase={HTTP_BASE} analyser={audio.analyser} emotion={avatar.emotion} handle={face} onCredit={setCredit}
@@ -574,21 +579,18 @@ export default function App() {
         {note ?? bubble ? (
           // S1 (D5): her sentence in a bubble next to her, gone a few seconds after she stops
           <div ref={(el) => void (clickable.current[0] = el)}
-               className="pointer-events-none absolute inset-x-3 top-3 rounded-2xl bg-white/90 px-3 py-2 text-sm text-slate-900 shadow-lg">
+               className="pointer-events-none absolute inset-x-3 top-3 rounded-2xl border border-line bg-night px-4 py-2.5 font-umi text-[15px] leading-snug">
             {note ?? bubble}
           </div>
         ) : null}
         {IN_TAURI ? (
           // Mic, sleep and the chat on hover (also in the tray, S4)
           <div ref={(el) => void (clickable.current[1] = el)}
-               className="absolute bottom-2 right-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-            <button onClick={toggleMic} className={`rounded-full px-2 py-1 text-xs ${micOn ? "bg-emerald-600" : "bg-slate-700/90"}`}
-                    title={micOn ? "Mic on" : "Mic off"}>🎙️</button>
-            <button onClick={() => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" })}
-                    className="rounded-full bg-slate-700/90 px-2 py-1 text-xs" title={asleep ? "Wake her" : "Sleep"}>
-              {asleep ? "☀️" : "🌙"}
-            </button>
-            <button onClick={() => void toggleChat()} className="rounded-full bg-slate-700/90 px-2 py-1 text-xs" title="Chat">💬</button>
+               className="absolute right-2 bottom-2 flex gap-1 rounded-full border border-line bg-night p-1 opacity-0 transition-opacity group-hover:opacity-100 has-focus-visible:opacity-100">
+            <HerButton icon={micOn ? "mic" : "micOff"} on={micOn} title={micOn ? "Mic on" : "Mic off"} onClick={() => void toggleMic()} />
+            <HerButton icon={asleep ? "sun" : "moon"} title={asleep ? "Wake her" : "Sleep"}
+                       onClick={() => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" })} />
+            <HerButton icon="chat" title="Chat" onClick={() => void toggleChat()} />
           </div>
         ) : null}
       </div>
@@ -599,6 +601,17 @@ export default function App() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** One of the round buttons that show when he points at her. */
+function HerButton(props: { icon: "mic" | "micOff" | "moon" | "sun" | "chat"; title: string; on?: boolean; onClick: () => void }) {
+  return (
+    <button onClick={props.onClick} title={props.title} aria-label={props.title}
+            className={`flex size-8 items-center justify-center rounded-full ${
+              props.on ? "bg-violet text-night hover:bg-violet-bright" : "text-muted hover:bg-hover hover:text-ink"}`}>
+      <Icon name={props.icon} className="size-4.5" />
+    </button>
   );
 }
 

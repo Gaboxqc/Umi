@@ -57,6 +57,7 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
                          connection, mic and voice, and feeds the chat window
   src/Chat.tsx           The chat in its own window (S3): status, subtitles, mic on/off, typing, stop, memories, timers
   src/Setup.tsx          The first start on another PC, in a window: questions, downloads, problems (lib/setup.ts)
+  src/ui.tsx             What the windows share: her logo, the voice line, the icons (colors and fonts: src/index.css)
   src/Avatar.tsx         Her face: the Live2D model, or the emoji face and why there is none
   src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts,
                          desktop.ts (Stage E: her place, the chat's place, her zoom), chatlink.ts (her window ↔ chat),
@@ -64,6 +65,7 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   src/lib/avatar/        Live2D (ported from OpenAmika): banks.ts, director.ts (emotion/state → motions),
                          lipsync.ts, live2d.ts (PixiJS + pixi-live2d-display stage)
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
+  public/fonts/          Her two typefaces, self-hosted (OFL.md)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
                          (Stage E S2-S6), the mute key; src/setup.rs: shows the setup's window and runs setup.ps1 hidden;

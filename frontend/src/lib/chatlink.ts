@@ -45,6 +45,6 @@ export type ChatAction =
   | { kind: "dismiss" };                    // the notice was clicked away
 
 export const SNAP_EVENT = "chat-snap";
-export const LEVEL_EVENT = "chat-level";    // the mic level, 10 times a second, apart from the rest
+export const LEVEL_EVENT = "chat-level";    // her voice or the mic, 0 to 1, 10 times a second, apart from the rest
 export const ACTION_EVENT = "chat-action";
 export const LINES_KEPT = 200;              // the chat shows her last 200 lines

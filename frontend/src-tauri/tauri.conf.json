@@ -36,7 +36,9 @@
         "minHeight": 320,
         "visible": false,
         "resizable": true,
-        "decorations": true,
+        "decorations": false,
+        "theme": "Dark",
+        "backgroundColor": "#15122B",
         "alwaysOnTop": false,
         "skipTaskbar": false,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"

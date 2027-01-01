@@ -26,7 +26,7 @@ Point at her and three buttons appear: mic, sleep and chat.
 
 ![Umi on the desktop, with labels: the bubble shows what she is saying, click her to open the chat, and the mic, sleep and chat buttons are at the bottom right](images/umi-buttons.png)
 
-1. Click the mic button. The first time, Windows asks for the microphone: click Allow. Green means she can hear you.
+1. Click the mic button. The first time, Windows asks for the microphone: click Allow. Purple means she can hear you.
 2. Say hello in English or Spanish. She answers in the same language, about 2 seconds after you stop.
 3. Want to interrupt her? Just start talking, and she stops and listens.
 4. To stop her listening from any window, press Ctrl+Alt+M. Press it again to turn her mic back on. Other apps still hear you. To change the key, open the chat and click it at the bottom.
@@ -65,11 +65,11 @@ In Spanish, "vos" works too: abrí Steam, cerrá Brave, poné el volumen a 30.
 | What you see | What to do |
 | --- | --- |
 | The setup stopped | Click Try again. If it stops at the same place, click Open the log and report what it says |
-| The chat says “starting…” | Wait up to 4 minutes. She is loading |
-| The chat says “failed” | Choose Quit from her icon next to the clock, then open her again |
-| She doesn’t hear you | Check that the mic button is green, and that Windows uses the right microphone (Settings, System, Sound) |
+| The chat says “Starting…” | Wait up to 4 minutes. She is loading |
+| The chat says “She failed to start” | Choose Quit from her icon next to the clock, then open her again |
+| She doesn’t hear you | Check that the mic button is purple, and that Windows uses the right microphone (Settings, System, Sound) |
 | She is slow or her voice breaks up | Close your browser and other apps. On an 8 GB card, she needs almost all of it |
-| The chat says “muted until” | Click Unmute next to it |
+| The chat says “Mic muted until” | Click Unmute next to it |
 
 Report a problem on [GitHub](https://github.com/Gaboxqc/Umi/issues), which is public. The logs in her `data` folder contain what you said to her, so look before you share them.
 

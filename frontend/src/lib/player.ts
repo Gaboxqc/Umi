@@ -163,6 +163,13 @@ export class WebAudioOut implements AudioOut {
     return this.ctx.currentTime;
   }
 
+  /** How loud she is right now: RMS, 0 to 1, like the mic's level. */
+  loudness(): number {
+    const wave = new Float32Array(this.analyser.fftSize);
+    this.analyser.getFloatTimeDomainData(wave);
+    return Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length);
+  }
+
   async resume(): Promise<void> {
     if (this.ctx.state !== "running") await this.ctx.resume();
   }

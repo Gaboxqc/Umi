@@ -9,7 +9,7 @@ export const DEFAULT_KEY = "Control+Alt+KeyM";          // not Ctrl+Shift+M: Dis
 export type KeyPress = Pick<KeyboardEvent, "keyCode" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
 export type Choice = { key: string } | { refused: string } | null;   // null: only Ctrl, Alt or Shift so far
 
-export const ALLOW_MIC = "🎙️ Umi needs your microphone: click Allow";     // the first time, before Windows' answer
+export const ALLOW_MIC = "Umi needs your microphone: click Allow";     // the first time, before Windows' answer
 const HELP = "Use Ctrl or Alt with a letter or number, or an F key";
 
 /** What he pressed, as the shell's name for it ("Control+Alt+KeyM"), or why it can't be the key. */
@@ -38,10 +38,10 @@ export function loadMuteKey(storage: Pick<Storage, "getItem">): string {
 
 /** What her bubble says after the key, since the window in front is another one. */
 export function micNote(on: boolean, asleep: boolean, mutedUntil: Date | null): string {
-  if (!on) return "🔇 Umi can't hear you";
+  if (!on) return "Umi can't hear you";
   if (mutedUntil) {
     const at = mutedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    return `🎙️ Umi's mic is on, but your mic is muted in Windows until ${at}`;
+    return `Umi's mic is on, but your mic is muted in Windows until ${at}`;
   }
-  return asleep ? "🎙️ Umi is asleep, listening for her name" : "🎙️ Umi is listening";
+  return asleep ? "Umi is asleep, listening for her name" : "Umi is listening";
 }
