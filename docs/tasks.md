@@ -123,3 +123,5 @@ llama-server so its VRAM is freed (G2).
 
 **Done when (PC check):** with another window in front the key turns her mic off and on, the bubble says so, and a
 key chosen in the chat still works after a restart.
+Built 2026-12-31 (PR 35). PC check passed with `tools/pc/mute_key_check.py` and a stand-in core: another window in front,
+after a restart, her window hidden, the key taken by another program, the first time Windows asks for the mic.
