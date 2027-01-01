@@ -12,8 +12,8 @@ This is a test version: things can fail, and it comes with no warranty of any ki
    You may not copy it out of Umi, change it or take it apart.
 
 3. On the first start, Umi downloads other free software and AI models from their own pages (Python, PyTorch, NVIDIA
-   CUDA libraries, llama.cpp, Qwen3.5, Qwen3-TTS, Whisper, a MiniLM model). Each keeps its own license. They are listed
-   in THIRD_PARTY_NOTICES.md in the install folder.
+   CUDA libraries, llama.cpp, Qwen3.5, Qwen3-TTS, Whisper, Parakeet, a MiniLM model). Each keeps its own license.
+   They are listed in THIRD_PARTY_NOTICES.md in the install folder.
 
 4. Umi's voice was made by an AI model. It isn't a recording of a real person.
 

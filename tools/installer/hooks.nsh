@@ -23,7 +23,7 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     ${If} $DeleteAppDataCheckboxState <> 1
-      MessageBox MB_YESNO|MB_ICONQUESTION "Also delete Umi's downloads (up to 16 GB) and her memory of you? This can't be undone." /SD IDNO IDNO umi_keep
+      MessageBox MB_YESNO|MB_ICONQUESTION "Also delete Umi's downloads (up to 17 GB) and her memory of you? This can't be undone." /SD IDNO IDNO umi_keep
     ${EndIf}
     RMDir /r "$INSTDIR\models"
     RMDir /r "$INSTDIR\python"
