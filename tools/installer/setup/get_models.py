@@ -96,23 +96,27 @@ def half(file: File) -> int:
 
 def fetch(file: File, arrived: Callable[[int], None]) -> None:
     """Downloads a file, going on from its .part: Hugging Face's own downloader starts a file again from zero, and the
-    brain is one file of several GB. Gives up after TRIES tries in a row without a new byte."""
+    brain is one file of several GB. Gives up after TRIES tries in a row that got no further than before."""
     import httpx
 
     part = file.path.with_name(file.path.name + ".part")
     part.parent.mkdir(parents=True, exist_ok=True)
-    failed = 0
+    # "identity": Hugging Face compresses small text files otherwise, and those bytes aren't the file's.
+    plain = {"Accept-Encoding": "identity"}
+    failed, furthest = 0, half(file)
     while True:
-        have = before = part.stat().st_size if part.exists() else 0
+        have = part.stat().st_size if part.exists() else 0
         try:
             if have > file.size:
                 raise OSError("too long")
             if have < file.size:
-                with httpx.stream("GET", file.url, headers={"Range": f"bytes={have}-"} if have else {},
+                with httpx.stream("GET", file.url, headers=plain | ({"Range": f"bytes={have}-"} if have else {}),
                                   follow_redirects=True, timeout=60) as reply:
                     reply.raise_for_status()
+                    if reply.headers.get("Content-Encoding", "identity") != "identity":
+                        raise OSError("it came compressed")
                     if reply.status_code != 206:        # the whole file, from the start
-                        have = before = 0
+                        have = 0
                     with part.open("ab" if have else "wb") as out:
                         for block in reply.iter_raw():      # as it comes: a fixed size would lose a cut block
                             out.write(block)
@@ -127,7 +131,8 @@ def fetch(file: File, arrived: Callable[[int], None]) -> None:
         except (OSError, httpx.HTTPError) as err:
             if part.exists() and part.stat().st_size > file.size:
                 part.unlink()
-            failed = 0 if before < have < file.size else failed + 1
+            failed = 0 if furthest < have < file.size else failed + 1
+            furthest = max(furthest, have)
             print(f"    {file.path.name}: {type(err).__name__}: {err}")
             if failed >= TRIES:
                 raise window.fail(f"Couldn't download {file.path.name}. Check the internet and try again: "

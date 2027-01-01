@@ -1,5 +1,6 @@
 """What the first start on another PC tells its window (tools/installer/setup: window.py, install_libraries.py,
 get_models.py)."""
+import gzip
 import hashlib
 import importlib
 import json
@@ -89,6 +90,9 @@ class Shelf(BaseHTTPRequestHandler):
         start = int(asked.removeprefix("bytes=").rstrip("-")) if asked else 0
         body = self.data[start:]
         self.send_response(206 if asked else 200)
+        if self.headers.get("Accept-Encoding") != "identity":     # as Hugging Face does with small text files
+            body = gzip.compress(body)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if type(self).cuts:
@@ -139,6 +143,13 @@ def test_a_damaged_file_starts_again(shelf):
     part.write_bytes(b"?" * len(Shelf.data))
     shelf.fetch(shelf.file, lambda have: None)
     assert Shelf.ranges == [None] and shelf.file.path.read_bytes() == Shelf.data
+
+
+def test_a_file_that_is_always_wrong_ends_with_the_reason(shelf, monkeypatch, capsys):
+    wrong = shelf.file._replace(size=len(Shelf.data) + 1000)      # cut, then damaged, then cut... without end
+    with pytest.raises(SystemExit):
+        shelf.fetch(wrong, lambda have: None)
+    assert len(Shelf.ranges) < 20 and any(e["t"] == "why" for e in told(capsys))
 
 
 def test_no_internet_gives_up_and_says_why(shelf, capsys):
