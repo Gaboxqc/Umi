@@ -36,19 +36,19 @@ describe("the setup's window", () => {
     expect(progress(s)).toBe("1.1 GB of 6.0 GB · 20 MB/s · about 4 min left");
   });
 
-  it("isn't scared by a row of tiny files", () => {
+  it("says no time in a row of tiny files", () => {
     const fast = play(Array.from({ length: 101 }, (_, i): SetupEvent => ({ t: "bytes", done: i * 20e6, total: 4e9, what: "torch" })));
     const slow = Array.from({ length: 30 }, (_, i): SetupEvent => ({ t: "bytes", done: 2e9 + i * 1e4, total: 4e9, what: "six" }));
     const s = slow.reduce((st, e, i) => next(st, e, (101 + i) * 1000), fast);
-    expect(progress(s)).toBe("2.0 GB of 4.0 GB · 0.01 MB/s · about 2 min left");
+    expect(progress(s)).toBe("2.0 GB of 4.0 GB · 0.01 MB/s");
   });
 
   it("keeps the time left when pip takes over from curl, and waits when there is nothing to tell it from", () => {
-    const at = (done: number): SetupEvent => ({ t: "bytes", done, total: 4.35e9, what: "six" });
-    const tiny = Array.from({ length: 20 }, (_, i) => at(4e9 + i * 1e4));
-    const curl = Array.from({ length: 101 }, (_, i) => at(i * 40e6));
-    expect(progress(play([...curl, { t: "busy", text: "Reading the list of libraries" }, ...tiny]))).toContain("less than a minute left");
-    expect(progress(play(tiny))).not.toContain("left");   // the big ones were already here
+    const at = (done: number): SetupEvent => ({ t: "bytes", done, total: 6e9, what: "torch" });
+    const row = (from: number, n: number) => Array.from({ length: n }, (_, i) => at(from + i * 20e6));
+    const pip: SetupEvent = { t: "busy", text: "Reading the list of libraries" };
+    expect(progress(play([...row(0, 101), pip, ...row(2.02e9, 5)]))).toContain("about 3 min left");
+    expect(progress(play(row(2.02e9, 4)))).not.toContain("left");   // the first 2% haven't come
   });
 
   it("forgets the speed when another download starts", () => {

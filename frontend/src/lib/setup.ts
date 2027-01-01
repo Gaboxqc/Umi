@@ -109,12 +109,13 @@ export function progress(state: SetupState): string {
   const { done, total } = state.bytes;
   const last = state.samples[state.samples.length - 1];
   const now = speed(state.samples[0], last);
-  // The time comes from the whole download: a row of tiny files is slow, and would say hours for a minute.
+  // The time comes from the whole download. In a row of tiny files, much slower than the rest, nothing is said: either
+  // speed would be wrong, by hours or by minutes.
   // And it waits for the first 2%: before that there is nothing to tell it from.
   const { since } = state;
   const average = since && done - since.done >= 0.02 * (total - since.done) ? speed(since, last) : null;
   const parts = [`${size(done)} of ${size(total)}`];
   if (now) parts.push(`${(now / 1e6).toFixed(now >= 1e7 ? 0 : now >= 1e6 ? 1 : 2)} MB/s`);
-  if (average) parts.push(timeLeft((total - done) / average));
+  if (now && average && now >= average / 3) parts.push(timeLeft((total - done) / average));
   return parts.join(" · ");
 }
