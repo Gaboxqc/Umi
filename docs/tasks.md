@@ -117,8 +117,8 @@ llama-server so its VRAM is freed (G2).
 ## N1. A mute key
 
 - [x] A key that turns her mic on or off while any window is in front; other apps keep the microphone.
-- [x] He chooses it in the chat window (Esc keeps it, Delete leaves none); kept across starts. A key another app
-      already has gives a notice and the old one stays.
+- [x] He chooses it in the chat window (Esc keeps it, Delete leaves none); kept across starts. When another app
+      has the key at start, a notice says so.
 - [x] Her bubble says whether she hears him.
 
 **Done when (PC check):** with another window in front the key turns her mic off and on, the bubble says so, and a

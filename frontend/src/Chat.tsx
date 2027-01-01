@@ -203,7 +203,7 @@ function MuteKey(props: { muteKey: string; act: (a: ChatAction) => void }) {
               title="Turns Umi's mic on or off from any window. Other apps still hear you. Click to change it.">
         {choosing ? "Press the new key…" : muteKey ? keyLabel(muteKey) : "none"}
       </button>
-      {choosing ? <span className="ml-2">{refused ?? "Esc: keep it. Delete: no key."}</span> : null}
+      {choosing ? <span className="ml-2">{refused ?? "Esc: keep it. Delete: no key. Nothing happens? Another app uses that key."}</span> : null}
     </div>
   );
 }

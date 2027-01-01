@@ -395,7 +395,8 @@ export default function App() {
     return () => clearTimeout(t);
   }, [note]);
 
-  // The mute key: Windows gives it to one app only, so another app may already have it.
+  // The mute key: Windows gives it to one app only. Another app may have taken it since he chose it; while he chooses,
+  // such a key never reaches the chat at all (its hint says so).
   useEffect(() => {
     if (IN_TAURI) applyMuteKey(muteKey);
   }, []);
