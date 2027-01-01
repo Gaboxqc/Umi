@@ -1,10 +1,70 @@
 @import "tailwindcss";
 
-/* Stage E (S1): her window is see-through; only her figure, the bubble and the chat panel are drawn. */
+/* Self-hosted, so she stays offline (licenses: public/fonts/OFL.md). The same two as her website. */
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400 600;
+  src: url("/fonts/instrument-sans-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "M PLUS Rounded 1c";
+  font-weight: 500;
+  src: url("/fonts/m-plus-rounded-1c-500-latin.woff2") format("woff2");
+}
+
+/* Her colors come from her logo: its night background and its purple stroke. Purple means her voice, her hearing or
+   the next step; strawberry only means a problem. */
+@theme {
+  --color-night: #15122b;
+  --color-raised: #201c3d;
+  --color-hover: #2b2652;
+  --color-line: #3a3468;
+  --color-ink: #eeebfa;
+  --color-muted: #b8b2da;
+  --color-faint: #8e88b5;
+  --color-violet: #a98bff;
+  --color-violet-bright: #bfa8ff;
+  --color-strawberry: #ff7a90;
+
+  --font-sans: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --font-umi: "M PLUS Rounded 1c", "Segoe UI", system-ui, sans-serif;   /* her words, and her name */
+}
+
+/* Stage E (S1): her window is see-through; only her figure, the bubble and the buttons are drawn. */
 html,
 body,
 #root {
   background: transparent;
+}
+
+@layer base {
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :where(button, input, summary):focus-visible {
+    outline: 2px solid var(--color-violet);
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+}
+
+/* The voice line (ui.tsx) */
+.voice-line path {
+  transform-box: view-box;
+  transform-origin: center;
+  transition: transform 120ms linear, stroke 300ms;
+}
+.voice-thought {
+  animation: voice-thought 1.1s ease-in-out infinite alternate;
+}
+@keyframes voice-thought {
+  to {
+    left: 80%;
+  }
 }
 
 /* The setup's bar while nothing tells how much is left (Setup.tsx). */
@@ -17,6 +77,13 @@ body,
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .voice-line path {
+    transition: none;
+  }
+  .voice-thought {
+    animation: none;
+    left: 40%;
+  }
   .setup-busy {
     animation: none;
     opacity: 0.5;

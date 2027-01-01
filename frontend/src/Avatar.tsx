@@ -97,15 +97,15 @@ export function Avatar(props: {
     <div ref={area} className="relative h-full w-full overflow-hidden" title={problem ?? undefined}>
       <canvas ref={canvas} className={problem ? "hidden" : "absolute inset-0"} />
       {fps && !problem ? (
-        <span className="absolute bottom-1 left-2 text-[10px] text-slate-500" title="frames per second (dev build only)">
+        <span className="absolute bottom-1 left-2 text-[10px] text-muted" title="frames per second (dev build only)">
           {fps.now} fps{fps.speaking !== null ? ` · lowest while speaking ${fps.speaking}` : ""}
         </span>
       ) : null}
       {problem || loading ? (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
           <span className="text-7xl" aria-label={props.emotion}>{FACES[props.emotion] ?? "🙂"}</span>
-          {problem ? <span className="text-xs text-slate-500">No Live2D face: {problem}</span> : null}
-          {loading && !problem ? <span className="text-xs text-slate-500">Loading her face…</span> : null}
+          {problem ? <span className="rounded-full bg-night px-3 py-1 text-xs text-muted">No Live2D face: {problem}</span> : null}
+          {loading && !problem ? <span className="rounded-full bg-night px-3 py-1 text-xs text-muted">Loading her face…</span> : null}
         </div>
       ) : null}
     </div>

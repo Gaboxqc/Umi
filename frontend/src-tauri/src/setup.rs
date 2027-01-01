@@ -160,6 +160,7 @@ pub fn run(home: PathBuf, mut context: Context) {
     (window.min_width, window.min_height) = (Some(480.0), Some(560.0));
     window.center = true;
     window.visible = true;
+    window.decorations = true;               // the chat draws its own title bar, this page has none
   }
   let app = tauri::Builder::default()
     .manage(Setup { home: home.clone(), running: Arc::default() })

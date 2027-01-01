@@ -1,21 +1,45 @@
-// The chat (Stage E S3): status, subtitles, typing, mic, sleep, stop, memories, timers. Shown in its own window
+// The chat (Stage E S3): subtitles, what she is doing, typing, mic, sleep, stop, memories, timers. Shown in its own window
 // (ChatWindow below), or beside her in a plain browser. It only shows what her window sends and asks it to act.
 import { useEffect, useRef, useState } from "react";
-import { ACTION_EVENT, type ChatAction, type ChatSnap, LEVEL_EVENT, SNAP_EVENT } from "./lib/chatlink";
+import { ACTION_EVENT, type ChatAction, type ChatSnap, LEVEL_EVENT, type Line, SNAP_EVENT } from "./lib/chatlink";
 import { keyFrom, keyLabel } from "./lib/mutekey";
-import type { AvatarState, Emotion } from "./lib/protocol";
+import type { AvatarState } from "./lib/protocol";
+import { Icon, VoiceLine } from "./ui";
 
-const FACES: Record<Emotion, string> = {
-  neutral: "🙂", happy: "😊", excited: "🤩", teasing: "😏", affectionate: "🥰",
-  flustered: "😳", surprised: "😮", sad: "😢", worried: "😟", annoyed: "😤",
-};
 const STATE_LABEL: Record<AvatarState, string> = {
-  idle: "here", listening: "listening…", thinking: "thinking…", speaking: "speaking", sleeping: "asleep",
+  idle: "Ready", listening: "Listening", thinking: "Thinking", speaking: "Speaking", sleeping: "Asleep",
 };
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-export function Chat(props: { snap: ChatSnap; level: number; act: (a: ChatAction) => void }) {
-  const { snap, level, act } = props;
+/** One word or two for what she is doing, next to the voice line. */
+function status(snap: ChatSnap): string {
+  if (snap.run?.state === "paused") return `Paused while ${snap.run.game ?? "a game"} runs`;
+  if (snap.conn !== "open") return snap.conn === "connecting" ? "Connecting" : "Not connected";
+  if (snap.state === "idle" && !snap.micOn) return "Mic off";
+  return STATE_LABEL[snap.state];
+}
+
+/** What to do while the chat is still empty. */
+function firstWords(snap: ChatSnap): string {
+  if (snap.run?.state === "failed") return "Right-click her icon next to the clock, choose Quit, then open her again.";
+  if (snap.conn !== "open") return "She needs 1 to 4 minutes to wake up.";
+  return `${snap.micOn ? "Say something to her, or type it." : "Turn on the mic and talk to her, or type."} You could start with “Umi, open Steam”.`;
+}
+
+/** A reply arrives sentence by sentence; the chat shows it as one paragraph. */
+function turns(lines: Line[]): Line[][] {
+  const out: Line[][] = [];
+  for (const l of lines) {
+    const last = out[out.length - 1];
+    if (last && last[0].turnId === l.turnId) last.push(l);
+    else out.push([l]);
+  }
+  return out;
+}
+
+/** ``chrome``: in its own window the chat draws the title bar, so the header drags the window and closes it. */
+export function Chat(props: { snap: ChatSnap; level: number; act: (a: ChatAction) => void; chrome?: { minimize: () => void; close: () => void } }) {
+  const { snap, level, act, chrome } = props;
   const [draft, setDraft] = useState("");
   const [memOpen, setMemOpen] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -37,143 +61,175 @@ export function Chat(props: { snap: ChatSnap; level: number; act: (a: ChatAction
     if (!text) return;
     act({ kind: "text", text });
     setDraft("");
+    setMemOpen(false);
   }
 
-  const run = snap.run;
+  const { run } = snap;
   const paused = run?.state === "paused";
-  const dot = snap.conn === "open" ? "bg-emerald-400" : snap.conn === "connecting" ? "bg-amber-400" : "bg-rose-500";
+  const busy = snap.state === "speaking" || snap.state === "thinking";
+  const drag = chrome ? { "data-tauri-drag-region": true } : {};
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <header className="flex flex-wrap items-center gap-2 border-b border-slate-800 px-3 py-2">
-        <div className="flex-1">
-          <div className="font-semibold">Umi</div>
-          <div className="text-sm text-slate-400">
-            {paused ? `asleep: ${run?.game ?? "a game"} is running` : STATE_LABEL[snap.state]}
-          </div>
-        </div>
-        {snap.timers.map((t) => (
-          <span key={t.id} className="rounded-full bg-slate-800 px-2 py-1 text-xs" title="timer">
-            ⏰ {t.label} {time(t.due)}
-          </span>
-        ))}
-        {run && run.state === "starting" ? (
-          <span className="rounded-full bg-amber-900/60 px-2 py-1 text-xs" title={run.reason ?? "umi-run"}>
-            starting…{run.reason ? ` (${run.reason})` : ""}
-          </span>
-        ) : null}
-        {run && run.state === "failed" ? (
-          <span className="max-w-xs truncate rounded-full bg-rose-900/60 px-2 py-1 text-xs" title={run.reason ?? ""}>
-            failed: {run.reason}
-          </span>
-        ) : null}
-        {snap.mutedUntil ? (
-          <span className="flex items-center gap-2 rounded-full bg-rose-900/60 px-2 py-1 text-xs" title="mic muted">
-            🎙️ muted until {time(snap.mutedUntil)}
-            <button onClick={() => act({ kind: "unmute" })} className="rounded-full bg-rose-700 px-2 py-0.5 font-medium">
-              Unmute
-            </button>
-          </span>
-        ) : null}
-        {snap.update ? (
-          <span className="flex items-center gap-2 rounded-full bg-sky-900/60 px-2 py-1 text-xs" title="Umi closes, installs it and opens again">
-            Umi {snap.update} is ready
-            <button onClick={() => act({ kind: "update" })} className="rounded-full bg-sky-700 px-2 py-0.5 font-medium">
-              Update now
-            </button>
-          </span>
-        ) : null}
-        <button onClick={toggleMemories} className="rounded-full bg-slate-800 px-3 py-1 text-sm" aria-pressed={memOpen}>
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-night font-sans scheme-dark text-[15px] leading-normal text-ink">
+      <header {...drag} className="flex h-12 shrink-0 items-center gap-1 pr-2 pl-5 select-none">
+        <h1 {...drag} className="flex-1 font-umi text-lg">Umi</h1>
+        <button onClick={toggleMemories} aria-pressed={memOpen}
+                className={`rounded-full px-3 py-1.5 text-sm ${memOpen ? "bg-hover text-ink" : "text-muted hover:bg-raised hover:text-ink"}`}>
           Memories
         </button>
-        <span className={`h-2.5 w-2.5 rounded-full ${dot}`} title={`core: ${snap.conn}`} />
-      </header>
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        {memOpen ? (
-          <section className="max-h-64 overflow-y-auto border-b border-slate-800 bg-slate-900 px-4 py-3 text-sm">
-            <div className="mb-2 text-slate-400">What Umi remembers about you</div>
-            {snap.memories === null ? (
-              <div className="text-slate-500">Loading…</div>
-            ) : snap.memories.length === 0 ? (
-              <div className="text-slate-500">Nothing yet.</div>
-            ) : (
-              <ul className="space-y-1">
-                {snap.memories.map((m) => (
-                  <li key={m.id} className="flex items-start gap-2">
-                    <span className="flex-1">{m.fact}</span>
-                    <span className="shrink-0 text-xs text-slate-500" title={`saved ${m.saved_at}`}>
-                      {new Date(m.saved_at).toLocaleDateString()}
-                    </span>
-                    <button
-                      onClick={() => act({ kind: "forget", id: m.id })}
-                      className="shrink-0 rounded bg-slate-800 px-2 text-xs text-rose-300 hover:bg-rose-900/60"
-                      title="Forget this"
-                    >
-                      Forget
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+        {chrome ? (
+          <>
+            <WindowButton icon="minimize" label="Minimize" onClick={chrome.minimize} />
+            <WindowButton icon="close" label="Close the chat" onClick={chrome.close} />
+          </>
         ) : null}
+      </header>
 
-        <main className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
-          {snap.lines.map((l) => (
-            <div key={`${l.turnId}:${l.seq}`} className={l.who === "you" ? "text-right" : ""}>
-              <span
-                className={`inline-block max-w-[85%] rounded-2xl px-3 py-2 ${
-                  l.who === "you" ? "bg-sky-700/60" : "bg-slate-800"
-                } ${l.partial ? "italic opacity-70" : ""} ${l.stopped ? "opacity-50" : ""}`}
-              >
-                {l.who === "umi" && l.emotion ? <span className="mr-1">{FACES[l.emotion]}</span> : null}
-                {l.text}
-              </span>
-            </div>
-          ))}
-          <div ref={bottom} />
+      <div className="shrink-0 space-y-1 px-5 text-sm empty:hidden">
+        {run?.state === "starting" ? <Notice>Starting… {run.reason ? `(${run.reason})` : "It can take up to 4 minutes."}</Notice> : null}
+        {run?.state === "failed" ? <Notice problem>She failed to start: {run.reason}</Notice> : null}
+        {snap.update ? (
+          <Notice action="Update now" hint="Umi closes, installs it and opens again" onAction={() => act({ kind: "update" })}>
+            Umi {snap.update} is ready
+          </Notice>
+        ) : null}
+        {snap.mutedUntil ? (
+          <Notice action="Unmute" onAction={() => act({ kind: "unmute" })}>Mic muted until {time(snap.mutedUntil)}</Notice>
+        ) : null}
+        {snap.timers.map((t) => (
+          <Notice key={t.id}>
+            <span className="text-ink tabular-nums">{time(t.due)}</span> {t.label}
+          </Notice>
+        ))}
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <main className="flex flex-1 flex-col overflow-y-auto mask-t-from-[calc(100%-1rem)] px-5 pt-4 pb-2">
+          <div className="mt-auto space-y-5">
+            {snap.lines.length === 0 ? (
+              <p className="max-w-[32ch] text-muted">{firstWords(snap)}</p>
+            ) : null}
+            {turns(snap.lines).map((ls) => <Turn key={`${ls[0].turnId}:${ls[0].seq}`} lines={ls} />)}
+            <div ref={bottom} />
+          </div>
         </main>
+        {memOpen ? <Memories snap={snap} act={act} /> : null}
         {/* Notices float over the chat so the row never changes height. */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 space-y-2 px-4 pb-2">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 space-y-2 px-4 pb-1 text-sm">
           {snap.notice ? (
-            <div className="pointer-events-auto rounded bg-rose-900/90 px-3 py-2 text-sm shadow" onClick={() => act({ kind: "dismiss" })}>
-              {snap.notice}
+            <div role="alert" className="pointer-events-auto flex items-start gap-2 rounded-xl border border-strawberry/50 bg-raised py-2 pr-2 pl-4">
+              <span className="min-w-0 flex-1 py-0.5 break-words">{snap.notice}</span>
+              <button onClick={() => act({ kind: "dismiss" })} aria-label="Dismiss" title="Dismiss"
+                      className="rounded-full p-1 text-muted hover:bg-hover hover:text-ink">
+                <Icon name="close" className="size-4" />
+              </button>
             </div>
           ) : null}
-          {snap.toast ? <div className="rounded bg-slate-800/95 px-3 py-2 text-sm text-slate-300 shadow">{snap.toast}</div> : null}
+          {snap.toast ? <div role="status" className="rounded-xl bg-hover px-4 py-2.5">{snap.toast}</div> : null}
         </div>
       </div>
-      <footer className="flex flex-wrap items-center gap-2 border-t border-slate-800 px-3 py-2">
-        <button
-          onClick={() => act({ kind: "mic" })}
-          className={`rounded-full px-4 py-2 font-medium ${snap.micOn ? "bg-emerald-600" : "bg-slate-700"}`}
-          aria-pressed={snap.micOn}
-        >
-          {snap.micOn ? "Mic on" : "Mic off"}
-        </button>
-        <button
-          onClick={() => act({ kind: "sleep" })}
-          className="rounded-full bg-slate-700 px-3 py-2 text-sm"
-          title={snap.asleep ? "Wake her (or say “Umi”)" : "Put her to sleep: she listens only for her name"}
-        >
-          {snap.asleep ? "☀️ Wake" : "🌙 Sleep"}
-        </button>
-        <div className="h-2 w-16 overflow-hidden rounded bg-slate-800" title="mic level">
-          <div className="h-full bg-emerald-400" style={{ width: `${Math.min(100, level * 400)}%` }} />
+
+      <footer className="shrink-0 px-4 pb-3">
+        <div className="flex h-11 items-center gap-3 pl-1">
+          <span role="status" className="shrink-0 text-sm text-muted">{status(snap)}</span>
+          <VoiceLine level={level} thinking={!paused && snap.state === "thinking"}
+                     awake={!paused && snap.conn === "open" && (snap.state === "speaking" || (snap.micOn && !snap.mutedUntil))} />
+          {busy ? (
+            <button onClick={() => act({ kind: "stop" })}
+                    className="shrink-0 rounded-full bg-raised px-4 py-1.5 text-sm font-medium hover:bg-hover">
+              Stop
+            </button>
+          ) : null}
         </div>
-        <form onSubmit={send} className="flex min-w-[8rem] flex-1 gap-2">
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Type to Umi…"
-            className="min-w-0 flex-1 rounded-full bg-slate-800 px-4 py-2 outline-none focus:ring-2 focus:ring-sky-600"
-          />
-        </form>
-        <button onClick={() => act({ kind: "stop" })} className="rounded-full bg-rose-600 px-4 py-2 font-medium">Stop</button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => act({ kind: "mic" })} aria-pressed={snap.micOn} aria-label="Mic"
+                  title={snap.micOn ? "She can hear you. Click to turn her mic off" : "Turn her mic on"}
+                  className={`flex size-11 shrink-0 items-center justify-center rounded-full ${
+                    snap.micOn ? "bg-violet text-night hover:bg-violet-bright" : "bg-raised text-muted hover:bg-hover hover:text-ink"}`}>
+            <Icon name={snap.micOn ? "mic" : "micOff"} />
+          </button>
+          <form onSubmit={send} className="flex h-11 min-w-0 flex-1 items-center rounded-full bg-raised pr-1.5 pl-4 focus-within:outline-2 focus-within:outline-violet">
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type to Umi" aria-label="Type to Umi"
+                   className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
+            {draft.trim() ? (
+              <button type="submit" aria-label="Send" title="Send"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet text-night hover:bg-violet-bright">
+                <Icon name="send" className="size-4" />
+              </button>
+            ) : null}
+          </form>
+          <button onClick={() => act({ kind: "sleep" })} aria-label={snap.asleep ? "Wake her" : "Sleep"}
+                  title={snap.asleep ? "Wake her (or say “Umi”)" : "Put her to sleep: she listens only for her name"}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-raised hover:text-ink">
+            <Icon name={snap.asleep ? "sun" : "moon"} />
+          </button>
+        </div>
         {snap.muteKey !== null ? <MuteKey muteKey={snap.muteKey} act={act} /> : null}
-        {snap.credit ? <div className="w-full text-[10px] leading-tight text-slate-500">{snap.credit}</div> : null}
+        {snap.credit ? <p className="mt-1.5 px-1 text-[10px] leading-tight text-faint">{snap.credit}</p> : null}
       </footer>
     </div>
+  );
+}
+
+function WindowButton(props: { icon: "minimize" | "close"; label: string; onClick: () => void }) {
+  return (
+    <button onClick={props.onClick} aria-label={props.label} title={props.label}
+            className="flex size-9 items-center justify-center rounded-full text-muted hover:bg-raised hover:text-ink">
+      <Icon name={props.icon} className="size-4.5" />
+    </button>
+  );
+}
+
+/** One line under the header for something that lasts: a timer, a muted mic, a new version. */
+function Notice(props: { children: React.ReactNode; problem?: boolean; action?: string; hint?: string; onAction?: () => void }) {
+  return (
+    <div className={`flex min-h-8 items-center gap-3 ${props.problem ? "text-strawberry" : "text-muted"}`}>
+      <span className="min-w-0 flex-1 break-words">{props.children}</span>
+      {props.action ? (
+        <button onClick={props.onAction} title={props.hint} className="shrink-0 rounded-full py-1 font-medium text-violet hover:text-violet-bright">
+          {props.action}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Her words stand on the window itself, in her own typeface; only yours get a bubble. */
+function Turn({ lines }: { lines: Line[] }) {
+  const text = lines.map((l) => <span key={l.seq} className={l.stopped ? "text-faint" : ""}>{l.text} </span>);
+  if (lines[0].who === "umi") return <p className="max-w-[60ch] pr-6 font-umi text-base break-words">{text}</p>;
+  return (
+    <div className="flex justify-end">
+      <p className={`max-w-[85%] rounded-2xl rounded-br-md bg-hover px-4 py-2 break-words ${lines[0].partial ? "text-muted" : ""}`}>{text}</p>
+    </div>
+  );
+}
+
+function Memories({ snap, act }: { snap: ChatSnap; act: (a: ChatAction) => void }) {
+  return (
+    <section className="absolute inset-0 overflow-y-auto bg-night px-5 pt-2 pb-4">
+      <h2 className="mb-2 text-muted">What Umi remembers about you</h2>
+      {snap.memories === null ? (
+        <p className="text-muted">Loading…</p>
+      ) : snap.memories.length === 0 ? (
+        <p>Nothing yet. Tell her something about you, like your favorite game.</p>
+      ) : (
+        <ul className="divide-y divide-line/60">
+          {snap.memories.map((m) => (
+            <li key={m.id} className="flex items-baseline gap-3 py-2.5">
+              <div className="min-w-0 flex-1 break-words">
+                {m.fact}
+                <div className="text-xs text-faint" title={`saved ${m.saved_at}`}>{new Date(m.saved_at).toLocaleDateString()}</div>
+              </div>
+              <button onClick={() => act({ kind: "forget", id: m.id })} aria-label={`Forget: ${m.fact}`}
+                      className="shrink-0 rounded-full px-2 py-1 text-sm text-muted hover:text-strawberry">
+                Forget
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -204,14 +260,14 @@ function MuteKey(props: { muteKey: string; act: (a: ChatAction) => void }) {
   }
 
   return (
-    <div className="w-full text-xs text-slate-400">
-      Mute key:{" "}
+    <div className="mt-2 px-1 text-xs text-faint">
+      {choosing ? null : "Mute key: "}
       <button onClick={choose} onKeyDown={pressed} onBlur={() => choosing && done(muteKey)}
-              className={`rounded px-2 py-0.5 text-slate-200 ${choosing ? "bg-sky-700" : "bg-slate-800 hover:bg-slate-700"}`}
+              className={`rounded px-1.5 py-0.5 ${choosing ? "bg-violet font-medium text-night" : "text-muted hover:bg-raised hover:text-ink"}`}
               title="Turns Umi's mic on or off from any window. Other apps still hear you. Click to change it.">
-        {choosing ? "Press the new key…" : muteKey ? keyLabel(muteKey) : "none"}
+        {choosing ? "Press the new key" : muteKey ? keyLabel(muteKey) : "none"}
       </button>
-      {choosing ? <span className="ml-2">{refused ?? "Esc: keep it. Delete: no key. Nothing happens? Another app uses that key."}</span> : null}
+      {choosing ? <p className="mt-1 text-muted">{refused ?? "Esc: keep it. Delete: no key. Nothing happens? Another app uses that key."}</p> : null}
     </div>
   );
 }
@@ -255,10 +311,12 @@ export function ChatWindow() {
   }, []);
 
   const act = (a: ChatAction) => void import("@tauri-apps/api/event").then(({ emitTo }) => emitTo("main", ACTION_EVENT, a));
-  if (!snap) return <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-500">Connecting to Umi…</div>;
+  const win = (what: "minimize" | "hide") => void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow()[what]());
+  const chrome = { minimize: () => win("minimize"), close: () => win("hide") };
+  if (!snap) return <div data-tauri-drag-region className="flex h-screen items-center justify-center bg-night font-sans text-muted">Connecting to Umi…</div>;
   return (
     <div className="h-screen">
-      <Chat snap={snap} level={level} act={act} />
+      <Chat snap={snap} level={level} act={act} chrome={chrome} />
     </div>
   );
 }

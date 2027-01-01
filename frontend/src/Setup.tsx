@@ -2,6 +2,7 @@
 // src-tauri/src/setup.rs runs tools/installer/setup/setup.ps1 hidden). At the end the app starts again as Umi.
 import { useEffect, useReducer, useRef, useState } from "react";
 import { next, progress, type SetupEvent, type SetupState, START, STEPS } from "./lib/setup";
+import { Icon, Logo } from "./ui";
 
 const call = (command: string, args?: Record<string, unknown>) =>
   import("@tauri-apps/api/core").then(({ invoke }) => invoke(command, args));
@@ -48,17 +49,17 @@ export function Setup() {
   }, [state.phase]);
 
   return (
-    <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
-      <header className="flex items-center gap-4 px-8 pt-8 pb-5">
-        <Logo />
-        <h1 className="text-2xl font-semibold">{title}</h1>
+    <div className="flex h-screen flex-col bg-night font-sans text-base scheme-dark text-ink">
+      <header className="flex items-end gap-6 px-10 pt-9 pb-8">
+        <Logo drawn={drawn(state)} className="h-24" />
+        <h1 className="font-umi text-3xl leading-tight">{title}</h1>
       </header>
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
+      <main className="min-h-0 flex-1 overflow-y-auto px-10 pb-8">
         {state.phase === "asking" ? <Questions state={state} onStart={start} /> : null}
         {state.phase === "checking" || state.phase === "working" ? <Working state={state} /> : null}
         {state.phase === "stopped" ? <Stopped state={state} newer={newer} onRetry={() => start()} /> : null}
         {state.phase === "done" ? (
-          <p className="text-slate-300">
+          <p className="max-w-[52ch]">
             She is starting now, and appears on your desktop in a few seconds. She needs 1 to 4 minutes to wake up, every
             time you open her.
           </p>
@@ -88,16 +89,16 @@ function Questions({ state, onStart }: { state: SetupState; onStart: (a: { name:
           maxLength={40}
           onChange={(e) => setName(e.target.value)}
           placeholder="Umi will call you this"
-          className="mt-2 block w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 outline-none placeholder:text-slate-500 focus:border-violet-400"
+          className="mt-2 block h-12 w-full rounded-full bg-raised px-5 placeholder:text-faint"
         />
       </label>
       <fieldset>
         <legend className="font-medium">Which face should she have?</legend>
-        <p className="mt-1 text-sm text-slate-400">Her own face is still being drawn.</p>
+        <p className="mt-1 text-sm text-muted">Her own face is still being drawn.</p>
         <div className="mt-3 space-y-2">
           <Choice checked={face === true} onChange={() => setFace(true)} title="Mao, an example character by Live2D Inc.">
             By choosing her you accept{" "}
-            <button type="button" onClick={() => open("mao")} className="text-violet-300 underline underline-offset-2 hover:text-violet-200">
+            <button type="button" onClick={() => open("mao")} className="text-violet underline underline-offset-2 hover:text-violet-bright">
               Live2D’s terms
             </button>
             .
@@ -112,11 +113,11 @@ function Questions({ state, onStart }: { state: SetupState; onStart: (a: { name:
         <button
           type="submit"
           disabled={!ready}
-          className="rounded-lg bg-violet-500 px-6 py-2.5 font-medium text-white hover:bg-violet-400 disabled:bg-slate-800 disabled:text-slate-500"
+          className="h-12 rounded-full bg-violet px-7 font-medium text-night hover:bg-violet-bright disabled:bg-raised disabled:text-faint"
         >
           Download and set up
         </button>
-        <p className="mt-3 text-sm text-slate-400">
+        <p className="mt-3 text-sm text-muted">
           It downloads 12 to 15 GB: from 20 minutes to a few hours, depending on your internet.
         </p>
       </div>
@@ -126,11 +127,11 @@ function Questions({ state, onStart }: { state: SetupState; onStart: (a: { name:
 
 function Choice(props: { checked: boolean; onChange: () => void; title: string; children: React.ReactNode }) {
   return (
-    <label className={`flex cursor-pointer gap-3 rounded-lg border px-4 py-3 ${props.checked ? "border-violet-400 bg-violet-500/10" : "border-slate-700 hover:border-slate-500"}`}>
-      <input type="radio" name="face" checked={props.checked} onChange={props.onChange} className="mt-1 accent-violet-400" />
+    <label className={`flex cursor-pointer gap-3 rounded-2xl border bg-raised px-5 py-3.5 ${props.checked ? "border-violet" : "border-transparent hover:bg-hover"}`}>
+      <input type="radio" name="face" checked={props.checked} onChange={props.onChange} className="mt-1 size-4 accent-violet" />
       <span>
         <span className="block">{props.title}</span>
-        <span className="block text-sm text-slate-400">{props.children}</span>
+        <span className="block text-sm text-muted">{props.children}</span>
       </span>
     </label>
   );
@@ -139,11 +140,11 @@ function Choice(props: { checked: boolean; onChange: () => void; title: string; 
 function Pc({ state }: { state: SetupState }) {
   if (!state.pc) return null;
   return (
-    <div className="space-y-1 text-sm text-slate-400">
-      <p>
+    <div className="space-y-1 text-sm text-muted">
+      <p className="text-pretty">
         Your PC can run her: {state.pc.card}, {state.pc.ram} GB of memory, {Math.floor(state.pc.free)} GB free on {state.pc.drive}
       </p>
-      {state.notes.map((note) => <p key={note} className="text-amber-200">{note}</p>)}
+      {state.notes.map((note) => <p key={note} className="text-ink">{note}</p>)}
     </div>
   );
 }
@@ -158,7 +159,7 @@ function Working({ state }: { state: SetupState }) {
           const over = step.n < state.step;
           return (
             <li key={step.n} aria-current={now ? "step" : undefined}>
-              <div className={`flex items-center gap-3 ${now ? "font-medium" : over ? "text-slate-300" : "text-slate-500"}`}>
+              <div className={`flex items-center gap-3 ${now ? "font-medium" : over ? "text-muted" : "text-faint"}`}>
                 <Mark over={over} now={now} />
                 {step.text}
               </div>
@@ -168,15 +169,15 @@ function Working({ state }: { state: SetupState }) {
                     role="progressbar"
                     aria-label={step.text}
                     aria-valuenow={part === null ? undefined : Math.round(part * 100)}
-                    className="h-2 overflow-hidden rounded-full bg-slate-800"
+                    className="h-1.5 overflow-hidden rounded-full bg-hover"
                   >
                     {part === null ? (
-                      <div className="setup-busy h-full w-1/3 rounded-full bg-violet-400" />
+                      <div className="setup-busy h-full w-1/3 rounded-full bg-violet" />
                     ) : (
-                      <div className="h-full rounded-full bg-violet-400 transition-[width] duration-500" style={{ width: `${part * 100}%` }} />
+                      <div className="h-full rounded-full bg-violet transition-[width] duration-500" style={{ width: `${part * 100}%` }} />
                     )}
                   </div>
-                  <p className="min-h-10 text-sm text-slate-400 tabular-nums">
+                  <p className="min-h-10 text-sm text-muted tabular-nums">
                     {state.bytes ? <>{progress(state)}<br />Now: {state.bytes.what}</> : state.busy ? `${state.busy}…` : "Working…"}
                   </p>
                 </div>
@@ -186,12 +187,12 @@ function Working({ state }: { state: SetupState }) {
         })}
       </ol>
       {state.phase === "working" ? (
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-muted">
           You can leave it alone. If you close this window it stops, and opening Umi again goes on from there.
         </p>
       ) : null}
       <div className="space-y-1">
-        {state.notes.map((note) => <p key={note} className="text-sm text-amber-200">{note}</p>)}
+        {state.notes.map((note) => <p key={note} className="text-sm text-ink">{note}</p>)}
       </div>
       <Details log={state.log} />
     </div>
@@ -201,23 +202,23 @@ function Working({ state }: { state: SetupState }) {
 function Stopped({ state, newer, onRetry }: { state: SetupState; newer: string | null; onRetry: () => void }) {
   return (
     <div className="space-y-6">
-      <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-amber-100">{state.why}</p>
+      <p className="max-w-[60ch] border-l-3 border-strawberry pl-4">{state.why}</p>
       <div className="flex flex-wrap gap-3">
-        <button onClick={onRetry} className="rounded-lg bg-violet-500 px-6 py-2.5 font-medium text-white hover:bg-violet-400">
+        <button onClick={onRetry} className="h-12 rounded-full bg-violet px-7 font-medium text-night hover:bg-violet-bright">
           Try again
         </button>
         {state.why.includes("nvidia.com/drivers") ? (
-          <button onClick={() => open("drivers")} className="rounded-lg bg-slate-800 px-4 py-2.5 hover:bg-slate-700">Get the NVIDIA driver</button>
+          <button onClick={() => open("drivers")} className="h-12 rounded-full bg-raised px-5 hover:bg-hover">Get the NVIDIA driver</button>
         ) : null}
-        <button onClick={() => open("log")} className="rounded-lg bg-slate-800 px-4 py-2.5 hover:bg-slate-700">Open the log</button>
+        <button onClick={() => open("log")} className="h-12 rounded-full bg-raised px-5 hover:bg-hover">Open the log</button>
       </div>
       {newer ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-700 px-4 py-3">
-          <span className="min-w-0 flex-1 text-sm text-slate-300">Umi {newer} is out, and may fix this. She closes, installs it and opens again.</span>
-          <button onClick={() => void call("update_now")} className="rounded-lg bg-slate-800 px-4 py-2 hover:bg-slate-700">Update Umi</button>
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-raised py-3 pr-3 pl-5">
+          <span className="min-w-0 flex-1 text-sm">Umi {newer} is out, and may fix this. She closes, installs it and opens again.</span>
+          <button onClick={() => void call("update_now")} className="rounded-full bg-hover px-4 py-2 hover:bg-line">Update Umi</button>
         </div>
       ) : null}
-      <p className="text-sm text-slate-400">
+      <p className="text-sm text-muted">
         What is already downloaded is kept. If it stops at the same place, send the log to whoever gave you Umi.
       </p>
       <Details log={state.log} />
@@ -232,36 +233,26 @@ function Details({ log }: { log: string[] }) {
   }, [log]);
   if (log.length === 0) return null;
   return (
-    <details className="text-sm text-slate-400">
-      <summary className="cursor-pointer hover:text-slate-200">Details</summary>
-      <pre ref={end} className="mt-2 max-h-40 overflow-auto rounded-lg bg-slate-900 p-3 text-xs whitespace-pre-wrap">{log.join("\n")}</pre>
+    <details className="text-sm text-muted">
+      <summary className="cursor-pointer hover:text-ink">Details</summary>
+      <pre ref={end} className="mt-2 max-h-40 overflow-auto rounded-xl bg-raised p-3 text-xs whitespace-pre-wrap">{log.join("\n")}</pre>
     </details>
   );
 }
 
 function Mark({ over, now }: { over: boolean; now: boolean }) {
-  if (over) {
-    return (
-      <svg viewBox="0 0 24 24" className="size-6 text-violet-400" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-label="done">
-        <path d="M5 12.5l4.5 4.5L19 7.5" />
-      </svg>
-    );
-  }
+  if (over) return <span role="img" aria-label="done" className="text-violet"><Icon name="check" className="size-6" /></span>;
   return (
     <span className="flex size-6 items-center justify-center" aria-hidden>
-      <span className={`size-2.5 rounded-full ${now ? "animate-pulse bg-violet-400" : "bg-slate-700"}`} />
+      <span className={`size-2.5 rounded-full ${now ? "bg-violet" : "bg-line"}`} />
     </span>
   );
 }
 
-/** Her logo, as in tools/installer/icon.svg. */
-function Logo() {
-  return (
-    <svg viewBox="0 0 1024 1024" className="size-12 shrink-0" aria-hidden>
-      <rect width="1024" height="1024" rx="220" fill="#15122B" />
-      <g transform="translate(279 97) scale(0.697)">
-        <path d="M309.378 234.678L576.72 35.0002L35.002 851.228L633.002 364.294L35.002 1156" fill="none" strokeWidth="84" strokeLinecap="round" strokeLinejoin="round" stroke="#A98BFF" />
-      </g>
-    </svg>
-  );
+/** How much of the setup is behind, 0 to 1: her logo is drawn that far. */
+function drawn(state: SetupState): number {
+  if (state.phase === "done") return 1;
+  const over = STEPS.filter((step) => step.n < state.step).length;
+  const part = state.bytes ? state.bytes.done / state.bytes.total : 0;
+  return Math.min(1, (over + part) / STEPS.length);
 }

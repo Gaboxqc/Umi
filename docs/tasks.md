@@ -125,3 +125,12 @@ llama-server so its VRAM is freed (G2).
 key chosen in the chat still works after a restart.
 Built 2026-12-31 (PR 35). PC check passed with `tools/pc/mute_key_check.py` and a stand-in core: another window in front,
 after a restart, her window hidden, the key taken by another program, the first time Windows asks for the mic.
+
+## N2. A new look
+
+- [x] Chat, her bubble and buttons, and the setup window: dark, minimal, the logo's purple as the main color.
+- [x] The chat draws its own title bar; the voice line (her logo lying down) replaces the mic meter and the connection dot.
+- [ ] PC check: the chat's title bar drags, minimizes, closes and resizes; her window is still see-through; the line follows
+      her voice and his.
+
+**Done when:** the PC check passes and Gabox likes it.

@@ -60,6 +60,7 @@ CC-BY-4.0, which requires attribution).
 | onnx-asr | github.com/istupakov/onnx-asr | MIT |
 | Silero VAD (bundled with faster-whisper) | github.com/snakers4/silero-vad | MIT |
 | PyTorch | pytorch.org | BSD-3-Clause |
+| Instrument Sans, M PLUS Rounded 1c (latin subsets) | Google Fonts, in `frontend/public/fonts/` (committed) | SIL Open Font License 1.1, see `OFL.md` there |
 | PixiJS 6.5.8 (legacy build) | github.com/pixijs/pixijs; copied from OpenAmika's `ui/vendor/` into `frontend/public/live2d/` (gitignored) by `tools/stage_d/setup_avatar.py` | MIT, (c) 2013-2018 Mathew Groves, Chad Engler |
 | pixi-live2d-display 0.4.0 (Cubism 4 build) | github.com/guansss/pixi-live2d-display; same way | MIT, (c) 2020 guansss |
 | Live2D Cubism Core for Web | live2d.com; same way, never committed | Live2D Proprietary Software License Agreement ("Redistributable Code"), (c) Live2D Inc. Not MIT |
