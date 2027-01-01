@@ -55,7 +55,7 @@ Say or type any of these. She can open any app in your Start menu. In Spanish, �
 ## Sleep, games and closing her
 
 - **Sleep:** say “Umi, go to sleep” or click the moon. She also falls asleep after 30 minutes without you. If her mic is on, say “Umi” to wake her. Typing to her also works.
-- **Games:** when a game from Steam, Epic, Riot or Xbox starts, she pauses and frees your graphics card. She comes back within about a minute after you close it.
+- **Games:** when a game from Steam, Epic, Riot or Xbox starts, she pauses and frees your graphics card. She comes back within a minute or two after you close it.
 - **Umi’s icon next to the clock:** right-click it to hide her, turn on Start with Windows, or Quit. If you don’t see it, click the small arrow there.
 - **New versions:** Umi downloads them by herself. To install one, click “Update now” in the chat. She closes, updates and opens again.
 
