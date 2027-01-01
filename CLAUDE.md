@@ -64,7 +64,8 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
-                         (Stage E S2-S6); icons, permissions
+                         (Stage E S2-S6); update.rs: installed copies update themselves from GitHub releases;
+                         icons, permissions
 docs/quick-start.md      Guide for new users (its PDF is on the release page), pictures in docs/images/
 docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
@@ -205,6 +206,7 @@ npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # her window only, for this PC (it runs the core from this repo)
 cd ..
 # The installer for another PC (its first start downloads 12-15 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+# It signs the update with ~\.umi\updater.key and writes latest.json; how to publish: top of build.ps1.
 powershell -ExecutionPolicy Bypass -File tools\installer\build.ps1
 # When the libraries or downloads change: bump tools\installer\setup\version.txt, so installed copies run the setup again.
 ```

@@ -2,6 +2,8 @@
 // Stage E (S2, design E2): clicks around her pass through to the desktop. The window ignores the mouse except
 // over the boxes the page sends (her figure in thin rows, the bubble, the hover buttons). A 50 ms timer compares the
 // cursor with them, so the window starts taking clicks again as soon as the cursor is over her.
+mod update;
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -14,6 +16,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_log::{Target, TargetKind};
 
 /// A box in CSS pixels, from the window's top-left corner.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -216,7 +219,7 @@ fn start_umi_run(app: &AppHandle) {
   let mut command = Command::new(&python);
   command.args(["-m", "umi.run"]).current_dir(&backend);
   if installed_home().is_some() {
-    // The setup already downloaded every model: from here on nothing asks the internet for anything.
+    // The setup already downloaded every model: from here on the core asks the internet for nothing.
     command.env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1");
     command.env("HF_HOME", repo_dir().join("models").join("hf")).env("PYTHONNOUSERSITE", "1");
   }
@@ -263,6 +266,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
       &item("sleep", "Sleep / wake")?,
       &PredefinedMenuItem::separator(app)?,
       &autostart,
+      &update::tray_item(app)?,
       &PredefinedMenuItem::separator(app)?,
       &item("quit", "Quit")?,
     ],
@@ -282,6 +286,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         }
         let _ = autostart.set_checked(launcher.is_enabled().unwrap_or(false));
       }
+      "update" => update::now(app),
       "quit" => app.exit(0),
       other => {
         show_window(app);
@@ -326,8 +331,9 @@ pub fn run() {
   tauri::Builder::default()
     .manage(HitBoxes::default())
     .manage(UmiRun::default())
+    .manage(update::Ready::default())
     .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--asleep"])))
-    .invoke_handler(tauri::generate_handler![set_hit_boxes, started_asleep])
+    .invoke_handler(tauri::generate_handler![set_hit_boxes, started_asleep, update::update_ready, update::update_now])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -335,7 +341,12 @@ pub fn run() {
             .level(log::LevelFilter::Info)
             .build(),
         )?;
+      } else if let Some(home) = installed_home() {
+        // An installed copy has no console: what the app does (updates above all) goes next to the core's logs.
+        let logs = Target::new(TargetKind::Folder { path: home.join("data").join("logs"), file_name: Some("app".into()) });
+        app.handle().plugin(tauri_plugin_log::Builder::new().targets([logs]).level(log::LevelFilter::Info).build())?;
       }
+      update::start(app.handle())?;
       if let Some(window) = app.get_webview_window("main") {
         let boxes = app.state::<HitBoxes>().0.clone();
         watch_games(window.clone());

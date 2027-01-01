@@ -27,6 +27,7 @@ export interface ChatSnap {
   mutedUntil: string | null;                               // ISO 8601
   run: RunStatus | null;
   credit: string | null;
+  update: string | null;                                   // the version that is downloaded and waiting
 }
 
 export type ChatAction =
@@ -38,6 +39,7 @@ export type ChatAction =
   | { kind: "memories" }
   | { kind: "forget"; id: number }
   | { kind: "unmute" }
+  | { kind: "update" }                      // install the waiting version now
   | { kind: "dismiss" };                    // the notice was clicked away
 
 export const SNAP_EVENT = "chat-snap";
