@@ -15,11 +15,15 @@ from __future__ import annotations
 import logging
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
+
+from umi.settings import REPO_DIR
 
 log = logging.getLogger("umi.audio")
 
 STEP = 10                   # "sube el volumen": +10, like a few presses of the volume key
+MUTED_BY_HER = REPO_DIR / "data" / "mic_muted"
 MAX_MUTE_S = 4 * 3600       # a mute longer than this is cut to 4 hours: the mic never stays off for a day
 
 
@@ -36,8 +40,12 @@ class Level:
 
 
 class Audio:
-    def __init__(self, endpoints: Endpoints):
+    """``marker``: a file that exists while she keeps the mic muted, so umi-run knows whether a core that stopped
+    left a mute of hers behind. Without it umi-run also undid a mute the user made in Windows (2026-12-31)."""
+
+    def __init__(self, endpoints: Endpoints, marker: Path | None = None):
         self.endpoints = endpoints
+        self.marker = marker
 
     def volume(self, how: str) -> Level | None:
         """``up``, ``down`` or a level ``0``-``100``. None when Windows refused (logged)."""
@@ -59,10 +67,30 @@ class Audio:
 
     def mute_mic(self, muted: bool) -> bool:
         try:
-            return self.endpoints.set_mic_mute(muted) > 0
+            if muted:
+                self._mark(True)                    # first: a crash right after muting must not leave it muted
+            ok = self.endpoints.set_mic_mute(muted) > 0
+            if ok != muted:                         # unmuted, or there was nothing to mute
+                self._mark(False)
+            return ok
         except Exception:  # noqa: BLE001
             log.exception("audio: %s the mic failed", "muting" if muted else "unmuting")
             return False
+
+    def _mark(self, muted: bool) -> None:
+        if self.marker is None:
+            return
+        if muted:
+            self.marker.parent.mkdir(parents=True, exist_ok=True)
+            self.marker.touch()
+        else:
+            self.marker.unlink(missing_ok=True)
+
+    def undo_her_mute(self) -> bool | None:
+        """Turn the mic back on only if she muted it; None when she didn't (umi-run, after the core stopped)."""
+        if self.marker is None or not self.marker.exists():
+            return None
+        return self.mute_mic(False)
 
 
 class WindowsEndpoints:
@@ -116,4 +144,4 @@ def load_audio() -> Audio | None:
     """The PC's sound, or None off Windows (tests, CI)."""
     if sys.platform != "win32":
         return None
-    return Audio(WindowsEndpoints())
+    return Audio(WindowsEndpoints(), MUTED_BY_HER)

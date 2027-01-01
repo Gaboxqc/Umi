@@ -44,7 +44,7 @@ from umi import history as saved_history
 from umi.audio import MAX_MUTE_S
 from umi.commands import Command, duration, read as read_command
 from umi.confirm import (PENDING_S, SHUTDOWN_S, Pending, aborted_note, ask_note, done_note, dropped_note, is_cancel,
-                         is_yes)
+                         is_yes, maybe_noise, unclear_note)
 from umi.language import detect_lang
 from umi.memory import check_fact, is_greeting
 from umi.tools import (ToolError, asked_for, forget_not_found_note, keep_said_clock, PC_TOOLS, SOUND_TOOLS, did_note, pc_note,
@@ -72,6 +72,7 @@ class Engines:
     grammar: str | None = None
     tts: Any | None = None
     stt: Any | None = None
+    wake_stt: Any | None = None         # listens for her name while she sleeps; None: ``stt`` does
     make_vad: Callable[[], Any] | None = None
     problems: list[str] = field(default_factory=list)
     memory: Any | None = None           # MemoryStore, opened; None: she remembers nothing
@@ -320,7 +321,8 @@ class VoiceSession:
         self._queue_stt(self._wake_check(event.audio, self._version))
 
     async def _wake_check(self, audio: bytes, version: int) -> None:
-        heard = await self._transcribe(audio)
+        wake_stt = self.engines.wake_stt
+        heard = await self._transcribe(audio, wake_stt)
         if self.mode != "sleep" or version != self._version:
             return
         name = heard_name(heard.text) if heard is not None else None
@@ -329,6 +331,9 @@ class VoiceSession:
             return
         await self._wake(f"name, heard {name!r}")
         if said_more(heard.text):             # "Umi, ¿qué hora es?": answered as a normal turn
+            if wake_stt is not None and wake_stt is not self.engines.stt:     # the ear for her name isn't the best one
+                better = await self._transcribe(audio)
+                heard = better if better is not None and better.text else heard
             turn_id = str(uuid.uuid4())
             lang = heard.lang if heard.lang in ("es", "en") else (self.turns.languages.last or "?")
             await self._send({"type": "transcript.final", "turn_id": turn_id, "text": heard.text, "lang": lang})
@@ -381,11 +386,12 @@ class VoiceSession:
 
         self._stt_chain = self._spawn(job())
 
-    async def _transcribe(self, audio: bytes):
+    async def _transcribe(self, audio: bytes, stt: Any | None = None):
         try:
-            assert self.engines.stt is not None   # audio only reaches here when hearing loaded
+            stt = stt or self.engines.stt
+            assert stt is not None                # audio only reaches here when hearing loaded
             started = time.perf_counter()
-            heard = await asyncio.to_thread(self.engines.stt.transcribe, audio)
+            heard = await asyncio.to_thread(stt.transcribe, audio)
             self._hearing_s = time.perf_counter() - started
             return heard
         except Exception as err:  # noqa: BLE001 - a bad clip must not end the session
@@ -737,7 +743,7 @@ class VoiceSession:
 
     def _yes_to_her_question(self, turn: Turn, action: str) -> bool:
         """This turn's words are a yes, and the user turn before it asked for ``action`` and got a question."""
-        if not is_yes(turn.text):
+        if not is_yes(turn.text) or (action == "shutdown" and maybe_noise(turn.text)):
             return False
         before = [t for t in self.turns.turns if t.source in ("text", "voice") and t is not turn
                   and t.status not in (CANCELLED, ERROR) and self.turns.turns.index(t) < self.turns.turns.index(turn)]
@@ -791,6 +797,9 @@ class VoiceSession:
             log.info("pc: %s %r → cancelled (no yes) · words %r", pending.action, pending.app, text)
             return dropped_note(pending.action, pending.app)
         self._answered[turn_id] = pending.action
+        if pending.action == "shutdown" and maybe_noise(text):
+            self._hold("shutdown", "", text)
+            return unclear_note(self.settings.user_name)
         if pending.action == "shutdown":
             ok = pc is not None and await asyncio.to_thread(pc.shutdown, SHUTDOWN_S)
             if ok:

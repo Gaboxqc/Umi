@@ -33,6 +33,12 @@ def is_yes(words: str) -> bool:
     return bool(_YES.search(words or "")) and not _NO.search(words or "")
 
 
+def maybe_noise(words: str) -> bool:
+    """A lone "yeah": what Parakeet writes for a short noise (62 of 160 on the PC, 2026-12-31). Not enough to turn off
+    the PC, so she asks once more."""
+    return re.fullmatch(r"\W*yeah\W*", words or "", re.I) is not None
+
+
 def is_cancel(words: str) -> bool:
     return bool(_NO.search(words or ""))
 
@@ -45,6 +51,11 @@ def ask_note(action: str, app: str, user_name: str) -> str:
     """When her reply didn't ask: she must, before anything happens."""
     return (f"(Nothing has happened yet: to {what(action, app)} you need a yes first. Ask {user_name} if they're sure "
             '(in Spanish "¿Seguro…?", never "¿Segura?"). Nothing happens until they say yes.)')
+
+
+def unclear_note(user_name: str) -> str:
+    return (f'(Nothing has happened yet: you only heard "yeah", and it could be a noise. Ask {user_name} to say "yes" or '
+            '"sí" to turn off the PC.)')
 
 
 def done_note(action: str, app: str, status: str) -> str:

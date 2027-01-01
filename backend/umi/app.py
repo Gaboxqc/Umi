@@ -107,11 +107,10 @@ async def _load_voice(settings: Settings, engines: Engines) -> None:
         log.exception("voice didn't load")
         engines.problems.append(f"Umi's voice didn't load: {err}")
     try:
-        from umi.engines.stt import WhisperSTT
+        from umi.engines.parakeet import load_hearing
         from umi.engines.vad import SileroVAD, SileroModel
 
-        stt = WhisperSTT(settings.stt)
-        await asyncio.to_thread(stt.load)
+        stt, wake_stt = await asyncio.to_thread(load_hearing, settings.stt)
         SileroModel()                                   # fail here, not on the first connection
         turns = settings.turns
 
@@ -121,7 +120,7 @@ async def _load_voice(settings: Settings, engines: Engines) -> None:
             vad.load()
             return vad
 
-        engines.stt, engines.make_vad = stt, make_vad
+        engines.stt, engines.wake_stt, engines.make_vad = stt, wake_stt, make_vad
     except Exception as err:  # noqa: BLE001
         log.exception("hearing didn't load")
         engines.problems.append(f"Umi's hearing didn't load: {err}")

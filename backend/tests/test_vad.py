@@ -62,6 +62,21 @@ def kinds(events):
     return [(e.kind, e.resumed) if e.kind == SPEECH_START else e.kind for e in events]
 
 
+def test_the_model_starts_afresh_after_a_quiet_spell_but_never_inside_an_utterance():
+    vad, model = make(fresh_after_ms=320)               # 10 windows
+    before = model.resets
+    run(vad, quiet(1000))
+    assert model.resets == before + 3
+    run(vad, tone(640))
+    during = model.resets
+    run(vad, quiet(640))                                # a pause inside the utterance
+    assert vad.speaking and model.resets == during
+    never, model = make(fresh_after_ms=0)
+    before = model.resets
+    run(never, quiet(1000))
+    assert model.resets == before
+
+
 def test_one_utterance_start_pause_end_on_the_right_frames():
     vad, _ = make()
     events = run(vad, quiet(480) + tone(1024) + quiet(1500))
