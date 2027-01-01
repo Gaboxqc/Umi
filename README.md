@@ -19,7 +19,7 @@ desktop. Every model runs on your own GPU: no cloud APIs, no API keys, no teleme
   voice and her face.
 - **Speak.** Qwen3-TTS clones her voice from one reference clip per emotion and language, streamed
   sentence by sentence so she starts speaking before the reply is finished.
-- **Listen.** Silero VAD finds when you speak, faster-whisper turns it into text, and you can interrupt
+- **Listen.** Silero VAD finds when you speak, Parakeet turns it into text (Whisper listens for her name while she sleeps), and you can interrupt
   her mid-sentence (barge-in): she stops, and her history keeps only what she actually said.
 - **Remember.** Facts about you go into a local SQLite store with multilingual embeddings. The few that
   matter to what you just said are brought back into the conversation. Recent conversation survives a
@@ -44,7 +44,7 @@ Measured on the target PC: about **2 s from the end of your sentence to her firs
 
 ```
  mic ──► Tauri + React app ──WebSocket──► FastAPI core (Python 3.12)
- speakers ◄──  Live2D face  ◄───────────  VAD → Whisper → turn manager → LLM → TTS
+ speakers ◄──  Live2D face  ◄───────────  VAD → Parakeet → turn manager → LLM → TTS
                                                    │                 │
                                             memory (SQLite +    llama-server
                                             MiniLM embeddings)  (Qwen3.5-9B GGUF)
@@ -85,8 +85,9 @@ how each stage went.
 
 Get the installer from [releases](https://github.com/Gaboxqc/Umi/releases) and follow the
 [quick start guide](docs/quick-start.md). It needs Windows 11, an NVIDIA card with 8 GB or more and
-30 GB free, and downloads 11 to 14 GB on the first start. The setup picks the version for the card: with 8 GB she keeps
+30 GB free, and downloads 12 to 15 GB on the first start. The setup picks the version for the card: with 8 GB she keeps
 her voice but gets a smaller brain (Qwen3.5-4B, [`backend/presets/8gb.yaml`](backend/presets/8gb.yaml)).
+After that she downloads new releases by herself, and installs one when you click “Update now” in the chat.
 
 ## Running from source
 

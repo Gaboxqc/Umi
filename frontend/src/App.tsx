@@ -37,6 +37,7 @@ export default function App() {
   const [timers, setTimers] = useState<{ id: string; label: string; due: Date }[]>([]);
   const [mutedUntil, setMutedUntil] = useState<Date | null>(null);    // T5: Windows' mic is muted until then
   const [run, setRun] = useState<RunStatus | null>(null);             // T6: umi-run's state; null = not running under it
+  const [update, setUpdate] = useState<string | null>(null);          // a newer version is waiting (src-tauri/src/update.rs)
   const [bubble, setBubble] = useState<string | null>(null);
   const bubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [note, setNote] = useState<string | null>(null);              // the mute key's answer, over her sentence
@@ -162,6 +163,26 @@ export default function App() {
       if (gone) u();
       else unlisten = u;
     });
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // A newer version was downloaded: the chat offers it. It may have been waiting since before the page loaded.
+  useEffect(() => {
+    if (!IN_TAURI) return;
+    let unlisten: (() => void) | null = null;
+    let gone = false;
+    void (async () => {
+      const { listen } = await import("@tauri-apps/api/event");
+      const u = await listen<string | null>("update-ready", (e) => setUpdate(e.payload));
+      if (gone) return u();
+      unlisten = u;
+      const { invoke } = await import("@tauri-apps/api/core");
+      const waiting = await invoke<string | null>("update_ready");
+      if (waiting && !gone) setUpdate(waiting);
+    })();
     return () => {
       gone = true;
       unlisten?.();
@@ -485,6 +506,7 @@ export default function App() {
       case "forget": core.current?.send({ type: "memory.forget", id: a.id }); break;
       case "unmute": core.current?.send({ type: "mic.unmute" }); break;
       case "muteKey": applyMuteKey(a.key); break;
+      case "update": void import("@tauri-apps/api/core").then(({ invoke }) => invoke("update_now")); break;
       case "dismiss": setNotice(null); break;
     }
   };
@@ -493,7 +515,7 @@ export default function App() {
   const snap: ChatSnap = {
     conn, state: avatar.state, lines, micOn, asleep, notice, toast, memories,
     timers: timers.map((t) => ({ id: t.id, label: t.label, due: t.due.toISOString() })),
-    mutedUntil: mutedUntil?.toISOString() ?? null, run, credit,
+    mutedUntil: mutedUntil?.toISOString() ?? null, run, credit, update,
     muteKey: IN_TAURI ? muteKey : null,
   };
   const snapRef = useRef(snap);
@@ -505,7 +527,7 @@ export default function App() {
   }
   useEffect(() => {
     void sendSnap();
-  }, [conn, avatar.state, lines, micOn, asleep, notice, toast, memories, timers, mutedUntil, run, credit, muteKey]);
+  }, [conn, avatar.state, lines, micOn, asleep, notice, toast, memories, timers, mutedUntil, run, credit, update, muteKey]);
   useEffect(() => {
     if (!IN_TAURI) return;
     void import("@tauri-apps/api/event").then(({ emitTo }) => emitTo("chat", LEVEL_EVENT, level));

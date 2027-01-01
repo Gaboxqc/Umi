@@ -29,7 +29,8 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/turns.py        Turn manager (turn rules 1-11) and LLM request building
   umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice; qwen_stream.py
                          streams it with a short first chunk),
-                         vad.py (Silero, CPU), stt.py (faster-whisper), embed.py (MiniLM-L12 for memory)
+                         vad.py (Silero, CPU), parakeet.py (hearing, CPU), stt.py (faster-whisper:
+                         her name while she sleeps, and what Parakeet can't hear), embed.py (MiniLM-L12 for memory)
   umi/stt_carry.py    Keeps the user's words across a cut utterance (ported from OpenAmika)
   umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
@@ -55,6 +56,7 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   src/App.tsx            Her see-through window (Stage E S1): her figure, speech bubble, zoom; holds the core
                          connection, mic and voice, and feeds the chat window
   src/Chat.tsx           The chat in its own window (S3): status, subtitles, mic on/off, typing, stop, memories, timers
+  src/Setup.tsx          The first start on another PC, in a window: questions, downloads, problems (lib/setup.ts)
   src/Avatar.tsx         Her face: the Live2D model, or the emoji face and why there is none
   src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts,
                          desktop.ts (Stage E: her place, the chat's place, her zoom), chatlink.ts (her window ↔ chat),
@@ -64,7 +66,8 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
-                         (Stage E S2-S6), the mute key; icons, permissions
+                         (Stage E S2-S6), the mute key; src/setup.rs: shows the setup's window and runs setup.ps1 hidden;
+                         src/update.rs: installed copies update themselves from GitHub releases; icons, permissions
 docs/quick-start.md      Guide for new users (its PDF is on the release page), pictures in docs/images/
 docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
@@ -75,13 +78,14 @@ tools/stage_c/           Stage C check scripts (embed_check: embedding models; m
 tools/pc/                PC checks for app control (open_check: find and open Start menu apps; windows_check:
                          close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
                          games_check: game folders and the running game; spoken_commands_check: every command said
-                         in her voice, heard by Whisper and read by the core, nothing run;
+                         in her voice, heard by her own hearing and read by the core, nothing run;
                          mute_key_check: the mute key turns only her mic off, with another window in front)
 tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core; wake_check: his "Umi"
                          and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
 tools/installer/         The installer for other PCs: build.ps1 (stage.py collects the core, setup scripts and voice clips, then
                          Tauri builds the NSIS .exe), hooks.nsh, setup/ (runs on the first start there: setup.ps1 and
-                         get_models.py download Python, libraries, llama.cpp, models and Mao, pinned in downloads.json; a card under 12 GB gets presets/8gb.yaml)
+                         get_models.py download Python, libraries, llama.cpp, models and Mao, pinned in downloads.json, and tell the app's
+                         setup window how it goes, "@umi {json}" lines; a card under 12 GB gets presets/8gb.yaml)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -173,7 +177,7 @@ python tools\pc\audio_check.py --mute 10
 # T7: the game folders found, then watch for a game (start one from each launcher)
 python tools\pc\games_check.py
 python tools\pc\games_check.py --watch
-# T8 (A1): 32 command phrasings said in her voice, heard by Whisper, read by the core (runs nothing)
+# T8 (A1): 32 command phrasings said in her voice, heard by her own hearing, read by the core (runs nothing)
 python tools\pc\spoken_commands_check.py
 
 # N1: the mute key with another window in front (no models; the app built against the check's stand-in core, see the file)
@@ -208,7 +212,8 @@ cd src-tauri; cargo test --lib; cd ..   # the shell's tests (click-through boxes
 npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # her window only, for this PC (it runs the core from this repo)
 cd ..
-# The installer for another PC (its first start downloads 11-14 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+# The installer for another PC (its first start downloads 12-15 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+# It signs the update with ~\.umi\updater.key and writes latest.json; how to publish: top of build.ps1.
 powershell -ExecutionPolicy Bypass -File tools\installer\build.ps1
 # When the libraries or downloads change: bump tools\installer\setup\version.txt, so installed copies run the setup again.
 ```

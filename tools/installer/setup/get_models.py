@@ -1,7 +1,8 @@
 """First start on another PC: download her models and her example face, then write her settings.
 
 Run by setup.ps1 with the new venv's Python, from the install folder. What to get, and from which revision, is in
-downloads.json. A file that is already there and complete isn't downloaded again, so running it twice is safe.
+downloads.json. A file that is already there and complete isn't downloaded again, and a half one goes on where it
+stopped, so running it twice is safe.
 Nothing is sent anywhere: these are plain downloads from Hugging Face and GitHub.
 
     backend\\.venv\\Scripts\\python.exe setup\\get_models.py --name Ana --card 12|8 [--no-face]
@@ -16,7 +17,11 @@ import shutil
 import sys
 import time
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
+
+import window
 
 SETUP = Path(__file__).resolve().parent
 HOME = SETUP.parent
@@ -41,25 +46,129 @@ def retry(what: str, job) -> None:
         except Exception as err:  # noqa: BLE001 - a dropped connection: the next try goes on where it stopped
             print(f"    {what}: {type(err).__name__}: {err}")
             if attempt == TRIES:
-                raise SystemExit(f"Couldn't download {what}. Check the internet and start Umi again: "
-                                 "it goes on from here.") from err
+                raise window.fail(f"Couldn't download {what}. Check the internet and try again: "
+                                  "it goes on from here.") from err
             time.sleep(5 * attempt)
 
 
-def hugging_face(entry: dict) -> None:
-    from huggingface_hub import snapshot_download
+class File(NamedTuple):
+    url: str
+    path: Path
+    size: int
+    digest: str                                         # "sha256:..." for the big ones, "git:..." for the small ones
 
-    print(f"  {entry['repo']} ({entry['license']})")
-    dest = HOME / entry["to"]
-    retry(entry["repo"], lambda: snapshot_download(entry["repo"], revision=entry["revision"], local_dir=str(dest),
-                                                   allow_patterns=entry["files"], max_workers=4))
-    for name in entry["files"] or []:
-        if not (dest / name).is_file():
-            raise SystemExit(f"{entry['repo']}: {name} is missing after the download")
+
+def files_of(entry: dict) -> list[File]:
+    """An entry's files as Hugging Face describes them at the pinned revision."""
+    from huggingface_hub import HfApi, hf_hub_url
+
+    repo, revision, names = entry["repo"], entry["revision"], entry["files"]
+    infos: list = []
+    retry(repo, lambda: infos.extend(HfApi().get_paths_info(repo, names, revision=revision)))
+    if missing := set(names) - {info.path for info in infos}:
+        raise window.fail(f"{repo} has no {', '.join(sorted(missing))}")
+    return [File(hf_hub_url(repo, info.path, revision=revision), HOME / entry["to"] / info.path, info.size,
+                 f"sha256:{info.lfs.sha256}" if info.lfs else f"git:{info.blob_id}") for info in infos]
+
+
+def digest(path: Path, kind: str) -> str:
+    if kind == "sha256":
+        return f"sha256:{sha256(path)}"
+    data = path.read_bytes()                            # git's name for a small file
+    return "git:" + hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def on_disk(file: File, checked: dict[str, str]) -> bool:
+    """Is it there and complete? Its digest is taken once and kept, since the brain takes a while to read."""
+    if not file.path.is_file() or file.path.stat().st_size != file.size:
+        return False
+    key = file.path.relative_to(HOME).as_posix()
+    if key not in checked:
+        checked[key] = digest(file.path, file.digest.split(":")[0])
+    return checked[key] == file.digest
+
+
+def half(file: File) -> int:
+    """Bytes of it that came before."""
+    part = file.path.with_name(file.path.name + ".part")
+    return min(part.stat().st_size, file.size) if part.is_file() else 0
+
+
+def fetch(file: File, arrived: Callable[[int], None]) -> None:
+    """Downloads a file, going on from its .part: Hugging Face's own downloader starts a file again from zero, and the
+    brain is one file of several GB. Gives up after TRIES tries in a row that got no further than before."""
+    import httpx
+
+    part = file.path.with_name(file.path.name + ".part")
+    part.parent.mkdir(parents=True, exist_ok=True)
+    # "identity": Hugging Face compresses small text files otherwise, and those bytes aren't the file's.
+    plain = {"Accept-Encoding": "identity"}
+    failed, furthest = 0, half(file)
+    while True:
+        have = part.stat().st_size if part.exists() else 0
+        try:
+            if have > file.size:
+                raise OSError("too long")
+            if have < file.size:
+                with httpx.stream("GET", file.url, headers=plain | ({"Range": f"bytes={have}-"} if have else {}),
+                                  follow_redirects=True, timeout=60) as reply:
+                    reply.raise_for_status()
+                    if reply.headers.get("Content-Encoding", "identity") != "identity":
+                        raise OSError("it came compressed")
+                    if reply.status_code != 206:        # the whole file, from the start
+                        have = 0
+                    with part.open("ab" if have else "wb") as out:
+                        for block in reply.iter_raw():      # as it comes: a fixed size would lose a cut block
+                            out.write(block)
+                            have += len(block)
+                            arrived(have)
+            if have != file.size or digest(part, file.digest.split(":")[0]) != file.digest:
+                if have >= file.size:
+                    part.unlink()                       # complete but wrong: it can't be continued
+                raise OSError("it arrived damaged" if have >= file.size else "the connection was cut")
+            part.replace(file.path)
+            return
+        except (OSError, httpx.HTTPError) as err:
+            if part.exists() and part.stat().st_size > file.size:
+                part.unlink()
+            failed = 0 if furthest < have < file.size else failed + 1
+            furthest = max(furthest, have)
+            print(f"    {file.path.name}: {type(err).__name__}: {err}")
+            if failed >= TRIES:
+                raise window.fail(f"Couldn't download {file.path.name}. Check the internet and try again: "
+                                  "it goes on from here.") from err
+            time.sleep(5 * max(failed, 1))
+
+
+def models(entries: list[dict]) -> None:
+    window.tell("busy", text="Looking at what is already here")
+    record = HOME / "models" / "checked.json"           # digests of the finished files, by path
+    checked: dict[str, str] = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+    todo = [(entry, file) for entry in entries for file in files_of(entry)]
+    missing = [(entry, file) for entry, file in todo if not on_disk(file, checked)]
+    total = sum(file.size for _, file in todo)
+    # What is already here is counted before the first byte comes, so it never looks like a very fast download.
+    done = total - sum(file.size - half(file) for _, file in missing)
+    meter = window.Meter(total)
+    for entry, file in missing:
+        print(f"  {entry['repo']} ({entry['license']}): {file.path.name}")
+        start = done - half(file)
+        meter.show(done, entry.get("what", entry["repo"]))
+        fetch(file, lambda have, start=start: meter.show(start + have))
+        done = start + file.size
+        meter.show(done)
+        checked[file.path.relative_to(HOME).as_posix()] = file.digest
+        record.write_text(json.dumps(checked, indent=1), encoding="utf-8")
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(checked, indent=1), encoding="utf-8")
+    for entry in entries:
+        # What Hugging Face's downloader left there in the first test installers: notes, and halves of files.
+        shutil.rmtree(HOME / entry["to"] / ".cache", ignore_errors=True)
 
 
 def face(entry: dict) -> None:
     print("  Mao, her example face (Live2D Inc.'s sample data)")
+    window.tell("busy", text="Mao, her example face")
     dest = HOME / entry["to"]
     for rel, (size, digest) in entry["files"].items():
         path = dest / rel
@@ -121,9 +230,7 @@ def main() -> int:
     ap.add_argument("--no-face", action="store_true", help="don't download the example face")
     args = ap.parse_args()
     todo = json.loads((SETUP / "downloads.json").read_text(encoding="utf-8"))
-    for entry in todo["huggingface"]:
-        if entry.get("card", args.card) == args.card:
-            hugging_face(entry)
+    models([entry for entry in todo["huggingface"] if entry.get("card", args.card) == args.card])
     if not args.no_face:
         face(todo["mao"])
     write_settings(args.name, args.card)

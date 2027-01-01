@@ -28,6 +28,7 @@ export interface ChatSnap {
   run: RunStatus | null;
   credit: string | null;
   muteKey: string | null;                  // the shell's name for it (lib/mutekey.ts), "" = none, null = not in the app
+  update: string | null;                                   // the version that is downloaded and waiting
 }
 
 export type ChatAction =
@@ -40,6 +41,7 @@ export type ChatAction =
   | { kind: "forget"; id: number }
   | { kind: "unmute" }
   | { kind: "muteKey"; key: string | null } // use this key ("" = none); null: let go of it while he chooses
+  | { kind: "update" }                      // install the waiting version now
   | { kind: "dismiss" };                    // the notice was clicked away
 
 export const SNAP_EVENT = "chat-snap";
