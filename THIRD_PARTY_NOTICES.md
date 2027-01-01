@@ -56,6 +56,8 @@ CC-BY-4.0, which requires attribution).
 | faster-qwen3-tts, qwen-tts-hf | pypi.org/project/faster-qwen3-tts | MIT (qwen-tts-hf: Apache 2.0, from Qwen3-TTS) |
 | faster-whisper, CTranslate2 | github.com/SYSTRAN/faster-whisper | MIT |
 | Whisper large-v3-turbo / small | huggingface.co/Systran | MIT |
+| Parakeet TDT 0.6B v3 (int8 ONNX by istupakov) | huggingface.co/nvidia/parakeet-tdt-0.6b-v3, huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx | CC-BY-4.0, (c) NVIDIA; converted to ONNX and quantized |
+| onnx-asr | github.com/istupakov/onnx-asr | MIT |
 | Silero VAD (bundled with faster-whisper) | github.com/snakers4/silero-vad | MIT |
 | PyTorch | pytorch.org | BSD-3-Clause |
 | PixiJS 6.5.8 (legacy build) | github.com/pixijs/pixijs; copied from OpenAmika's `ui/vendor/` into `frontend/public/live2d/` (gitignored) by `tools/stage_d/setup_avatar.py` | MIT, (c) 2013-2018 Mathew Groves, Chad Engler |

@@ -17,8 +17,10 @@ aquí eso esto esa ese algo nada mucho poco tienes tengo hay ser estar hacer pue
 estoy estamos están voy vas va llevo gracias buenas buenos noches días mañana tarde ahora
 siempre nunca dónde donde quién cuál sus nos les como
 hola oye porfa favor abre abres ábreme abrir cierra cierras ciérrame cerrar cambia cambiar pon ponme
-minimiza minimizar todo todas todos ventanas apaga apágala silencia""".split())
+minimiza minimizar todo todas todos ventanas apaga apágala silencia
+inicia iniciar cámbiame cambiame sube súbele baja bájale volumen sierra""".split())
 # T3 PC check: typed commands ("Open Brave, please.", "Umi, cierra Brave.", "Minimiza todo, porfa.", "Hola Umi.")
+# and, with Parakeet, "Umi, inicia Discord." and "Umi, sierra Spotify." ("cierra" as speech-to-text writes it)
 # had no listed word, so she answered in the previous turn's language. The command words above and below fix that.
 EN_WORDS = frozenset("""the and you to is it of in that i my your are what how but so really just
 do be was with for not me we this have can it's i'm you're don't that's if or at on all

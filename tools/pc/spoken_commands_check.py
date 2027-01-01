@@ -102,7 +102,8 @@ def main() -> int:
     if sys.platform != "win32":
         print("This check runs only on Windows.")
         return 2
-    from umi.engines.stt import SAMPLE_RATE, WhisperSTT, pcm16_to_float
+    from umi.engines.parakeet import load_hearing
+    from umi.engines.stt import SAMPLE_RATE, pcm16_to_float
     from umi.pc import load_pc
 
     settings = Settings.load()
@@ -110,9 +111,8 @@ def main() -> int:
     if pc is None:
         print("No Start menu here.")
         return 2
-    stt = WhisperSTT(settings.stt)
     t0 = time.perf_counter()
-    stt.load()
+    stt, _ = load_hearing(settings.stt)
     if args.recording:
         if not args.recording.is_file():
             print(f"No recording at {args.recording}")

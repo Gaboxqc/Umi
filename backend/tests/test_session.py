@@ -371,6 +371,21 @@ def test_her_name_and_a_question_wakes_her_and_gets_an_answer():
     run(main())
 
 
+def test_asleep_whisper_hears_her_name_and_the_question_is_heard_again():
+    """Parakeet hears words better but her name worse, so the ear for her name only wakes her (2026-12-31)."""
+    async def main():
+        c = Client(R_ES, heard=["¿Qué hora es?"], lang="es")
+        c.session.engines.wake_stt = ears = FakeSTT("Umi, ke ora es?", lang="es")
+        await c.start()
+        await c.say(type="mode.set", mode="sleep")
+        await c.talk(tone(640) + quiet(1200))
+        await c.session.drain()
+        assert c.of("transcript.final")[0]["text"] == "¿Qué hora es?" and c.session.mode == "normal"
+        assert len(ears.calls) == len(c.stt.calls) == 1
+        await c.session.close()
+    run(main())
+
+
 def test_asleep_a_long_sound_is_never_heard():
     async def main():
         c = Client(R_EN, heard=["Umi"])

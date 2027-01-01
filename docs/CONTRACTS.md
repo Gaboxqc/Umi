@@ -347,6 +347,9 @@ class Embedder(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 ```
 
+Since 2026-12-31 there are two `STT` engines: Parakeet on the CPU hears the user (`lang` comes from the words, `"?"` when
+they don't tell), and Whisper hears her name while she sleeps and whatever Parakeet can't (section 8).
+
 Stage A only needs `LLM`, as the OpenAI-compatible client to llama.cpp's server.
 
 `VadEvent` (since B4): `speech_start` when the user starts talking (rule 3), again with `resumed`
@@ -470,10 +473,10 @@ is used (C7, Stage D gate). A single bare hour counts too (`at 6` → `06:00`, `
 `19:00`: pm, afternoon or night words add 12; Stage E0).
 
 **Sleep and her name (v0.13, Stage E S0):** asleep, the app keeps sending the mic. The core runs VAD as usual, but no
-`listening` state, transcript or turn comes of it: a sound of at most `sleep.wake_max_s` (3 s) goes to speech-to-text,
+`listening` state, transcript or turn comes of it: a sound of at most `sleep.wake_max_s` (3 s) goes to Whisper,
 anything longer is dropped unheard. If the words hold her name (`backend/umi/wake.py`: "umi" and the ways Whisper writes
 it), she wakes (`mode.changed`, state `idle`); if more than her name and a greeting was said ("Umi, ¿qué hora es?"), it
-becomes a normal voice turn with its `transcript.final`. Nothing else heard asleep is shown, kept or logged beyond a count.
+becomes a normal voice turn with its `transcript.final`, its words heard again by Parakeet. Nothing else heard asleep is shown, kept or logged beyond a count.
 "Umi, a dormir" / "vete a dormir" / "duérmete" / "go to sleep" / "time to sleep" (at a clause start, with only her name,
 "ya", "please"... around it; "ya me voy a dormir" is not one) is the `sleep` command: the note `(Done: you're going to
 sleep now. Say good night in a few words.)`, and she sleeps once that reply has played.
@@ -505,7 +508,8 @@ session's one *pending action* (a new one replaces it; it lasts 20 s). If her re
 ask: `(Before you <turn off the PC | close "<app>">, ask <user> if they're sure. Nothing happens until they say yes.)`.
 The user's next words (typed, or the final transcript; no speculative turn is started while an answer is awaited) decide,
 in the core, never the LLM: a yes word (`sí`, `dale`, `claro`, `hazlo`, `adelante`, `ok`, `vale`, `yes`, `sure`, `do it`,
-`go ahead`, ...) with no no word runs it; anything else drops it. No words in 20 s: dropped. What happened is added to that
+`go ahead`, ...) with no no word runs it; anything else drops it. A lone `yeah` doesn't turn off the PC (hearing writes it
+for short noises): she asks for a clear yes. No words in 20 s: dropped. What happened is added to that
 user message as a note, kept in history: `(It worked: the PC is now turning off, in 30 seconds. Tell them, and that they
 can still stop it by saying "Umi, cancela".)`, `(It worked: you closed "<app>". Say it's done.)`, `(You won't <...>: they didn't say yes. Go on with what
 they said.)`, or the failure. During a shutdown's 30 s, a cancel word (`cancela`, `cancel`, `no`, `detente`, `stop`,

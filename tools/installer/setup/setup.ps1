@@ -110,7 +110,7 @@ try {
 
   Tell "hello" @{ update = (Test-Path -LiteralPath (Join-Path $SetupDir "done.txt")) }
   Say "Hi! This gets Umi ready on this PC. It happens once." "White"
-  Say "It downloads 11 to 14 GB, so it can take from 20 minutes to a few hours, depending on your internet."
+  Say "It downloads 12 to 15 GB, so it can take from 20 minutes to a few hours, depending on your internet."
   Say "You can close this window and open Umi later: it goes on from where it stopped."
 
   Step 1 "checking this PC"
@@ -219,7 +219,7 @@ try {
   }
   Say "  ready"
 
-  Step 5 "her brain, voice, hearing and memory (6 to 10 GB)"
+  Step 5 "her brain, voice, hearing and memory (7 to 11 GB)"
   $llama = Join-Path $UmiHome "tools\llama.cpp"
   $llamaDone = Join-Path $llama "umi-build.txt"
   if (-not ((Test-Path -LiteralPath $llamaDone) -and ((Get-Content -LiteralPath $llamaDone -Raw).Trim() -eq $pins.llama_cpp.build))) {
@@ -243,7 +243,7 @@ try {
   Step 6 "checking that it all works"
   Tell "busy" @{ text = "Trying her voice, hearing and brain on your card" }
   Run "The graphics card check" $Python @("-c", "import torch; assert torch.cuda.is_available(), 'the card is not usable'; print('  graphics card:', torch.cuda.get_device_name(0), '-', float((torch.ones(8, device='cuda') * 2).sum()))")
-  Run "The voice check" $Python @("-c", "import faster_whisper, faster_qwen3_tts; print('  voice and hearing: ok')")
+  Run "The voice check" $Python @("-c", "import faster_whisper, faster_qwen3_tts, onnx_asr; print('  voice and hearing: ok')")
   $out = cmd.exe /c "`"$llama\llama-server.exe`" --version 2>&1"
   if ($LASTEXITCODE -ne 0) { throw "llama-server doesn't start (code $LASTEXITCODE): $out" }
   Say "  brain: ok"

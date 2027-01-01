@@ -29,7 +29,8 @@ backend/                 FastAPI core (Python 3.12, venv in backend/.venv)
   umi/turns.py        Turn manager (turn rules 1-11) and LLM request building
   umi/engines/        Model engines: llm.py (llama-server client), tts.py (Qwen3-TTS voice; qwen_stream.py
                          streams it with a short first chunk),
-                         vad.py (Silero, CPU), stt.py (faster-whisper), embed.py (MiniLM-L12 for memory)
+                         vad.py (Silero, CPU), parakeet.py (hearing, CPU), stt.py (faster-whisper:
+                         her name while she sleeps, and what Parakeet can't hear), embed.py (MiniLM-L12 for memory)
   umi/stt_carry.py    Keeps the user's words across a cut utterance (ported from OpenAmika)
   umi/tts_text.py     Text clean-up before speaking (ported from OpenAmika)
   umi/language.py     Spanish/English word-list detector (turn rule 7)
@@ -75,7 +76,7 @@ tools/stage_c/           Stage C check scripts (embed_check: embedding models; m
 tools/pc/                PC checks for app control (open_check: find and open Start menu apps; windows_check:
                          close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
                          games_check: game folders and the running game; spoken_commands_check: every command said
-                         in her voice, heard by Whisper and read by the core, nothing run)
+                         in her voice, heard by her own hearing and read by the core, nothing run)
 tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core; wake_check: his "Umi"
                          and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
 tools/installer/         The installer for other PCs: build.ps1 (stage.py collects the core, setup scripts and voice clips, then
@@ -173,7 +174,7 @@ python tools\pc\audio_check.py --mute 10
 # T7: the game folders found, then watch for a game (start one from each launcher)
 python tools\pc\games_check.py
 python tools\pc\games_check.py --watch
-# T8 (A1): 32 command phrasings said in her voice, heard by Whisper, read by the core (runs nothing)
+# T8 (A1): 32 command phrasings said in her voice, heard by her own hearing, read by the core (runs nothing)
 python tools\pc\spoken_commands_check.py
 
 # Stage E S0: sleep and wake with the running core ("a dormir", typing wakes her; --clip: a recording of "Umi")
@@ -205,7 +206,7 @@ cd src-tauri; cargo test --lib; cd ..   # the shell's tests (click-through boxes
 npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # her window only, for this PC (it runs the core from this repo)
 cd ..
-# The installer for another PC (its first start downloads 11-14 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+# The installer for another PC (its first start downloads 12-15 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
 powershell -ExecutionPolicy Bypass -File tools\installer\build.ps1
 # When the libraries or downloads change: bump tools\installer\setup\version.txt, so installed copies run the setup again.
 ```
