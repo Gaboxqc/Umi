@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parents[2]
 def setup(tmp_path, monkeypatch):
     for name in ("HF_HOME", "HF_HUB_DISABLE_TELEMETRY", "HF_HUB_DISABLE_SYMLINKS_WARNING"):
         monkeypatch.setenv(name, "x")                    # the module sets them when they are missing
+    monkeypatch.syspath_prepend(str(REPO / "tools" / "installer" / "setup"))      # it imports window.py next to it
     spec = importlib.util.spec_from_file_location("get_models", REPO / "tools" / "installer" / "setup" / "get_models.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

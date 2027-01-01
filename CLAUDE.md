@@ -56,6 +56,7 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   src/App.tsx            Her see-through window (Stage E S1): her figure, speech bubble, zoom; holds the core
                          connection, mic and voice, and feeds the chat window
   src/Chat.tsx           The chat in its own window (S3): status, subtitles, mic on/off, typing, stop, memories, timers
+  src/Setup.tsx          The first start on another PC, in a window: questions, downloads, problems (lib/setup.ts)
   src/Avatar.tsx         Her face: the Live2D model, or the emoji face and why there is none
   src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts,
                          desktop.ts (Stage E: her place, the chat's place, her zoom), chatlink.ts (her window ↔ chat)
@@ -64,7 +65,8 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
-                         (Stage E S2-S6); icons, permissions
+                         (Stage E S2-S6); src/setup.rs: shows the setup's window and runs setup.ps1 hidden;
+                         src/update.rs: installed copies update themselves from GitHub releases; icons, permissions
 docs/quick-start.md      Guide for new users (its PDF is on the release page), pictures in docs/images/
 docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
 tools/stage_a/           Persona test harness, scenarios, mock server
@@ -80,7 +82,8 @@ tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the ru
                          and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
 tools/installer/         The installer for other PCs: build.ps1 (stage.py collects the core, setup scripts and voice clips, then
                          Tauri builds the NSIS .exe), hooks.nsh, setup/ (runs on the first start there: setup.ps1 and
-                         get_models.py download Python, libraries, llama.cpp, models and Mao, pinned in downloads.json; a card under 12 GB gets presets/8gb.yaml)
+                         get_models.py download Python, libraries, llama.cpp, models and Mao, pinned in downloads.json, and tell the app's
+                         setup window how it goes, "@umi {json}" lines; a card under 12 GB gets presets/8gb.yaml)
 tools/stage_d/           Stage D: setup_avatar.py (placeholder Live2D model + runtime, textures scaled to 4096)
 avatar/placeholder/      Her placeholder Live2D model (OpenAmika's, personal use, gitignored)
 data/                    Her memory (memory.db) and conversation, local only (gitignored)
@@ -205,6 +208,7 @@ npm test                   # player and avatar unit tests (vitest)
 npm run tauri build        # her window only, for this PC (it runs the core from this repo)
 cd ..
 # The installer for another PC (its first start downloads 12-15 GB): src-tauri\target\release\bundle\nsis\Umi_*_x64-setup.exe
+# It signs the update with ~\.umi\updater.key and writes latest.json; how to publish: top of build.ps1.
 powershell -ExecutionPolicy Bypass -File tools\installer\build.ps1
 # When the libraries or downloads change: bump tools\installer\setup\version.txt, so installed copies run the setup again.
 ```

@@ -2,6 +2,8 @@
 // Stage E (S2, design E2): clicks around her pass through to the desktop. The window ignores the mouse except
 // over the boxes the page sends (her figure in thin rows, the bubble, the hover buttons). A 50 ms timer compares the
 // cursor with them, so the window starts taking clicks again as soon as the cursor is over her.
+mod update;
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -14,6 +16,9 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_log::{Target, TargetKind};
+
+mod setup;
 
 /// A box in CSS pixels, from the window's top-left corner.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -105,37 +110,10 @@ fn repo_dir() -> PathBuf {
     .unwrap_or_else(|| PathBuf::from(BUILD_DIR).join("..").join(".."))
 }
 
-/// The setup finished for this version: done.txt is a copy of version.txt that setup.ps1 leaves at the end.
-fn setup_done(home: &Path) -> bool {
-  let read = |name: &str| std::fs::read_to_string(home.join("setup").join(name)).ok();
-  match (read("version.txt"), read("done.txt")) {
-    (Some(version), Some(done)) => version.trim() == done.trim(),
-    _ => false,
-  }
-}
-
-/// First start of an installed copy: open the setup in its own console window (a fixed command) and leave. The setup
-/// starts the app again when it is done.
-fn needs_setup() -> bool {
-  let Some(home) = installed_home() else { return false };
-  if std::env::var_os("UMI_HOME").is_some() || setup_done(&home) {
-    return false;
-  }
-  let mut command = Command::new("powershell.exe");
-  command
-    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-    .arg(home.join("setup").join("setup.ps1"))
-    .current_dir(&home);
-  #[cfg(windows)]
-  {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    command.creation_flags(CREATE_NEW_CONSOLE);
-  }
-  if let Err(err) = command.spawn() {
-    log::error!("couldn't open the setup: {err}");
-  }
-  true
+/// First start of an installed copy: the folder the setup has to run in (setup.rs).
+fn needs_setup() -> Option<PathBuf> {
+  let home = installed_home()?;
+  (std::env::var_os("UMI_HOME").is_none() && !setup::done(&home)).then_some(home)
 }
 
 fn umi_run_answers() -> bool {
@@ -216,7 +194,7 @@ fn start_umi_run(app: &AppHandle) {
   let mut command = Command::new(&python);
   command.args(["-m", "umi.run"]).current_dir(&backend);
   if installed_home().is_some() {
-    // The setup already downloaded every model: from here on nothing asks the internet for anything.
+    // The setup already downloaded every model: from here on the core asks the internet for nothing.
     command.env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1");
     command.env("HF_HOME", repo_dir().join("models").join("hf")).env("PYTHONNOUSERSITE", "1");
   }
@@ -263,6 +241,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
       &item("sleep", "Sleep / wake")?,
       &PredefinedMenuItem::separator(app)?,
       &autostart,
+      &update::tray_item(app)?,
       &PredefinedMenuItem::separator(app)?,
       &item("quit", "Quit")?,
     ],
@@ -282,6 +261,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         }
         let _ = autostart.set_checked(launcher.is_enabled().unwrap_or(false));
       }
+      "update" => update::now(app),
       "quit" => app.exit(0),
       other => {
         show_window(app);
@@ -318,16 +298,24 @@ fn toggle_window(app: &AppHandle) {
   }
 }
 
+/// An installed copy has no console: what the app does (updates above all) goes next to the core's logs.
+fn log_to_file(app: &AppHandle, home: &Path) -> tauri::Result<()> {
+  let logs = Target::new(TargetKind::Folder { path: home.join("data").join("logs"), file_name: Some("app".into()) });
+  app.plugin(tauri_plugin_log::Builder::new().targets([logs]).level(log::LevelFilter::Info).build())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  if needs_setup() {
-    return;
+  let context = tauri::generate_context!();
+  if let Some(home) = needs_setup() {
+    return setup::run(home, context);
   }
   tauri::Builder::default()
     .manage(HitBoxes::default())
     .manage(UmiRun::default())
+    .manage(update::Ready::default())
     .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--asleep"])))
-    .invoke_handler(tauri::generate_handler![set_hit_boxes, started_asleep])
+    .invoke_handler(tauri::generate_handler![set_hit_boxes, started_asleep, update::update_ready, update::update_now])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -335,7 +323,10 @@ pub fn run() {
             .level(log::LevelFilter::Info)
             .build(),
         )?;
+      } else if let Some(home) = installed_home() {
+        log_to_file(app.handle(), &home)?;
       }
+      update::start(app.handle())?;
       if let Some(window) = app.get_webview_window("main") {
         let boxes = app.state::<HitBoxes>().0.clone();
         watch_games(window.clone());
@@ -352,7 +343,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("error while building tauri application")
     .run(|app, event| {
       if let tauri::RunEvent::Exit = event {
@@ -393,19 +384,5 @@ mod tests {
     assert!(!inside(&[her], 10.0, 100.0));
     assert!(!inside(&[her], 100.0, 470.0));
     assert!(inside(&[], 0.0, 0.0)); // no boxes yet: the whole window takes clicks
-  }
-
-  #[test]
-  fn the_setup_runs_until_it_is_done_for_this_version() {
-    let home = std::env::temp_dir().join(format!("umi-setup-test-{}", std::process::id()));
-    let setup = home.join("setup");
-    std::fs::create_dir_all(&setup).unwrap();
-    std::fs::write(setup.join("version.txt"), "2\n").unwrap();
-    assert!(!setup_done(&home)); // never ran
-    std::fs::write(setup.join("done.txt"), "1\r\n").unwrap();
-    assert!(!setup_done(&home)); // ran for an older version
-    std::fs::write(setup.join("done.txt"), "2\r\n").unwrap();
-    assert!(setup_done(&home));
-    std::fs::remove_dir_all(&home).unwrap();
   }
 }

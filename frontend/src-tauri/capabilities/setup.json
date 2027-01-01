@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "setup",
+  "description": "The setup's window on another PC's first start: it only listens to events and calls setup.rs",
+  "windows": [
+    "setup"
+  ],
+  "permissions": [
+    "core:event:default"
+  ]
+}
