@@ -14,8 +14,8 @@ Your PC needs:
 
 ## Install
 
-1. Download `Umi_0.1.1_x64-setup.exe` from the [download page](https://github.com/Gaboxqc/Umi/releases) and open it. Windows may warn you, because the installer isn’t signed: click More info, then Run anyway.
-2. Accept the terms and install.
+1. Download `Umi_0.2.0_x64-setup.exe` from the [download page](https://github.com/Gaboxqc/Umi/releases) and open it. Windows may warn you, because the installer isn’t signed: click More info, then Run anyway.
+2. Accept the terms and install. If you already have Umi, install this one over her: she keeps her memory of you.
 3. Open Umi. A window checks your PC, then asks your name and which face she should have: Mao, an example character, or an emoji.
 4. Leave it downloading: 12 to 15 GB, from 20 minutes to a few hours. The window shows how much is left. You can close it: open Umi again and it goes on from there.
 5. Umi starts by herself at the end. She needs 1 to 4 minutes to wake up, every time you open her.
@@ -36,8 +36,7 @@ She remembers what you tell her about yourself. To see it all, open the chat and
 
 ## Things to ask her
 
-Say or type any of these. She can open any app in your Start menu.
-In Spanish, "vos" works too: abrí Steam, cerrá Brave, poné el volumen a 30.
+Say or type any of these. She can open any app in your Start menu. In Spanish, “vos” works too: abrí Steam, cerrá Brave, poné el volumen a 30.
 
 | To | In English | In Spanish |
 | --- | --- | --- |
@@ -56,7 +55,7 @@ In Spanish, "vos" works too: abrí Steam, cerrá Brave, poné el volumen a 30.
 ## Sleep, games and closing her
 
 - **Sleep:** say “Umi, go to sleep” or click the moon. She also falls asleep after 30 minutes without you. If her mic is on, say “Umi” to wake her. Typing to her also works.
-- **Games:** when a game from Steam, Epic, Riot or Xbox starts, she pauses and frees your graphics card. She comes back within about a minute after you close it.
+- **Games:** when a game from Steam, Epic, Riot or Xbox starts, she pauses and frees your graphics card. She comes back within a minute or two after you close it.
 - **Umi’s icon next to the clock:** right-click it to hide her, turn on Start with Windows, or Quit. If you don’t see it, click the small arrow there.
 - **New versions:** Umi downloads them by herself. To install one, click “Update now” in the chat. She closes, updates and opens again.
 
@@ -77,6 +76,6 @@ Report a problem on [GitHub](https://github.com/Gaboxqc/Umi/issues), which is pu
 
 After the setup, Umi runs only on your PC: nothing you say to her goes online. She only asks GitHub whether there is a new version of her.
 
-To remove her: Windows Settings, Apps, Umi, Uninstall. It asks whether to delete her downloads (up to 16 GB) and her memory of you too.
+To remove her: Windows Settings, Apps, Umi, Uninstall. It asks whether to delete her downloads (up to 17 GB) and her memory of you too.
 
 The character in the pictures is Mao. This content uses sample data owned and copyrighted by Live2D Inc.
