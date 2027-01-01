@@ -161,8 +161,18 @@ pub fn run(home: PathBuf, mut context: Context) {
     window.visible = true;
   }
   let app = tauri::Builder::default()
-    .manage(Setup { home, running: Arc::default() })
+    .manage(Setup { home: home.clone(), running: Arc::default() })
+    .manage(crate::UmiRun::default())
+    .manage(crate::update::Ready::default())
     .invoke_handler(tauri::generate_handler![setup_start, setup_open, setup_finish])
+    .setup(move |app| {
+      crate::log_to_file(app.handle(), &home)?;
+      // A release whose setup is broken can still be replaced by the next one. Without updates the setup goes on.
+      if let Err(err) = crate::update::start(app.handle()) {
+        log::error!("update: {err}");
+      }
+      Ok(())
+    })
     .build(context)
     .expect("error while building the setup window");
   app.run(|_, _| {});

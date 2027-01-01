@@ -56,9 +56,9 @@ def follow(lines: Iterable[str], meter: window.Meter, before: float = 0.0) -> st
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("wheels", type=Path, nargs="+", help="the files setup.ps1 already downloaded")
+    ap.add_argument("wheels", type=Path, nargs="*", help="the files setup.ps1 already downloaded")
     wheels = ap.parse_args().wheels
-    wanted = wheels[0].with_name("requirements.txt")
+    wanted = SETUP.parent / "downloads" / "requirements.txt"
     wanted.write_text(with_wheels(LOCK.read_text(encoding="utf-8"), wheels), encoding="utf-8")
     if not window.ON:
         return subprocess.call([*PIP, str(wanted)])
@@ -67,7 +67,7 @@ def main() -> int:
     pip = subprocess.Popen([*PIP, str(wanted), "--progress-bar", "raw"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, encoding="utf-8", errors="replace")
     assert pip.stdout is not None
-    error = follow(pip.stdout, window.Meter(pins["libraries"]["bytes"]), sum(w.stat().st_size for w in wheels))
+    error = follow(pip.stdout, window.Meter(pins["libraries"]["bytes"]), sum(wheel["bytes"] for wheel in pins["wheels"]))
     if code := pip.wait():
         window.tell("why", text=f"Her libraries didn't install. Check the internet and try again. ({error or f'code {code}'})")
     return code

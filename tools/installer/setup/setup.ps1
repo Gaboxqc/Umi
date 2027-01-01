@@ -209,11 +209,15 @@ try {
   $lockDone = Join-Path $Venv "umi-lock.txt"
   if (-not ((Test-Path -LiteralPath $lockDone) -and ((Get-Content -LiteralPath $lockDone -Raw).Trim() -eq $lockHash))) {
     # The three big ones first, with curl: they are nine tenths of the bytes, and pip can't go on from half a file.
+    # An update doesn't get them again: pip writes RECORD when a library is completely installed.
     $before = 0
-    $wheels = foreach ($item in $pins.wheels) {
-      Get-Pinned $item ($item.name -split "-")[0] $before $pins.libraries.bytes
+    $wheels = @(foreach ($item in $pins.wheels) {
+      $library, $libraryVersion = ($item.name -split "-")[0, 1]
+      if (-not (Test-Path -LiteralPath (Join-Path $Venv "Lib\site-packages\$library-$libraryVersion.dist-info\RECORD"))) {
+        Get-Pinned $item $library $before $pins.libraries.bytes
+      }
       $before += $item.bytes
-    }
+    })
     Run "Installing her libraries" $Python (@((Join-Path $SetupDir "install_libraries.py")) + $wheels)
     Set-Content -LiteralPath $lockDone -Value $lockHash -Encoding ASCII
   }
