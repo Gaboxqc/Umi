@@ -103,6 +103,16 @@ def test_anything_but_yes_drops_it(answer):
     assert "You won't turn off the PC" in last_user(c)
 
 
+def test_a_lone_yeah_could_be_noise_so_she_asks_again():
+    replies = [ASKS, '[curious]"¿Sí o no?"', '[happy]"¡Listo!"']
+    c, d = talk(replies[:2], "Umi, apaga la compu", "Yeah.")
+    assert d.shutdowns == [] and c.session._pending.action == "shutdown" and 'you only heard "yeah"' in last_user(c)
+    c, d = talk(replies, "Umi, apaga la compu", "Yeah.", "yes")
+    assert d.shutdowns == [30]
+    c, d = talk([ASKS, '[happy]"Done!"'], "turn off my pc", "yeah, do it")
+    assert d.shutdowns == [30]
+
+
 def test_a_late_yes_does_nothing():
     def expire(session, i):
         if i == 1:

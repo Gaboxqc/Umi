@@ -33,7 +33,8 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "backend"))
 
-from umi.engines.stt import SAMPLE_RATE, WhisperSTT, pcm16_to_float  # noqa: E402
+from umi.engines.parakeet import load_hearing  # noqa: E402
+from umi.engines.stt import SAMPLE_RATE, pcm16_to_float  # noqa: E402
 from umi.engines.vad import FRAME_BYTES, SPEECH_END, SPEECH_PAUSE, SileroVAD  # noqa: E402
 from umi.settings import Settings  # noqa: E402
 
@@ -222,12 +223,11 @@ def run(args) -> int:
         raise SystemExit("Nothing to check: pass --clips (from `make`) or --wav")
 
     before = vram_used_mib()
-    stt = WhisperSTT(settings.stt)
     t0 = time.perf_counter()
-    stt.load()
+    stt, _ = load_hearing(settings.stt)
     after = vram_used_mib()
     vram = f", +{after - before} MiB VRAM" if before is not None and after is not None else ""
-    print(f"Whisper {settings.stt.model} ({settings.stt.compute_type}) loaded and warm in "
+    print(f"{type(stt).__name__} (and Whisper {settings.stt.model}, {settings.stt.compute_type}) loaded and warm in "
           f"{time.perf_counter() - t0:.1f} s{vram}")
     turns = settings.turns
     print(f"Pauses: speculative {turns.speculative_pause_ms} ms, commit {turns.commit_pause_ms} ms\n")

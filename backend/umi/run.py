@@ -9,8 +9,9 @@ trying, and ``GET /status`` says why. When umi-run stops, both stop: it ends the
 never by name, and on Windows a job object ends them even if umi-run itself is killed.
 
 If one of them is already running (llama-server in a terminal, for example), umi-run uses it as it is and
-leaves it alone. When the core comes back after a crash, or umi-run stops it, umi-run turns the mic back on:
-a mute (T5) must never outlive the core that would have ended it.
+leaves it alone. When the core comes back after a crash, or umi-run stops it, umi-run turns the mic back on
+if she had muted it: a mute (T5) must never outlive the core that would have ended it. A mute the user made in
+Windows stays.
 
 T7: while a game from Steam, Epic, Riot or the Xbox app runs (``umi/games.py``), umi-run stops both to free
 the GPU ("paused"), and starts them again once no game has run for 10 s.
@@ -211,7 +212,7 @@ class Supervisor:
 
     def stop(self) -> None:
         """End what we started, the core first. Her conversation is already on disk (saved after every turn,
-        C5). A core ended this way can't end a mute (T5), so the mic is turned back on after it."""
+        C5). A core ended this way can't end a mute (T5), so a mute of hers is undone after it."""
         for child in reversed(self.children):
             if child.proc is not None and not child.external and child.proc.poll() is None:
                 log.info("run: stopping %s (pid %d)", child.name, child.proc.pid)
@@ -332,9 +333,10 @@ def _unmute_mic() -> None:
 
     try:
         audio = load_audio()
-        if audio is not None:
-            log.info("run: turning the mic back on (the core stopped) → %s",
-                     "ok" if audio.mute_mic(False) else "failed")
+        undone = audio.undo_her_mute() if audio is not None else None
+        if undone is not None:
+            log.info("run: turning the mic back on (the core stopped while she had it muted) → %s",
+                     "ok" if undone else "failed")
     except Exception:  # noqa: BLE001 - pycaw missing: nothing was muted by her either
         log.exception("run: couldn't turn the mic back on")
 
