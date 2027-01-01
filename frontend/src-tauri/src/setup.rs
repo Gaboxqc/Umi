@@ -50,6 +50,7 @@ fn setup_start(app: AppHandle, state: tauri::State<'_, Setup>, name: Option<Stri
     .arg(state.home.join("setup").join("setup.ps1"))
     .args(["-Window", "-NoStart"])
     .current_dir(&state.home)
+    .env_remove("PSModulePath") // opened from PowerShell 7, its modules would hide Windows PowerShell's own
     .env("UMI_SETUP_NAME", name.unwrap_or_default())
     .env("UMI_SETUP_FACE", face.map_or("", |yes| if yes { "yes" } else { "no" }))
     .stdin(Stdio::null())
