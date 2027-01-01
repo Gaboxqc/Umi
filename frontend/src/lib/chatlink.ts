@@ -27,6 +27,7 @@ export interface ChatSnap {
   mutedUntil: string | null;                               // ISO 8601
   run: RunStatus | null;
   credit: string | null;
+  muteKey: string | null;                  // the shell's name for it (lib/mutekey.ts), "" = none, null = not in the app
   update: string | null;                                   // the version that is downloaded and waiting
 }
 
@@ -39,6 +40,7 @@ export type ChatAction =
   | { kind: "memories" }
   | { kind: "forget"; id: number }
   | { kind: "unmute" }
+  | { kind: "muteKey"; key: string | null } // use this key ("" = none); null: let go of it while he chooses
   | { kind: "update" }                      // install the waiting version now
   | { kind: "dismiss" };                    // the notice was clicked away
 

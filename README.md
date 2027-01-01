@@ -29,6 +29,7 @@ desktop. Every model runs on your own GPU: no cloud APIs, no API keys, no teleme
   closing Steam or Epic Games Launcher.
 - **Live on your desktop.** A see-through window you can drag anywhere and zoom with the mouse wheel, a speech
   bubble, a chat in its own window, and a tray icon. Clicks around her reach the desktop.
+  A key you choose turns her mic on or off from any window, and other apps still hear you.
 - **Sleep and wake.** Asleep, she listens only for her name. She can start with Windows, asleep.
 - **Get out of the way of games.** While a Steam, Epic, Riot or Xbox game runs, her models are unloaded.
 - **Keep time.** Timers ("remind me at 18:30"), only when you ask for them.

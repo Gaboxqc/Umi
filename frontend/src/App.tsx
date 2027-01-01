@@ -10,6 +10,7 @@ import { Chat } from "./Chat";
 import { ACTION_EVENT, type ChatAction, type ChatSnap, LEVEL_EVENT, type Line, LINES_KEPT, SNAP_EVENT } from "./lib/chatlink";
 import { CoreConnection, type ConnectionState } from "./lib/core";
 import { Mic } from "./lib/mic";
+import { ALLOW_MIC, keyLabel, loadMuteKey, micNote, MUTE_KEY } from "./lib/mutekey";
 import { VoicePlayer, WebAudioOut } from "./lib/player";
 import type { AvatarState, CoreMessage, Emotion, MemoryItem, RunStatus } from "./lib/protocol";
 import {
@@ -39,6 +40,11 @@ export default function App() {
   const [update, setUpdate] = useState<string | null>(null);          // a newer version is waiting (src-tauri/src/update.rs)
   const [bubble, setBubble] = useState<string | null>(null);
   const bubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [note, setNote] = useState<string | null>(null);              // the mute key's answer, over her sentence
+  const [muteKey, setMuteKey] = useState(() => loadMuteKey(localStorage));
+  const micWanted = useRef(false);
+  const micWork = useRef<Promise<void> | null>(null);                 // the mic change under way
+  const keyWork = useRef<Promise<void>>(Promise.resolve());
   const herPlace = useRef<Place | null>(null);       // her window, in logical pixels
   const herColumn = useRef<HTMLDivElement>(null);
   const clickable = useRef<(HTMLDivElement | null)[]>([]);    // S2: the bubble, the hover buttons
@@ -140,11 +146,12 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  // S4: the tray's Chat, Mic and Sleep/Wake items (Show/Hide and Quit are handled in the shell)
+  // S4: the tray's Chat, Mic and Sleep/Wake items (Show/Hide and Quit are handled in the shell), and the mute key
   const trayActions = useRef<Record<string, () => void>>({});
   trayActions.current = {
     chat: () => void toggleChat(),
     mic: () => void toggleMic(),
+    "mute-key": () => void muteKeyPressed(),
     sleep: () => core.current?.send({ type: "mode.set", mode: asleep ? "normal" : "sleep" }),
   };
   useEffect(() => {
@@ -403,7 +410,61 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  async function toggleMic() {
+  useEffect(() => {
+    if (!note || note === ALLOW_MIC) return;            // that one stays until he answers
+    const t = setTimeout(() => setNote(null), 2500);
+    return () => clearTimeout(t);
+  }, [note]);
+
+  // The mute key: Windows gives it to one app only. Another app may have taken it since he chose it; while he chooses,
+  // such a key never reaches the chat at all (its hint says so).
+  useEffect(() => {
+    if (IN_TAURI) applyMuteKey(muteKey);
+  }, []);
+  function applyMuteKey(key: string | null) {
+    keyWork.current = keyWork.current.then(async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      try {
+        await invoke("set_mute_key", { key: key ?? "" });
+        if (key === null) return;
+        localStorage.setItem(MUTE_KEY, key);
+        setMuteKey(key);
+        setNotice((n) => (n?.includes("mute key") ? null : n));
+      } catch (err) {
+        console.error("mute key", err);
+        setNotice(`${keyLabel(key ?? "")} can't be the mute key: another app or Windows uses it. Choose another one below.`);
+        const old = loadMuteKey(localStorage);
+        if (old !== key) await invoke("set_mute_key", { key: old }).catch(() => undefined);
+      }
+    });
+  }
+
+  async function muteKeyPressed() {
+    // The first time ever, Windows asks for the microphone in her window: he may be looking elsewhere, or have her hidden.
+    const allowed = await navigator.permissions.query({ name: "microphone" });
+    if (!mic.on && allowed.state === "prompt") {
+      setNote(ALLOW_MIC);
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().show();
+    }
+    await toggleMic();
+    setNote(micNote(mic.on, asleep, mutedUntil));
+  }
+
+  /** On or off. Asked again while the mic is still starting, it ends the way he asked last. */
+  function toggleMic(): Promise<void> {
+    micWanted.current = micWork.current ? !micWanted.current : !mic.on;
+    micWork.current ??= (async () => {
+      while (mic.on !== micWanted.current) {
+        const was = mic.on;
+        await switchMic();
+        if (mic.on === was) break;                       // it failed, and the notice says why
+      }
+    })().finally(() => (micWork.current = null));
+    return micWork.current;
+  }
+
+  async function switchMic() {
     await audio.resume();
     try {
       if (mic.on) {
@@ -444,6 +505,7 @@ export default function App() {
       case "memories": core.current?.send({ type: "memory.list" }); break;
       case "forget": core.current?.send({ type: "memory.forget", id: a.id }); break;
       case "unmute": core.current?.send({ type: "mic.unmute" }); break;
+      case "muteKey": applyMuteKey(a.key); break;
       case "update": void import("@tauri-apps/api/core").then(({ invoke }) => invoke("update_now")); break;
       case "dismiss": setNotice(null); break;
     }
@@ -454,6 +516,7 @@ export default function App() {
     conn, state: avatar.state, lines, micOn, asleep, notice, toast, memories,
     timers: timers.map((t) => ({ id: t.id, label: t.label, due: t.due.toISOString() })),
     mutedUntil: mutedUntil?.toISOString() ?? null, run, credit, update,
+    muteKey: IN_TAURI ? muteKey : null,
   };
   const snapRef = useRef(snap);
   snapRef.current = snap;
@@ -464,7 +527,7 @@ export default function App() {
   }
   useEffect(() => {
     void sendSnap();
-  }, [conn, avatar.state, lines, micOn, asleep, notice, toast, memories, timers, mutedUntil, run, credit, update]);
+  }, [conn, avatar.state, lines, micOn, asleep, notice, toast, memories, timers, mutedUntil, run, credit, update, muteKey]);
   useEffect(() => {
     if (!IN_TAURI) return;
     void import("@tauri-apps/api/event").then(({ emitTo }) => emitTo("chat", LEVEL_EVENT, level));
@@ -508,11 +571,11 @@ export default function App() {
         )}
       
         </div>
-        {bubble ? (
+        {note ?? bubble ? (
           // S1 (D5): her sentence in a bubble next to her, gone a few seconds after she stops
           <div ref={(el) => void (clickable.current[0] = el)}
                className="pointer-events-none absolute inset-x-3 top-3 rounded-2xl bg-white/90 px-3 py-2 text-sm text-slate-900 shadow-lg">
-            {bubble}
+            {note ?? bubble}
           </div>
         ) : null}
         {IN_TAURI ? (

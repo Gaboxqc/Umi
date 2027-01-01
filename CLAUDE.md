@@ -59,13 +59,14 @@ frontend/                Desktop app: React + Tailwind (Vite), packaged with Tau
   src/Setup.tsx          The first start on another PC, in a window: questions, downloads, problems (lib/setup.ts)
   src/Avatar.tsx         Her face: the Live2D model, or the emoji face and why there is none
   src/lib/               core.ts (WebSocket), mic.ts (capture), player.ts (audio.chunk playback), protocol.ts,
-                         desktop.ts (Stage E: her place, the chat's place, her zoom), chatlink.ts (her window ↔ chat)
+                         desktop.ts (Stage E: her place, the chat's place, her zoom), chatlink.ts (her window ↔ chat),
+                         mutekey.ts (the key that turns her mic on or off from any window)
   src/lib/avatar/        Live2D (ported from OpenAmika): banks.ts, director.ts (emotion/state → motions),
                          lipsync.ts, live2d.ts (PixiJS + pixi-live2d-display stage)
   public/live2d/         Live2D runtime scripts, copied by tools/stage_d/setup_avatar.py (gitignored)
   public/pcm-frames.js   AudioWorklet: mic → 16 kHz PCM16 20 ms frames
   src-tauri/             Tauri shell (Rust): her window, click-through timer, tray, starting umi-run, autostart
-                         (Stage E S2-S6); src/setup.rs: shows the setup's window and runs setup.ps1 hidden;
+                         (Stage E S2-S6), the mute key; src/setup.rs: shows the setup's window and runs setup.ps1 hidden;
                          src/update.rs: installed copies update themselves from GitHub releases; icons, permissions
 docs/quick-start.md      Guide for new users (its PDF is on the release page), pictures in docs/images/
 docs/                    requirements, design, tasks, gate_review (current work); CONTRACTS, DECISIONS, STAGE_*_TASKS (history)
@@ -77,7 +78,8 @@ tools/stage_c/           Stage C check scripts (embed_check: embedding models; m
 tools/pc/                PC checks for app control (open_check: find and open Start menu apps; windows_check:
                          close, switch, minimize all, close all; shutdown_check: countdown and cancel; audio_check: volume, mic mute;
                          games_check: game folders and the running game; spoken_commands_check: every command said
-                         in her voice, heard by her own hearing and read by the core, nothing run)
+                         in her voice, heard by her own hearing and read by the core, nothing run;
+                         mute_key_check: the mute key turns only her mic off, with another window in front)
 tools/stage_e/           Stage E checks (sleep_check: sleep and wake with the running core; wake_check: his "Umi"
                          and false wakes; cost_check: VRAM, RAM, CPU, voice-to-voice on the desktop)
 tools/installer/         The installer for other PCs: build.ps1 (stage.py collects the core, setup scripts and voice clips, then
@@ -177,6 +179,9 @@ python tools\pc\games_check.py
 python tools\pc\games_check.py --watch
 # T8 (A1): 32 command phrasings said in her voice, heard by her own hearing, read by the core (runs nothing)
 python tools\pc\spoken_commands_check.py
+
+# N1: the mute key with another window in front (no models; the app built against the check's stand-in core, see the file)
+python tools\pc\mute_key_check.py
 
 # Stage E S0: sleep and wake with the running core ("a dormir", typing wakes her; --clip: a recording of "Umi")
 python tools\stage_e\sleep_check.py
