@@ -75,7 +75,7 @@ export function Chat(props: { snap: ChatSnap; level: number; act: (a: ChatAction
           </span>
         ) : null}
         {snap.update ? (
-          <span className="flex items-center gap-2 rounded-full bg-sky-900/60 px-2 py-1 text-xs" title="It installs by itself the next time you open Umi">
+          <span className="flex items-center gap-2 rounded-full bg-sky-900/60 px-2 py-1 text-xs" title="Umi closes, installs it and opens again">
             Umi {snap.update} is ready
             <button onClick={() => act({ kind: "update" })} className="rounded-full bg-sky-700 px-2 py-0.5 font-medium">
               Update now
