@@ -88,6 +88,12 @@ def on_disk(file: File, checked: dict[str, str]) -> bool:
     return checked[key] == file.digest
 
 
+def half(file: File) -> int:
+    """Bytes of it that came before."""
+    part = file.path.with_name(file.path.name + ".part")
+    return min(part.stat().st_size, file.size) if part.is_file() else 0
+
+
 def fetch(file: File, arrived: Callable[[int], None]) -> None:
     """Downloads a file, going on from its .part: Hugging Face's own downloader starts a file again from zero, and the
     brain is one file of several GB. Gives up after TRIES tries in a row without a new byte."""
@@ -133,19 +139,24 @@ def models(entries: list[dict]) -> None:
     window.tell("busy", text="Looking at what is already here")
     record = HOME / "models" / "checked.json"           # digests of the finished files, by path
     checked: dict[str, str] = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
-    todo = [(entry, files_of(entry)) for entry in entries]
-    meter, done = window.Meter(sum(f.size for _, files in todo for f in files)), 0
-    for entry, files in todo:
-        print(f"  {entry['repo']} ({entry['license']})")
-        for file in files:
-            if not on_disk(file, checked):
-                meter.show(done, entry.get("what", entry["repo"]))
-                fetch(file, lambda have, start=done: meter.show(start + have))
-            checked[file.path.relative_to(HOME).as_posix()] = file.digest
-            record.parent.mkdir(parents=True, exist_ok=True)
-            record.write_text(json.dumps(checked, indent=1), encoding="utf-8")
-            done += file.size
-            meter.show(done)
+    todo = [(entry, file) for entry in entries for file in files_of(entry)]
+    missing = [(entry, file) for entry, file in todo if not on_disk(file, checked)]
+    total = sum(file.size for _, file in todo)
+    # What is already here is counted before the first byte comes, so it never looks like a very fast download.
+    done = total - sum(file.size - half(file) for _, file in missing)
+    meter = window.Meter(total)
+    for entry, file in missing:
+        print(f"  {entry['repo']} ({entry['license']}): {file.path.name}")
+        start = done - half(file)
+        meter.show(done, entry.get("what", entry["repo"]))
+        fetch(file, lambda have, start=start: meter.show(start + have))
+        done = start + file.size
+        meter.show(done)
+        checked[file.path.relative_to(HOME).as_posix()] = file.digest
+        record.write_text(json.dumps(checked, indent=1), encoding="utf-8")
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(checked, indent=1), encoding="utf-8")
+    for entry in entries:
         # What Hugging Face's downloader left there in the first test installers: notes, and halves of files.
         shutil.rmtree(HOME / entry["to"] / ".cache", ignore_errors=True)
 

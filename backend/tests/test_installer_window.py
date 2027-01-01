@@ -158,8 +158,10 @@ def test_the_models_are_one_download_and_are_not_fetched_twice(shelf, monkeypatc
     (shelf.HOME / "models" / ".cache").mkdir()
     monkeypatch.setattr(shelf, "files_of", lambda entry: [other, shelf.file])
     entry = {"repo": "a/b", "license": "MIT", "to": "models", "what": "her brain"}
+    shelf.file.path.with_name("x.bin.part").write_bytes(Shelf.data[:5000])
     shelf.models([entry])
     events = [e for e in told(capsys) if e["t"] == "bytes"]
+    assert events[0]["done"] == 2 + 5000                # what was here isn't shown as just downloaded
     assert events[-1] == {"t": "bytes", "done": 2 + len(Shelf.data), "total": 2 + len(Shelf.data), "what": "her brain"}
     assert len(Shelf.ranges) == 1 and not (shelf.HOME / "models" / ".cache").exists()
     monkeypatch.setattr(shelf, "digest", None)          # their digests are kept: nothing is read again

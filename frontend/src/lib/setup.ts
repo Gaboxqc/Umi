@@ -25,7 +25,7 @@ export interface SetupState {
   busy: string;
   bytes: { done: number; total: number; what: string } | null;
   samples: { at: number; done: number }[];                                 // the last seconds, for the speed
-  since: { at: number; done: number } | null;                              // where this download began, for the time left
+  since: { at: number; done: number; total: number } | null;               // where this download began, for the time left
   asked: boolean;
   why: string;
   log: string[];
@@ -62,11 +62,13 @@ export function next(state: SetupState, e: SetupEvent, at: number): SetupState {
       return { ...state, asked: true, name: e.name || state.name };
     case "bytes": {
       const same = state.bytes?.total === e.total && e.done >= state.bytes.done;
+      // A "busy" in between doesn't end the download: her libraries come from curl first, then from pip.
+      const since = state.since?.total === e.total && e.done >= state.since.done ? state.since : { at, done: e.done, total: e.total };
       const samples = [...(same ? state.samples : []), { at, done: e.done }].filter((s) => at - s.at <= WINDOW_MS);
-      return { ...state, bytes: { done: e.done, total: e.total, what: e.what }, samples, since: (same && state.since) || { at, done: e.done }, busy: "" };
+      return { ...state, bytes: { done: e.done, total: e.total, what: e.what }, samples, since, busy: "" };
     }
     case "busy":
-      return { ...state, busy: e.text, bytes: null, samples: [], since: null };
+      return { ...state, busy: e.text, bytes: null, samples: [] };
     case "why":
     case "stop":
       return { ...state, why: state.why || e.text };
@@ -108,7 +110,9 @@ export function progress(state: SetupState): string {
   const last = state.samples[state.samples.length - 1];
   const now = speed(state.samples[0], last);
   // The time comes from the whole download: a row of tiny files is slow, and would say hours for a minute.
-  const average = speed(state.since, last);
+  // And it waits for the first 2%: before that there is nothing to tell it from.
+  const { since } = state;
+  const average = since && done - since.done >= 0.02 * (total - since.done) ? speed(since, last) : null;
   const parts = [`${size(done)} of ${size(total)}`];
   if (now) parts.push(`${(now / 1e6).toFixed(now >= 1e7 ? 0 : now >= 1e6 ? 1 : 2)} MB/s`);
   if (average) parts.push(timeLeft((total - done) / average));

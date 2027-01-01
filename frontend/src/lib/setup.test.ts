@@ -31,8 +31,8 @@ describe("the setup's window", () => {
   it("tells the size, speed and time left", () => {
     const bytes = (gb: number): SetupEvent => ({ t: "bytes", done: gb * 1e9, total: 6e9, what: "her brain" });
     expect(progress(play([bytes(1)]))).toBe("1.0 GB of 6.0 GB");
-    const s = play([1, 1.02, 1.04, 1.06, 1.08].map(bytes));
-    expect(speed(s.samples[0], s.samples[4])).toBeCloseTo(20e6);
+    const s = play([1, 1.02, 1.04, 1.06, 1.08, 1.1, 1.12].map(bytes));
+    expect(speed(s.samples[0], s.samples[6])).toBeCloseTo(20e6);
     expect(progress(s)).toBe("1.1 GB of 6.0 GB · 20 MB/s · about 4 min left");
   });
 
@@ -41,6 +41,14 @@ describe("the setup's window", () => {
     const slow = Array.from({ length: 30 }, (_, i): SetupEvent => ({ t: "bytes", done: 2e9 + i * 1e4, total: 4e9, what: "six" }));
     const s = slow.reduce((st, e, i) => next(st, e, (101 + i) * 1000), fast);
     expect(progress(s)).toBe("2.0 GB of 4.0 GB · 0.01 MB/s · about 2 min left");
+  });
+
+  it("keeps the time left when pip takes over from curl, and waits when there is nothing to tell it from", () => {
+    const at = (done: number): SetupEvent => ({ t: "bytes", done, total: 4.35e9, what: "six" });
+    const tiny = Array.from({ length: 20 }, (_, i) => at(4e9 + i * 1e4));
+    const curl = Array.from({ length: 101 }, (_, i) => at(i * 40e6));
+    expect(progress(play([...curl, { t: "busy", text: "Reading the list of libraries" }, ...tiny]))).toContain("less than a minute left");
+    expect(progress(play(tiny))).not.toContain("left");   // the big ones were already here
   });
 
   it("forgets the speed when another download starts", () => {
