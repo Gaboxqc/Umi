@@ -481,6 +481,12 @@ becomes a normal voice turn with its `transcript.final`, its words heard again b
 "ya", "please"... around it; "ya me voy a dormir" is not one) is the `sleep` command: the note `(Done: you're going to
 sleep now. Say good night in a few words.)`, and she sleeps once that reply has played.
 
+**Voseo:** every Spanish verb below also works with "vos", with or without the accent (abrí, abrime, cerrá, cerrame, poné,
+andá a, subí, bajale, silenciá, encendé, apagá, dormite, "¿podés...?"), and so do yes and cancel (hacelo; pará, esperá,
+detenete). "Abrí" and "subí" are also "I opened" and "I turned up": with ayer, hace, ya, "y se..." or "pero no..." in the
+sentence they are a story, not a command. What her hearing writes for some of them counts too, but only when the rest is
+exactly an app: right after her name "abrís" and "será" (Umi, abrís Team; Umi, será Brave), and "cambia, Steam".
+
 **The core reads PC commands (v0.10, Gabox's choice 2026-12-19, replaces design D1's "her tool line runs it"):**
 before she answers, `backend/umi/commands.py` reads the user's words (typed, or the final transcript; no speculative
 turn starts for a command). A verb at the start of a clause (only her name, a greeting, "puedes", "can you", "quiero",

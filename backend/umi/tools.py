@@ -97,16 +97,16 @@ def parse_timer(argument: str, now: dt.datetime) -> Timer:
 # and once "forgot" a band the user had only asked about).
 # T2 (contract v0.8): an open/switch verb in the user's words ("abre Steam", "¿me abres Brave?", "open Epic").
 _OPEN = re.compile(r"\b(?:abr[eií]\w*|[aá]bre\w*|open(?:ing)?|launch(?:ing)?|lanza\w*|inici[ao]\w*|start|run|ejecuta\w*|"
-                   r"cambia\w*|switch\w*|pon(?:me)?\s+(?:el|la)?\s*\w+|go to|ve a)\b", re.I)
+                   r"cambi[aá]\w*|switch\w*|and[aá](?:te)?\s+a|pas[aá](?:me|te)\s+a|pon[eé]?(?:me)?\s+(?:el|la)?\s*\w+|go to|ve a)\b", re.I)
 # T3: a close verb ("cierra Brave", "ciérrame Steam", "close Brave", "quit Steam"); "se cerró solo" is not one.
-_CLOSE = re.compile(r"\b(?:ci[eé]rra\w*|cerrar\w*|close|quit|exit)\b", re.I)
+_CLOSE = re.compile(r"\b(?:ci[eé]rra\w*|cerrar\w*|cerr[aá](?:me|lo|la|s)?|close|quit|exit)\b", re.I)
 
 _ASKS = {
     # Stage E0: no bare digit or "hour" any more: "I have to wake up at 6 tomorrow" set `timer 6h wake up`.
     "timer": re.compile(
-        r"timer|temporizador|alarm|recu[eé]rd(?:a|e)me|recu[eé]rdale|recordatorio|av[ií]s(?:a|e)me|remind|wake me|"
-        r"despi[eé]rta(?:me)?|cron[oó]metro|countdown|cuenta regresiva|"
-        r"\b(?:set|start|put|pon|ponme|pone|p[oó]n|inicia|empieza|cuenta|count)\b.{0,40}"
+        r"timer|temporizador|alarm|recu[eé]rd(?:a|e)me|record(?:[aáeé]|ad)me|recu[eé]rdale|recordatorio|av[ií]s(?:a|e)me|remind|wake me|"
+        r"despi[eé]rta(?:me)?|despert[aá]me|cron[oó]metro|countdown|cuenta regresiva|"
+        r"\b(?:set|start|put|pon|ponme|pon[eé]|pon[eé]me|p[oó]n|inici[aá]|empieza|cuenta|count)\b.{0,40}"
         r"(?:\d|minut|segund|second|hour|hora)", re.I),
     "forget": re.compile(r"olvid|borr|elimin|forget|delete|erase|remove|no recuerdes|don'?t remember that", re.I),
     "open": _OPEN,
@@ -120,7 +120,7 @@ _ASKS = {
     "volume": re.compile(r"\bvol[uú]m(?:e|en)\b|\blouder\b|\bquieter\b", re.I),
     "mute_mic": re.compile(r"\b(?:silenci\w*|mute\w*|apag\w*|turn\s+off|desactiv\w*)\b.{0,25}"
                            r"\b(?:mic|micro|micr[oó]fono|microphone|mike)\b", re.I),
-    "shutdown": re.compile(r"\b(?:ap[aá]ga\w*|apagar|turn\s+off|shut\s*down|power\s+off)\b.{0,30}"
+    "shutdown": re.compile(r"\b(?:ap[aá]g[aá]\w*|turn\s+off|shut\s*down|power\s+off)\b.{0,30}"
                            r"\b(?:pc|compu\w*|computadora|ordenador|equipo|m[aá]quina|computer|laptop)\b", re.I),
 }
 

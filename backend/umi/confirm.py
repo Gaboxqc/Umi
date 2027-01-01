@@ -15,11 +15,11 @@ PENDING_S = 20.0                # a pending action is dropped after this long
 SHUTDOWN_S = 30                 # the countdown before the PC turns off (A5)
 
 # A yes, in either language, possibly after her name: "sí", "dale", "Umi, sí, apágala", "yes do it".
-_YES = re.compile(r"\b(?:s[ií]|sip|claro|dale|hazlo|h[aá]gale|adelante|de una|por supuesto|confirm[oa]\w*|correcto|"
+_YES = re.compile(r"\b(?:s[ií]|sip|claro|dale|hazlo|hacelo|h[aá]gale|adelante|de una|por supuesto|confirm[oa]\w*|correcto|"
                   r"ok|okay|okey|vale|yes|yeah|yep|yup|sure|do it|go ahead|confirm\w*)\b", re.I)
 # A no, a cancel or a wait: any of these makes it not a yes, and during a countdown, stops the shutdown.
-_NO = re.compile(r"\b(?:no|nop|nope|nah|cancel\w*|canc[eé]la\w*|detente|det[eé]nlo|p[aá]ralo|alto|stop|espera|"
-                 r"wait|mejor no|don'?t|abort\w*|ab[oó]rta\w*)\b", re.I)
+_NO = re.compile(r"\b(?:no|nop|nope|nah|cancel\w*|canc[eé]la\w*|detente|detenete|det[eé]nlo|p[aá]r[ae]l[oa]|par[aá]te|pará|alto|stop|esper[aá]|esp[eé]r[aá]te|"
+                 r"wait|mejor no|don'?t|abort\w*|ab[oó]rt[aá]\w*)\b|^\W*para\W*$", re.I)
 
 
 @dataclass

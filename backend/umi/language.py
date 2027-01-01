@@ -18,7 +18,9 @@ estoy estamos están voy vas va llevo gracias buenas buenos noches días mañana
 siempre nunca dónde donde quién cuál sus nos les como
 hola oye porfa favor abre abres ábreme abrir cierra cierras ciérrame cerrar cambia cambiar pon ponme
 minimiza minimizar todo todas todos ventanas apaga apágala silencia
-inicia iniciar cámbiame cambiame sube súbele baja bájale volumen sierra""".split())
+inicia iniciar cámbiame cambiame sube súbele baja bájale volumen sierra
+vos sos podés podes querés tenés hacés sabés andás acordás abrí abri abrime cerrá cerra cerrame poné poneme subí
+subile bajá bajale apagá apagame dormite andá andate decime contame mirá vení recordame""".split())
 # T3 PC check: typed commands ("Open Brave, please.", "Umi, cierra Brave.", "Minimiza todo, porfa.", "Hola Umi.")
 # and, with Parakeet, "Umi, inicia Discord." and "Umi, sierra Spotify." ("cierra" as speech-to-text writes it)
 # had no listed word, so she answered in the previous turn's language. The command words above and below fix that.
